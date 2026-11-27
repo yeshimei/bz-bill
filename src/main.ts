@@ -113,6 +113,16 @@ export default class BzBillPlugin extends Plugin {
     await this.loadSettings()
 
     this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
+
+    // 坏行不阻断启动，但必须让用户知道：静默跳过只会让人觉得「怎么少了几笔」。
+    // 先触发一次索引构建，坏行计数才有值。
+    void this.repo
+      .listEntries()
+      .then(() => {
+        const bad = this.repo.takeBadLines()
+        if (bad > 0) new Notice(`账本里有 ${bad} 行数据损坏，已跳过；其余账目正常`)
+      })
+      .catch(() => undefined)
     this.attachments = new AttachmentStore(this.app)
     this.backupStore = new BackupStore(this.app)
     await this.loadCustomCategories()
@@ -341,7 +351,7 @@ export default class BzBillPlugin extends Plugin {
         records.push(shifted)
         sourceOf.set(shifted, parsed.source)
       }
-      for (const row of parsed.failedRows) failedRows.push(row)
+      for (const row of parsed.failedRows) failedRows.push(base + row)
       for (const warning of parsed.warnings) warnings.push(`${file.name}：${warning}`)
     }
 

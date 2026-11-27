@@ -257,6 +257,23 @@ export class ReviewPane extends Pane {
     return counts
   }
 
+  /** 决策变更落盘（防抖 300ms）：改一笔写一次盘，1000 笔会卡 */
+  private persistTimer: number | null = null
+
+  /**
+   * 决策状态变了就落盘。
+   *
+   * `this.decisions` 里的对象就是 `pendingImports` 里那一份，改完不写盘的话，
+   * 切个标签页或重载插件，用户审了半天的结果全丢。
+   */
+  private persistDecisions(): void {
+    if (this.persistTimer !== null) window.clearTimeout(this.persistTimer)
+    this.persistTimer = window.setTimeout(() => {
+      this.persistTimer = null
+      void this.plugin.persistImport()
+    }, 300)
+  }
+
   /** 需要用户再确认一次才能提交的笔数 */
   private waitingCount(): number {
     return this.decisions.filter(
@@ -500,6 +517,7 @@ export class ReviewPane extends Pane {
         for (const decision of items) {
           if (decision.state !== 'confirmed') decision.state = 'confirmed'
         }
+        this.persistDecisions()
         this.render()
       },
     })
@@ -742,6 +760,7 @@ export class ReviewPane extends Pane {
           decision.origin = 'user'
         }
       }
+      this.persistDecisions()
       this.render()
     })
 
@@ -756,6 +775,7 @@ export class ReviewPane extends Pane {
         if (decision !== undefined) decision.state = 'confirmed'
       }
       if (checkbox.checked) void this.rememberMerchant(group, picked.id)
+      this.persistDecisions()
       this.render()
     })
 
@@ -901,6 +921,7 @@ export class ReviewPane extends Pane {
       decision.confidence = 1
       // 逐行的行没有「确认」这个动作，改分类本身就是「我处理完了」的信号，
       // 所以这里仍然推满置信度让它离开黄区；分组卡片另有一套（见 USER_PICKED_CONFIDENCE）
+      this.persistDecisions()
       this.render()
     })
 
@@ -927,6 +948,7 @@ export class ReviewPane extends Pane {
         delete decision.candidates
       }
       // 改了动作会让分档变化，整页重排
+      this.persistDecisions()
       this.render()
     })
 

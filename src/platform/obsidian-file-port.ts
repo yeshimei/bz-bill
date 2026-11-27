@@ -10,17 +10,17 @@ import type { FilePort } from '../core/store/file-port'
  *
  * 路径是相对 vault 根的路径，例如
  * `.obsidian/plugins/bz-bill/store/txns/2026-03.jsonl`。
+ *
+ * 错误口径：「不存在」返回 null / []；**其它 IO 错误一律往上抛**。
+ * 旧实现把所有异常吞成空，权限问题或磁盘满会让索引以空库启动——
+ * 去重全失效，用户看到的是一批「突然都变成新账」的重复数据。
  */
 export class ObsidianFilePort implements FilePort {
   constructor(private readonly adapter: DataAdapter) {}
 
   async readText(path: string): Promise<string | null> {
-    try {
-      if (!(await this.adapter.exists(path))) return null
-      return await this.adapter.read(path)
-    } catch {
-      return null
-    }
+    if (!(await this.exists(path))) return null
+    return await this.adapter.read(path)
   }
 
   async writeText(path: string, content: string): Promise<void> {
@@ -39,19 +39,23 @@ export class ObsidianFilePort implements FilePort {
   }
 
   async readBinary(path: string): Promise<Uint8Array | null> {
-    try {
-      if (!(await this.adapter.exists(path))) return null
-      return new Uint8Array(await this.adapter.readBinary(path))
-    } catch {
-      return null
-    }
+    if (!(await this.exists(path))) return null
+    return new Uint8Array(await this.adapter.readBinary(path))
   }
 
+  /**
+   * 追加写。
+   *
+   * 不再先 exists 再决定 append / write：两个并发首次写会双双看到「不存在」，
+   * 后一个 write 把前一个的内容整份覆盖。直接 append——Obsidian 的 append
+   * 在文件不存在时会创建；万一某个适配器不创建，才退化成 write。
+   */
   async appendText(path: string, content: string): Promise<void> {
     await this.mkdirp(parentOf(path))
-    if (await this.adapter.exists(path)) {
+    try {
       await this.adapter.append(path, content)
-    } else {
+    } catch (error) {
+      if (await this.exists(path)) throw error
       await this.adapter.write(path, content)
     }
   }
@@ -73,16 +77,12 @@ export class ObsidianFilePort implements FilePort {
   }
 
   async listDir(path: string): Promise<string[]> {
-    try {
-      if (!(await this.adapter.exists(path))) return []
-      const listing = await this.adapter.list(path)
-      const prefix = path.endsWith('/') ? path : `${path}/`
-      return [...listing.files, ...listing.folders].map((full) =>
-        full.startsWith(prefix) ? full.slice(prefix.length) : full,
-      )
-    } catch {
-      return []
-    }
+    if (!(await this.exists(path))) return []
+    const listing = await this.adapter.list(path)
+    const prefix = path.endsWith('/') ? path : `${path}/`
+    return [...listing.files, ...listing.folders].map((full) =>
+      full.startsWith(prefix) ? full.slice(prefix.length) : full,
+    )
   }
 
   async mkdirp(path: string): Promise<void> {
@@ -97,6 +97,18 @@ export class ObsidianFilePort implements FilePort {
         /* 并发创建时可能已存在，忽略 */
       }
     }
+  }
+
+  /**
+   * 改名 / 覆盖。
+   *
+   * Obsidian 的 rename 在目标已存在时行为不一致（桌面端覆盖、部分移动端报错），
+   * 所以先删目标再换名。调用方（JsonlRepo）已经把内容完整写进 .tmp 才走到这里，
+   * 目标文件缺失的窗口只在这一两步之间。
+   */
+  async rename(from: string, to: string): Promise<void> {
+    if (await this.exists(to)) await this.adapter.remove(to)
+    await this.adapter.rename(from, to)
   }
 }
 

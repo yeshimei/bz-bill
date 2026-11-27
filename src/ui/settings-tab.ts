@@ -406,9 +406,12 @@ async function renderBatchHistory(
                 '只删这一批，其它批次不动。之后重新导入同一份账单可以正常写回。',
             )
             if (!ok) return
-            await plugin.repo.removeEntries(entries.map((entry) => entry.id))
+            // 撤销整批：entries、原始行、待审 txn、批次记录、变更记录一起清掉。
+            // 只删 entries 会把整份账单原文留在插件目录里，审核页也会留一批
+            // 没有来源的待审数据。
+            await plugin.repo.removeBatch(batch.id)
             await plugin.removePendingImport(batch.id)
-            new Notice(`已撤销 ${entries.length} 笔`)
+            new Notice(`已撤销 ${entries.length} 笔，原始账单与变更记录一并清掉`)
             await plugin.refreshViews()
             renderSettings(page, plugin)
           })

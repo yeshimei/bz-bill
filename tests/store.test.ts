@@ -570,14 +570,25 @@ describe('JsonlRepo 文件布局与持久化', () => {
     const { root, repo } = await makeJsonlRepoAt()
     const entry = makeEntry({ date: '2026-04-09' })
     await repo.appendEntries([entry])
-    await repo.addFingerprints(['fp-persisted'])
 
     const reopened = new JsonlRepo(root, new NodeFilePort())
 
-    expect(await reopened.hasFingerprint('fp-persisted')).toBe(true)
+    expect(await reopened.hasFingerprint(entry.fingerprint)).toBe(true)
     expect(await reopened.getEntry(entry.id)).toEqual(entry)
     expect(await reopened.findByDedupKey(entry.dedupKey)).toEqual(entry)
     expect(ids(await reopened.listEntries())).toEqual([entry.id])
+  })
+
+  it('指纹文件里的孤儿指纹在重建时被清掉（否则删掉的账重导永远判重复）', async () => {
+    const { root, repo } = await makeJsonlRepoAt()
+    const entry = makeEntry({ date: '2026-04-09' })
+    await repo.appendEntries([entry])
+    await repo.addFingerprints(['fp-orphan'])
+
+    const reopened = new JsonlRepo(root, new NodeFilePort())
+
+    expect(await reopened.hasFingerprint('fp-orphan')).toBe(false)
+    expect(await reopened.hasFingerprint(entry.fingerprint)).toBe(true)
   })
 
   // P0-4 回归：index/fingerprints.txt 丢了 / 没写成功时，指纹必须还能从 entries 重建，

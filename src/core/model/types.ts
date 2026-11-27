@@ -462,6 +462,13 @@ export interface Repo {
   putBatch(batch: ImportBatch): Promise<void>
   listBatches(): Promise<ImportBatch[]>
   hasFileHash(hash: string): Promise<boolean>
+  /**
+   * 彻底删掉一批：批次记录、原始行、待审 txn、该批写入的 entries 与变更记录。
+   *
+   * 只删 entries 不够——原始账单文本仍留在插件目录里（隐私），变更记录也会
+   * 变成永远没人处理的孤儿。「撤销本批」应该是整批消失，不是只把账删掉。
+   */
+  removeBatch(batchId: string): Promise<void>
 
   // 原始记录
   putRawRecords(records: RawRecord[]): Promise<void>

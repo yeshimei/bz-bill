@@ -77,17 +77,21 @@ function parseLines(text: string | null): string[] {
   return lines
 }
 
-/** 逐行解析，坏行直接跳过，不整批抛错 */
-function parseJsonLines<T>(text: string | null): T[] {
+/** 逐行解析，坏行跳过并计数（不整批抛错） */
+function parseJsonLines<T>(text: string | null, onBadLine?: () => void): T[] {
   const out: T[] = []
   for (const line of parseLines(text)) {
     let value: unknown
     try {
       value = JSON.parse(line)
     } catch {
+      onBadLine?.()
       continue
     }
-    if (value === null || typeof value !== 'object') continue
+    if (value === null || typeof value !== 'object') {
+      onBadLine?.()
+      continue
+    }
     out.push(value as T)
   }
   return out
@@ -124,6 +128,8 @@ export class JsonlRepo implements Repo {
   /** dedupKey → id，懒加载自 JSONL */
   private readonly dedupToId = new Map<string, string>()
   private indexPromise: Promise<void> | null = null
+  /** 被跳过的坏行数：JSON 解析失败的行，读一次清零，供启动时提示 */
+  private badLines = 0
 
   /**
    * 指纹集合。真相源是 entries（txns 分片），`index/fingerprints.txt` 只是缓存：
@@ -212,9 +218,30 @@ export class JsonlRepo implements Repo {
   }
 
   private async readShard(shard: string): Promise<Entry[]> {
-    return parseJsonLines<Entry>(await this.port.readText(this.shardPath(shard)))
+    return parseJsonLines<Entry>(await this.port.readText(this.shardPath(shard)), () => {
+      this.badLines += 1
+    })
   }
 
+  /**
+   * 取一次坏行计数并清零。
+   *
+   * 坏行不会让整库打不开（这是刻意的：一行坏掉不该让用户看不到账本），但也
+   * 不能静默——以前跳过就跳过，用户只会觉得「怎么少了几笔」。
+   */
+  takeBadLines(): number {
+    const count = this.badLines
+    this.badLines = 0
+    return count
+  }
+
+  /**
+   * 覆盖写一个分片。
+   *
+   * 先写 `.tmp` 再换名：直接 writeText 覆盖时如果中途崩溃 / 被杀进程，
+   * 整月分片会变成半截文件，那个月的账目全部读不出来。换名是原子操作，
+   * 要么是旧内容、要么是新内容。适配器没实现 rename 时退化成直接写。
+   */
   private async writeShard(shard: string, entries: Entry[]): Promise<void> {
     const path = this.shardPath(shard)
     if (entries.length === 0) {
@@ -222,7 +249,18 @@ export class JsonlRepo implements Repo {
       return
     }
     await this.port.mkdirp(this.txnsDir())
-    await this.port.writeText(path, entries.map((entry) => toJsonLine(entry)).join(''))
+    const content = entries.map((entry) => toJsonLine(entry)).join('')
+    if (this.port.rename !== undefined) {
+      const tmp = `${path}.tmp`
+      try {
+        await this.port.writeText(tmp, content)
+        await this.port.rename(tmp, path)
+        return
+      } catch {
+        await this.port.remove(tmp)
+      }
+    }
+    await this.port.writeText(path, content)
   }
 
   /** 按 filter.from / filter.to 的月份裁剪要读的分片，不做全库扫描 */
@@ -263,6 +301,20 @@ export class JsonlRepo implements Repo {
         this.rememberEntry(entry, shard)
       }
     }
+
+    // 文件里可能有 entries 已经不存在的历史指纹（删账中断、旧版本残留）。
+    // 以 entries 为准：没人引用的指纹一律清掉，否则删掉的账目重导时永远被判重复。
+    const orphans: string[] = []
+    for (const fingerprint of this.fingerprints) {
+      if (!this.fingerprintEntries.has(fingerprint)) orphans.push(fingerprint)
+    }
+    if (orphans.length > 0) {
+      for (const fingerprint of orphans) {
+        this.fingerprints.delete(fingerprint)
+        this.persistedFingerprints.delete(fingerprint)
+      }
+      await this.writeFingerprintFile()
+    }
   }
 
   /** 把一条 entry 登记进内存索引（不写盘） */
@@ -294,11 +346,13 @@ export class JsonlRepo implements Repo {
   private unlinkFingerprint(entryId: string, fingerprint: string): void {
     if (fingerprint === '') return
     const owners = this.fingerprintEntries.get(fingerprint)
-    if (!owners) return
-    owners.delete(entryId)
-    if (owners.size > 0) return
-    // 没有条目再引用它了：从指纹集合里移除，否则删掉的账目重导会被判重复
-    this.fingerprintEntries.delete(fingerprint)
+    if (owners !== undefined) {
+      owners.delete(entryId)
+      if (owners.size > 0) return
+      this.fingerprintEntries.delete(fingerprint)
+    }
+    // 没有 owner 的指纹（历史脏数据）也一并清掉：留在集合里只会让
+    // 已经删掉的账目重导时被判重复，而且永远补不回来。
     this.fingerprints.delete(fingerprint)
   }
 
@@ -335,6 +389,41 @@ export class JsonlRepo implements Repo {
 
   async hasFileHash(hash: string): Promise<boolean> {
     return (await this.listBatches()).some((batch) => batch.fileHash === hash)
+  }
+
+  /**
+   * 撤销一批：entries、原始行、待审 txn、批次记录、变更记录全部清掉。
+   *
+   * 只删 entries 的老实现会把整份账单原文留在 `raw/` 里（隐私），`pending/`
+   * 也会留一份没人认领的待审数据，审核页下次打开就能看到。
+   */
+  async removeBatch(batchId: string): Promise<void> {
+    const ids: string[] = []
+    for (const entry of await this.listEntries()) {
+      if (entry.batchId === batchId) ids.push(entry.id)
+    }
+    if (ids.length > 0) await this.removeEntries(ids)
+
+    await this.port.remove(this.rawPath(batchId))
+    await this.port.remove(this.pendingPath(batchId))
+
+    await this.rewriteJsonLines(
+      this.batchesPath(),
+      (await this.listBatches()).filter((batch) => batch.id !== batchId),
+    )
+    await this.rewriteJsonLines(
+      this.changesPath(),
+      (await this.listChanges()).filter((change) => change.batchId !== batchId),
+    )
+  }
+
+  /** 整份重写一个 JSONL 文件；空集合时直接删文件 */
+  private async rewriteJsonLines<T>(path: string, items: T[]): Promise<void> {
+    if (items.length === 0) {
+      await this.port.remove(path)
+      return
+    }
+    await this.port.writeText(path, items.map((item) => toJsonLine(item)).join(''))
   }
 
   // -------- 原始记录 --------
@@ -479,11 +568,13 @@ export class JsonlRepo implements Repo {
       entries[index] = next
       await this.writeShard(shard, entries)
     } else {
-      // 改了 date 就迁到新月份分片，否则按月份读取会漏掉
-      entries.splice(index, 1)
-      await this.writeShard(shard, entries)
+      // 改了 date 就迁到新月份分片，否则按月份读取会漏掉。
+      // 先写新分片、再删旧分片：反过来的话中途崩溃会让这笔账直接消失；
+      // 顺序反过来最多是短期重复，比丢账好。
       await this.port.mkdirp(this.txnsDir())
       await this.port.appendText(this.shardPath(nextShard), toJsonLine(next))
+      entries.splice(index, 1)
+      await this.writeShard(shard, entries)
       this.idToShard.set(id, nextShard)
     }
 

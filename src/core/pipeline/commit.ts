@@ -84,6 +84,9 @@ export async function commitDecisions(
     }
 
     const timestamp = now()
+    // to-txn 永远会给 accountId 赋值（没识别出来时是 'external'），
+    // 所以不能按 undefined 判断——那样 accountOrigin 会永远是 'rule'。
+    const accountFallback = txn.accountId === undefined || txn.accountId === 'external'
     const entry: Entry = {
       id: `e_${txn.id}`,
       txnId: txn.id,
@@ -97,7 +100,7 @@ export async function commitDecisions(
       merchantKey: txn.merchantKey,
       tags: txn.tags ?? [],
       fromAccountId: txn.accountId ?? 'external',
-      accountOrigin: txn.accountId === undefined ? 'fallback' : 'rule',
+      accountOrigin: accountFallback ? 'fallback' : 'rule',
       sourceRef: txn.sourceRef,
       externalId: txn.externalId,
       fingerprint: txn.fingerprint,

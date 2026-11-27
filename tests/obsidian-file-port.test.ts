@@ -147,12 +147,13 @@ describe('readText', () => {
     await expect(port.readText('store/missing.jsonl')).resolves.toBeNull()
   })
 
-  it('adapter.read 抛错时返回 null，不向上炸', async () => {
+  it('adapter.read 抛错时向上抛，不吞成空库', async () => {
     const { adapter, port } = makePort()
     adapter.files.set('store/broken.jsonl', '内容')
     adapter.failRead = new Error('读取失败')
 
-    await expect(port.readText('store/broken.jsonl')).resolves.toBeNull()
+    // 吞掉 IO 错误会让索引以空库启动，去重全失效——必须让上层看到
+    await expect(port.readText('store/broken.jsonl')).rejects.toThrow('读取失败')
   })
 
   it('adapter.exists 抛错时也按读不到处理', async () => {
@@ -188,12 +189,12 @@ describe('listDir', () => {
     expect(names.sort()).toEqual(['2026-03.jsonl', 'txns'])
   })
 
-  it('adapter.list 抛错时返回空数组，不向上炸', async () => {
+  it('adapter.list 抛错时向上抛，不吞成空目录', async () => {
     const { adapter, port } = makePort()
     adapter.dirs.add('store')
     adapter.failList = new Error('列目录失败')
 
-    await expect(port.listDir('store')).resolves.toEqual([])
+    await expect(port.listDir('store')).rejects.toThrow('列目录失败')
   })
 })
 

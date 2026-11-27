@@ -1,4 +1,4 @@
-import { access, appendFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { access, appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 /**
@@ -24,6 +24,13 @@ export interface FilePort {
   /** 列目录条目名；目录不存在返回 [] */
   listDir(path: string): Promise<string[]>
   mkdirp(path: string): Promise<void>
+  /**
+   * 改名 / 移动，目标已存在时覆盖。
+   *
+   * 可选：实现不了的环境可以不实现，`JsonlRepo` 会退化成直接覆盖写。
+   * 实现后用于「先写 .tmp 再换名」的原子落盘，避免写到一半崩溃把整月分片截断。
+   */
+  rename?(from: string, to: string): Promise<void>
 }
 
 function isNotFound(err: unknown): boolean {
@@ -93,5 +100,10 @@ export class NodeFilePort implements FilePort {
 
   async mkdirp(path: string): Promise<void> {
     await mkdir(path, { recursive: true })
+  }
+
+  async rename(from: string, to: string): Promise<void> {
+    await mkdir(dirname(to), { recursive: true })
+    await rename(from, to)
   }
 }

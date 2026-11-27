@@ -299,6 +299,18 @@ function fileHashHex(bytes: Uint8Array): string {
   return sha1Bytes(bytes)
 }
 
+/** 批次 id 生成串行化：并发导入时「先查后返回」会撞同一个 id */
+let batchIdChain: Promise<void> = Promise.resolve()
+
+function serializeBatchId<T>(task: () => Promise<T>): Promise<T> {
+  const run = batchIdChain.then(task, task)
+  batchIdChain = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
+}
+
 /**
  * 批次 id：来源 + 文件哈希 + 时间戳；同一文件同秒内重复导入时追加序号。
  *
@@ -385,7 +397,7 @@ export async function importRecords(
   const fileHash =
     input.fileHash ?? recordsHash(typeof input.source === 'string' ? input.source : 'mixed', input.fileName, input.records)
   const batchId =
-    input.batchId ?? (await nextBatchId(repo, firstSource, fileHash, createdAt))
+    input.batchId ?? (await serializeBatchId(() => nextBatchId(repo, firstSource, fileHash, createdAt)))
 
   const warnings: string[] = [...(input.warnings ?? [])]
   const failed = new Set<number>(input.failedRows ?? [])
@@ -446,7 +458,6 @@ export async function importRecords(
     if (entry !== null) matched.set(txn.id, entry)
   }
   const changes = detectChanges(txns, matched, batchId, createdAt)
-  if (changes.length > 0) await repo.putChanges(changes)
 
   const decisions: Decision[] = []
   for (const txn of txns) {
@@ -490,11 +501,14 @@ export async function importRecords(
   if (period.from !== undefined) batch.periodFrom = period.from
   if (period.to !== undefined) batch.periodTo = period.to
 
-  // 先落批次，再落原始行，最后落待审核 txn；entries 等用户确认
+  // 先落批次，再落原始行，最后落待审核 txn；entries 等用户确认。
+  // changes 必须最后写：先写变更再写批次的话，导入中途失败会留下一批
+  // 指向不存在批次的孤儿变更记录，审核页永远显示「平台侧变了」却点不动。
   await repo.putBatch(batch)
   // 原始行全部保留（含归一化失败的行），映射修好后可以重放
   if (records.length > 0) await repo.putRawRecords(records)
   if (txns.length > 0) await repo.putTxns(txns)
+  if (changes.length > 0) await repo.putChanges(changes)
 
   return {
     batch,

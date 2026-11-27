@@ -201,6 +201,21 @@ export class MemoryRepo implements Repo {
     }
   }
 
+  async removeBatch(batchId: string): Promise<void> {
+    const ids: string[] = []
+    for (const entry of this.entries.values()) {
+      if (entry.batchId === batchId) ids.push(entry.id)
+    }
+    await this.removeEntries(ids)
+
+    this.batches.delete(batchId)
+    this.rawRecords.delete(batchId)
+    this.txns.delete(batchId)
+    for (const [id, change] of this.changes) {
+      if (change.batchId === batchId) this.changes.delete(id)
+    }
+  }
+
   private isFingerprintUsed(fingerprint: string): boolean {
     for (const entry of this.entries.values()) {
       if (entry.fingerprint === fingerprint) return true
