@@ -147,10 +147,10 @@ describe('首次导入 fixture', () => {
     expect(res.decisions.every((d) => d.candidates === undefined)).toBe(true)
   })
 
-  it('分档：2 green + 1 yellow（张三收入兜底置信不足）', async () => {
+  it('分档：1 green + 2 yellow（京东/美团是包含命中，张三收入兜底置信不足）', async () => {
     const res = await importFixture(new MemoryRepo())
 
-    expect(res.stats.tier).toEqual({ green: 2, orange: 0, yellow: 1, red: 0 })
+    expect(res.stats.tier).toEqual({ green: 1, orange: 0, yellow: 2, red: 0 })
   })
 
   it('只写 batch / raw / txn，不写 entries', async () => {

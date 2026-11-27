@@ -22,8 +22,16 @@ const FINGERPRINT_LENGTH = 16
  */
 const PLACEHOLDER_EXTERNAL_IDS: ReadonlySet<string> = new Set([
   '-',
+  '--',
+  '—',
+  '——',
   '/',
   '0',
+  '00',
+  '000',
+  '0.00',
+  '无',
+  'none',
   'n/a',
   'null',
 ])

@@ -260,7 +260,10 @@ export function classifyTransaction(
     if (exact !== undefined) return dictResult(exact, 0.95)
 
     const contained = findLongestEntry(dict, merchantKey)
-    if (contained !== undefined) return dictResult(contained, 0.95)
+    // 包含命中不可靠：小米粥铺含「小米」→ 数码、苹果园水果店含「苹果」→ 数码、
+    // 全家福饺子馆含「全家」→ 日用。给 0.95 会直接沉进绿区，用户永远看不到；
+    // 压到 0.82（低于 green 的 0.9）让它进黄区，按商户聚合后复核一次就够。
+    if (contained !== undefined) return dictResult(contained, 0.82)
   }
 
   // 关键词命中：merchantKey 不可用时，退回 merchant 原文

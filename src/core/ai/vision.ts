@@ -185,9 +185,12 @@ export function resolveVisionFlow(raw: string): FlowType {
   if (text === '') return 'expense'
   if (['退款', '冲销', 'refund'].some((word) => text.includes(word))) return 'refund'
   if (['不计收支', '转账', 'transfer'].some((word) => text.includes(word))) return 'transfer'
-  if (['收入', '收款', '入账', 'income', 'in', '+'].some((word) => text.includes(word))) {
+  if (['收入', '收款', '入账', 'income', '+'].some((word) => text.includes(word))) {
     return 'income'
   }
+  // 单独的英文 in（模型的简写）：不能直接用 includes('in')——'spending'、
+  // 'dining' 都含这个子串，会把支出整批判成收入，净额差一倍。
+  if (/(?:^|[^a-z])in(?:[^a-z]|$)/.test(text)) return 'income'
   return 'expense'
 }
 
@@ -232,7 +235,15 @@ function resolveAmount(raw: unknown): number | null {
     return parseAmountToCents(raw.toFixed(2))
   }
   if (typeof raw !== 'string' || raw.trim() === '') return null
-  return parseAmountToCents(raw)
+
+  // 模型常写成「18元」「¥18.00」「-18.50」：
+  // - 尾部「元 / 圆 / 整」解析器不认，先去掉；
+  // - 带负号的支出很常见，金额取绝对值，方向交给收支词，不能因此丢整笔。
+  const text = raw.trim().replace(/[元圆整]+$/, '').trim()
+  if (text === '') return null
+  const cents = parseAmountToCents(text)
+  if (cents === null) return null
+  return Math.abs(cents)
 }
 
 function draftKey(draft: VisionDraft): string {

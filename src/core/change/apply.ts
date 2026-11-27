@@ -1,3 +1,5 @@
+import { isRefundedStatus } from '../normalize/flow'
+
 import type { ChangeRecord, Entry, Repo } from '../model/types'
 
 export interface ApplyChangesResult {
@@ -48,7 +50,20 @@ export async function applyChanges(
     const afterDate = stringField(change.after.date)
     const afterOccurredAt = stringField(change.after.occurredAt)
 
-    if (change.kind === 'status_changed' && afterFlow === 'refund') {
+    // 状态变成退款：微信的支出行标「已全额退款」时 flowType 仍是 expense
+    // （normalize 给的是 expense + dropReason），只看 afterFlow 会漏掉这种，
+    // 原支出永远不改、退款也永远不冲销。所以状态文本也要看。
+    const becameRefund = isRefundedStatus(afterStatus ?? '')
+
+    if (change.kind === 'status_changed' && (afterFlow === 'refund' || becameRefund)) {
+      // 幂等：同一份账单反复导入再应用，不能每次都加一条冲销
+      const siblings = await repo.listEntries({ batchId: entry.batchId })
+      if (siblings.some((item) => item.refundOf === entry.id)) {
+        await repo.updateChange(change.id, { state: 'applied' })
+        applied += 1
+        continue
+      }
+
       const refund: Entry = {
         ...entry,
         id: `e_refund_${change.id}`,

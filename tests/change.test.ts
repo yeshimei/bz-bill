@@ -81,13 +81,22 @@ describe('detectChanges', () => {
     expect(detectChanges([txn()], new Map([['b2:1', entry()]]), 'b2')).toEqual([])
   })
 
-  it('同一笔只产一条，金额优先于状态', () => {
+  it('同一笔只产一条，状态变退款优先于金额（否则退款永远不冲销）', () => {
     const changes = detectChanges(
       [txn({ amountCents: 9000, flowType: 'refund', sourceStatus: '已全额退款' })],
       new Map([['b2:1', entry({ sourceStatus: '支付成功' })]]),
       'b2',
     )
     expect(changes).toHaveLength(1)
+    expect(changes[0]?.kind).toBe('status_changed')
+  })
+
+  it('金额变了但状态没变 → amount_changed', () => {
+    const changes = detectChanges(
+      [txn({ amountCents: 9000 })],
+      new Map([['b2:1', entry({ amountCents: 8000 })]]),
+      'b2',
+    )
     expect(changes[0]?.kind).toBe('amount_changed')
   })
 })

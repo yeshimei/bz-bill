@@ -310,7 +310,9 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
                 return
               }
               const result = await plugin.restoreBackup(bytes)
-              new Notice(`已恢复 ${result.files} 个文件`)
+              const cleared =
+                result.removed > 0 ? `，清掉 ${result.removed} 个备份里没有的旧文件` : ''
+              new Notice(`已恢复 ${result.files} 个文件${cleared}`)
               renderSettings(container, plugin)
             } catch (error) {
               new Notice(`恢复失败：${error instanceof Error ? error.message : String(error)}`)

@@ -163,9 +163,12 @@ export class GenericParser implements Parser {
     }
 
     const timeColumn = columns.get('交易时间')
+    /** 整份文件有没有收/支列：没有的话每一行都要自己推断方向 */
+    const hasFlowColumn = columns.has('收/支')
 
     let serialProblems = 0
     let amountProblems = 0
+    let inferredFlow = 0
 
     for (let index = headerIndex + 1; index < rows.length; index += 1) {
       const cells = rows[index] ?? []
@@ -228,9 +231,14 @@ export class GenericParser implements Parser {
       const mergedFlow = flow !== '' ? flow : signed.negative ? '支出' : ''
       if (mergedFlow !== '') {
         fields['收/支'] = mergedFlow
+      } else if (!hasFlowColumn) {
+        // 整份文件没有收/支列：留空的话 to-txn 会判成 transfer，审核页整批
+        // 判删——用户看到的是「导入成功、0 笔入库」。账单导出绝大多数是
+        // 消费流水，按支出处理，并把推断写进备注让审核页能看见。
+        fields['收/支'] = '支出'
+        inferredFlow += 1
       } else {
-        // 没有收支列、也没有负号：交给 to-txn 判成 transfer（安全兜底），
-        // 但把原因写进备注，用户能在审核页看到
+        // 有收支列、但这行空着：保持 transfer 安全兜底
         fields['备注'] = [fields['备注'], '导出未标注收支'].filter(Boolean).join('；')
       }
 
@@ -244,6 +252,10 @@ export class GenericParser implements Parser {
 
     if (records.length === 0 && failedRows.length > 0) {
       warnings.push(`表头之后 ${failedRows.length} 行都无法识别（时间或金额为空）`)
+    }
+
+    if (inferredFlow > 0) {
+      warnings.push(`有 ${inferredFlow} 行没有收/支标记，已按支出处理，可在审核页逐笔核对`)
     }
 
     if (headers.length === 0) warnings.push('表头为空')

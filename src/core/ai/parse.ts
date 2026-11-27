@@ -40,9 +40,21 @@ function rowsOf(root: unknown): unknown[] {
   return []
 }
 
-/** 取整数；非数字、非整数一律 null */
+/**
+ * 取整数；非整数一律 null。
+ *
+ * 字符串数字要认：模型经常整批返回 `{"i":"1","c":"2"}`，只认 number 会让
+ * 整批弃权，而弃权还会被写进永久缓存——下游再问也问不出东西。
+ */
 function intOf(value: unknown): number | null {
-  return typeof value === 'number' && Number.isInteger(value) ? value : null
+  if (typeof value === 'number') return Number.isInteger(value) ? value : null
+  if (typeof value === 'string') {
+    const text = value.trim()
+    if (!/^-?\d+$/.test(text)) return null
+    const parsed = Number(text)
+    return Number.isSafeInteger(parsed) ? parsed : null
+  }
+  return null
 }
 
 /**

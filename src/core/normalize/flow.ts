@@ -27,6 +27,17 @@ function isRefundStatus(status: string): boolean {
 }
 
 /**
+ * 平台状态文本是否表示「钱已经退回来了」。
+ *
+ * 变更检测要判「状态从交易成功变成已退款」，但 `resolveFlowType` 只对
+ * `收入 + 退款状态` 给 refund：微信的支出行即使标了「已全额退款」，
+ * flowType 仍是 expense。只看 flowType 会漏掉这种变更，所以导出这个判定。
+ */
+export function isRefundedStatus(status: string): boolean {
+  return isRefundStatus(typeof status === 'string' ? status.trim() : '')
+}
+
+/**
  * 判定流向。
  *
  * - `收入` → income

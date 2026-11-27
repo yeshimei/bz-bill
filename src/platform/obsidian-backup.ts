@@ -22,6 +22,8 @@ export interface BackupResult {
 
 export interface RestoreResult {
   files: number
+  /** 备份包里没有、被清掉的旧文件数 */
+  removed: number
 }
 
 async function walk(adapter: DataAdapter, dir: string): Promise<string[]> {
@@ -81,16 +83,26 @@ export class BackupStore {
    *
    * 只接受备份包里相对路径的文件，拒绝 `..` 和绝对路径——恢复包可能来自
    * 别处，不能让它写到库外。
+   *
+   * 恢复是**替换**不是合并：先把包里的文件写进去，再删掉包里没有的旧文件。
+   * 只写不删的话，恢复旧备份会变成「旧备份 + 新数据」混在一起，而且再恢复
+   * 一次也删不掉；先写后删则中途失败最多是新旧混合，不会把账本清空。
    */
   async restore(root: string, zipBytes: Uint8Array): Promise<RestoreResult> {
     const unpacked = unzipSync(zipBytes)
     const adapter = this.app.vault.adapter
-    let files = 0
 
+    const incoming = new Map<string, Uint8Array>()
     for (const [rel, bytes] of Object.entries(unpacked)) {
       if (rel === MANIFEST) continue
       if (!isSafeRelative(rel)) continue
       if (rel.endsWith('/')) continue
+      incoming.set(rel, bytes)
+    }
+    if (incoming.size === 0) throw new Error('备份包里没有账本文件，已中止恢复')
+
+    let files = 0
+    for (const [rel, bytes] of incoming) {
       const target = `${root}/${rel}`
       const folder = target.slice(0, target.lastIndexOf('/'))
       if (folder !== '' && !(await adapter.exists(folder))) await adapter.mkdir(folder)
@@ -101,7 +113,15 @@ export class BackupStore {
       files += 1
     }
 
-    return { files }
+    let removed = 0
+    for (const file of await walk(adapter, root)) {
+      const rel = file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file
+      if (!isSafeRelative(rel) || incoming.has(rel)) continue
+      await adapter.remove(file)
+      removed += 1
+    }
+
+    return { files, removed }
   }
 
   /** 备份包里的 manifest，用来在恢复前告诉用户「这是什么时候的备份」 */

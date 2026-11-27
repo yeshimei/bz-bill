@@ -969,8 +969,11 @@ export class ReviewPane extends Pane {
       })),
     )
 
+    // 绿区不用点确认也算「将写入」，否则全绿批次 footer 会显示「将写入 0 笔」
     const accepted = this.decisions.filter(
-      (decision) => decision.action === 'accept' && decision.state === 'confirmed',
+      (decision) =>
+        decision.action === 'accept' &&
+        (decision.state === 'confirmed' || tierOf(decision) === 'green'),
     ).length
     const waiting = this.waitingCount()
 
@@ -1005,7 +1008,9 @@ export class ReviewPane extends Pane {
   }
 
   private async submit(): Promise<void> {
-    const result = this.plugin.lastImport
+    // 必须用「当前正在看的那一批」：用户可以切到前面批次再提交，
+    // 用 lastImport（最后导入的一批）会把没审的那批移出队列、当前批却不写入。
+    const result = this.current()
     if (!result) return
 
     // 提交前用数据状态重新裁决一次，不能只信按钮当下的 disabled
@@ -1019,11 +1024,19 @@ export class ReviewPane extends Pane {
       return
     }
 
+    // 绿区不需要人工确认：提交时补成 confirmed，否则 commitDecisions 只写 confirmed
+    // 的条目，全绿批次会「提交成功、写入 0 笔」。
+    const decisions = this.decisions.map((decision) =>
+      tierOf(decision) === 'green' && decision.state !== 'confirmed'
+        ? { ...decision, state: 'confirmed' as const }
+        : decision,
+    )
+
     const submitButton = this.contentEl.querySelector('.bz-submit')
     if (submitButton instanceof HTMLButtonElement) submitButton.disabled = true
 
     try {
-      const committed = await commitDecisions(result.txns, this.decisions, this.plugin.repo)
+      const committed = await commitDecisions(result.txns, decisions, this.plugin.repo)
       if (committed.added > 0) await this.plugin.pairRefundsNow()
       new Notice(`已入库 ${committed.added} 笔`)
       await this.finishBatch(result, 'bills')

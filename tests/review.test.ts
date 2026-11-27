@@ -277,21 +277,25 @@ describe('canSubmit', () => {
     })
   })
 
-  describe('green：必须 confirmed', () => {
-    it('green pending → false', () => {
-      expect(canSubmit([item('green', 'pending')])).toBe(false)
+  describe('green：不需要确认（撤销除外）', () => {
+    it('green pending → true', () => {
+      expect(canSubmit([item('green', 'pending')])).toBe(true)
     })
 
-    it('green reviewing → false', () => {
-      expect(canSubmit([item('green', 'reviewing')])).toBe(false)
+    it('green reviewing → true', () => {
+      expect(canSubmit([item('green', 'reviewing')])).toBe(true)
     })
 
-    it('green pending 即使 skipped=true → false（skipped 只对 yellow 有效）', () => {
-      expect(canSubmit([item('green', 'pending', true)])).toBe(false)
+    it('green pending 即使 skipped=true → true（skipped 对它没有意义）', () => {
+      expect(canSubmit([item('green', 'pending', true)])).toBe(true)
     })
 
     it('green confirmed → true', () => {
       expect(canSubmit([item('green', 'confirmed')])).toBe(true)
+    })
+
+    it('green reverted → false（撤销过的必须重新确认）', () => {
+      expect(canSubmit([item('green', 'reverted')])).toBe(false)
     })
   })
 
@@ -342,7 +346,7 @@ describe('canSubmit', () => {
       ).toBe(false)
     })
 
-    it('混合中一个 green pending → false', () => {
+    it('混合中一个 green pending → true（绿区不用确认）', () => {
       expect(
         canSubmit([
           item('red', 'confirmed'),
@@ -350,7 +354,7 @@ describe('canSubmit', () => {
           item('green', 'pending'),
           item('yellow', 'confirmed'),
         ]),
-      ).toBe(false)
+      ).toBe(true)
     })
 
     it('yellow 显式 skipped 时不阻塞提交', () => {

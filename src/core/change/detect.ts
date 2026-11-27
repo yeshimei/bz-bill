@@ -7,10 +7,23 @@
  * 产出的 ChangeRecord 只记录，不改数据；应用由用户点。
  */
 
+import { isRefundedStatus } from '../normalize/flow'
+
 import type { ChangeKind, ChangeRecord, Entry, Txn } from '../model/types'
 
-/** 一笔最多产一条变更：金额 > 方向 > 状态，按「影响最大」的排 */
+/**
+ * 一笔最多产一条变更。
+ *
+ * 顺序不是「影响大小」而是「会不会丢账」：
+ * 状态变成退款必须单独产 `status_changed`——金额同时变了也一样。旧实现
+ * 金额优先，于是「退款且金额改了」只记 amount_changed，apply 走 updateEntry
+ * 改写原支出，退款永远不会有冲销条目。
+ */
 function kindOf(entry: Entry, txn: Txn): ChangeKind | null {
+  const wasRefunded = isRefundedStatus(entry.sourceStatus ?? '')
+  const nowRefunded = isRefundedStatus(txn.sourceStatus ?? '')
+  if (nowRefunded && !wasRefunded) return 'status_changed'
+
   if (entry.amountCents !== txn.amountCents) return 'amount_changed'
   if (entry.direction !== txn.direction) return 'direction_changed'
   if (

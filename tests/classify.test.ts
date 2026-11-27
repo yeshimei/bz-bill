@@ -301,12 +301,12 @@ describe('classifyTransaction', () => {
     })
   })
 
-  it('词典包含命中（merchantKey 包含 key）同样是 0.95', () => {
+  it('词典包含命中（merchantKey 包含 key）只给 0.82，进黄区复核', () => {
     const t = txn({ merchant: '盒马鲜生(上海店)', merchantKey: '盒马鲜生(上海店)' })
     expect(classifyTransaction(t, [])).toEqual({
       categoryId: 'cat_food',
       subCategoryId: 'cat_food_grocery',
-      confidence: 0.95,
+      confidence: 0.82,
       origin: 'dict',
     })
   })
@@ -316,7 +316,7 @@ describe('classifyTransaction', () => {
     expect(classifyTransaction(t, [])).toEqual({
       categoryId: 'cat_entertainment',
       subCategoryId: 'cat_entertainment_subscription',
-      confidence: 0.95,
+      confidence: 0.82,
       origin: 'dict',
     })
   })

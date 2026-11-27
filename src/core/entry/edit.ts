@@ -103,7 +103,10 @@ export function buildEntryPatch(entry: Entry, draft: EntryEditDraft): EntryEditR
     reimbursement: draft.reimbursement === 'none' ? undefined : draft.reimbursement,
     fingerprint: buildFingerprint({
       source: entry.sourceRef.source,
-      accountId: entry.fromAccountId,
+      // 必须用固定的 'external'：导入时 to-txn 就是这么算的，Txn.accountId
+      // 不参与指纹。跟着 fromAccountId 走的话，用户只改个备注，指纹也会从
+      // 6ec4eeab 变成 77871a4a，重导同一份无单号账单永远被判「疑似重复」。
+      accountId: 'external',
       occurredAt,
       amountCents: amountCents as number,
       direction: entry.direction,
