@@ -18,9 +18,18 @@ import {
   totalsOf,
   yearsOf,
 } from '../core/ledger/stats'
+import type { MonthBucket } from '../core/ledger/stats'
 import type { Entry, FlowType } from '../core/model/types'
 import type BzBillPlugin from '../main'
 import { BillDetailModal, fillCategoryOptions } from './bill-detail-modal'
+import {
+  allCollapsed,
+  allExpanded,
+  parseCollapsed,
+  serializeCollapsed,
+  setAllCollapsed,
+  toggleMonth,
+} from './fold'
 import { formatCents, formatShortTime, formatSigned, sourceName } from './format'
 import { button, createPage, emptyState, icon, pageHead } from './kit'
 import { Pane, type ShellHost } from './pane'
@@ -49,6 +58,9 @@ const FLOW_LABEL: Record<FlowType, string> = {
 }
 
 const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+
+/** 折叠是界面状态，不进账本、不跟仓库同步 */
+const FOLD_STORAGE_KEY = 'bz-bill:year-fold'
 
 /** 结余可以为负：只导了支出没导收入的月份，硬显示 0.00 会骗人 */
 function signedCents(cents: number): string {
@@ -85,6 +97,14 @@ export class BillsPane extends Pane {
   private selected = new Set<string>()
   /** 渲染序号，挡住 refresh() 与 onOpen() 的并发重绘 */
   private renderToken = 0
+
+  /** 年视图里收起了哪些月，key 形如 `2026-11` */
+  private foldedMonths = new Set<string>()
+  /** 本地存储只读一次：之后以用户当前操作为准 */
+  private foldLoaded = false
+  /** 当前年视图里有账目的月份，倒序；「全部展开 / 收起」按它算 */
+  private yearMonthKeys: string[] = []
+  private foldButtons: { expand: HTMLButtonElement; collapse: HTMLButtonElement } | null = null
 
   constructor(plugin: BzBillPlugin, host: ShellHost, contentEl: HTMLElement) {
     super(plugin, host, contentEl)
@@ -706,34 +726,177 @@ export class BillsPane extends Pane {
       }
     }
 
-    // 月份行
+    // 月份行：点整行展开这个月的明细，右侧箭头进月视图
     const table = container.createDiv({ cls: 'bz-year-months' })
     const head = table.createDiv({ cls: 'bz-year-chart-head' })
     head.createSpan({ cls: 'bz-year-chart-title', text: '按月' })
-    head.createSpan({ cls: 'bz-year-chart-hint', text: '点月份进月视图' })
+
+    const actions = head.createDiv({ cls: 'bz-year-month-actions' })
+    const expandAll = button(actions, {
+      label: '全部展开',
+      size: 'sm',
+      variant: 'quiet',
+      cls: 'bz-fold-btn',
+      onClick: () => this.setAllFolded(false),
+    })
+    const collapseAll = button(actions, {
+      label: '全部收起',
+      size: 'sm',
+      variant: 'quiet',
+      cls: 'bz-fold-btn',
+      onClick: () => this.setAllFolded(true),
+    })
+    this.foldButtons = { expand: expandAll, collapse: collapseAll }
+
+    this.yearMonthKeys = buckets
+      .filter((bucket) => bucket.count > 0)
+      .map((bucket) => `${year}-${String(bucket.month).padStart(2, '0')}`)
+    this.loadFold()
 
     for (let index = buckets.length - 1; index >= 0; index -= 1) {
       const bucket = buckets[index]
-      if (bucket === undefined) continue
-      const row = table.createDiv({ cls: 'bz-year-month-row' })
-      row.createSpan({ cls: 'bz-year-month-name', text: `${bucket.month} 月` })
-      row.createSpan({
-        cls: 'bz-year-month-meta',
-        text:
-          `${bucket.count} 笔` +
-          (bucket.incomeCents > 0 ? ` · 收入 ${formatCents(bucket.incomeCents)}` : ''),
-      })
-      row.createSpan({
-        cls: 'bz-year-month-amount',
-        text: bucket.expenseCents > 0 ? formatCents(bucket.expenseCents) : '—',
-      })
-      row.addEventListener('click', () => {
-        this.dim = 'month'
-        this.anchor = { year, month: bucket.month, day: 1 }
-        this.categoryFilter = null
-        void this.render()
-      })
+      if (bucket === undefined || bucket.count === 0) continue
+      this.renderYearMonthRow(table, year, bucket, rows)
     }
+
+    this.syncFoldButtons()
+  }
+
+  /** 年视图里的一行：拉手 + 月份 + 笔数/收入 + 支出 + 进入月视图 */
+  private renderYearMonthRow(
+    table: HTMLElement,
+    year: number,
+    bucket: MonthBucket,
+    rows: Entry[],
+  ): void {
+    const key = `${year}-${String(bucket.month).padStart(2, '0')}`
+    const folded = this.foldedMonths.has(key)
+
+    const block = table.createDiv({
+      cls: `bz-year-month-block${folded ? ' is-collapsed' : ''}`,
+    })
+    block.dataset.month = key
+
+    const row = block.createDiv({ cls: 'bz-year-month-row' })
+    row.setAttribute('role', 'button')
+    row.setAttribute('aria-expanded', String(!folded))
+    row.tabIndex = 0
+
+    const caret = row.createSpan({ cls: 'bz-year-month-caret' })
+    icon(caret, 'chevron-down')
+    row.createSpan({ cls: 'bz-year-month-name', text: `${bucket.month} 月` })
+    row.createSpan({
+      cls: 'bz-year-month-meta',
+      text:
+        `${bucket.count} 笔` +
+        (bucket.incomeCents > 0 ? ` · 收入 ${formatCents(bucket.incomeCents)}` : ''),
+    })
+    row.createSpan({
+      cls: 'bz-year-month-amount',
+      text: bucket.expenseCents > 0 ? formatCents(bucket.expenseCents) : '—',
+    })
+
+    const enter = row.createEl('button', { cls: 'bz-year-month-enter', text: '→' })
+    enter.type = 'button'
+    enter.setAttribute('aria-label', `进入 ${bucket.month} 月`)
+    enter.title = `只看 ${bucket.month} 月`
+    enter.addEventListener('click', (event) => {
+      event.stopPropagation()
+      this.openMonth(year, bucket.month)
+    })
+
+    row.addEventListener('click', () => this.toggleMonthFold(key))
+    row.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return
+      event.preventDefault()
+      this.toggleMonthFold(key)
+    })
+
+    const body = block.createDiv({ cls: 'bz-year-month-body' })
+    const inner = body.createDiv({ cls: 'bz-year-month-inner' })
+
+    const monthText = String(bucket.month).padStart(2, '0')
+    const monthEntries = rows.filter((entry) => entry.date.slice(5, 7) === monthText)
+    if (monthEntries.length === 0) {
+      inner.createDiv({ cls: 'bz-muted', text: '这个月没有记录' })
+    } else {
+      for (const entry of monthEntries) this.renderBill(inner, entry)
+    }
+  }
+
+  private openMonth(year: number, month: number): void {
+    this.dim = 'month'
+    this.anchor = { year, month, day: 1 }
+    this.categoryFilter = null
+    void this.render()
+  }
+
+  // ============================================================
+  // 按月折叠
+  // ============================================================
+
+  private loadFold(): void {
+    if (this.foldLoaded) return
+    this.foldLoaded = true
+
+    let raw: string | null = null
+    try {
+      raw = window.localStorage.getItem(FOLD_STORAGE_KEY)
+    } catch {
+      // 隐私模式或存储被禁用：不记忆，折叠本身照常可用
+      raw = null
+    }
+
+    // 第一次进年视图默认全收起：先看全年汇总，想看明细再点开；
+    // 存过就按存的来，用户上次怎么折的这次还怎么折
+    this.foldedMonths =
+      raw === null
+        ? new Set(this.yearMonthKeys)
+        : new Set(parseCollapsed(raw, this.yearMonthKeys))
+  }
+
+  private persistFold(): void {
+    try {
+      window.localStorage.setItem(
+        FOLD_STORAGE_KEY,
+        serializeCollapsed([...this.foldedMonths]),
+      )
+    } catch {
+      /* 写不进去不影响本次浏览 */
+    }
+  }
+
+  private toggleMonthFold(key: string): void {
+    this.foldedMonths = new Set(toggleMonth([...this.foldedMonths], key))
+    this.persistFold()
+    this.applyFoldToDom()
+    this.syncFoldButtons()
+  }
+
+  private setAllFolded(closed: boolean): void {
+    this.foldedMonths = new Set(setAllCollapsed(this.yearMonthKeys, closed))
+    this.persistFold()
+    this.applyFoldToDom()
+    this.syncFoldButtons()
+  }
+
+  private syncFoldButtons(): void {
+    if (this.foldButtons === null) return
+    const folded = [...this.foldedMonths]
+    this.foldButtons.expand.disabled = allExpanded(this.yearMonthKeys, folded)
+    this.foldButtons.collapse.disabled = allCollapsed(this.yearMonthKeys, folded)
+  }
+
+  /** 只改 class，不整页重绘：收起时得保住滚动位置 */
+  private applyFoldToDom(): void {
+    const blocks = this.contentEl.querySelectorAll<HTMLElement>('.bz-year-month-block')
+    blocks.forEach((block) => {
+      const key = block.dataset.month
+      if (key === undefined) return
+      const folded = this.foldedMonths.has(key)
+      block.toggleClass('is-collapsed', folded)
+      block.querySelector('.bz-year-month-row')?.setAttribute('aria-expanded', String(!folded))
+    })
   }
 
   // ============================================================
