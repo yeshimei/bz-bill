@@ -45,7 +45,9 @@ function tail4Of(text: string): string | undefined {
 
 export function resolveAccount(payMethod: string | undefined, source: SourceId): ResolvedAccount {
   const raw = (payMethod ?? '').trim()
-  const text = raw.replace(/\s+/g, '')
+  // 全角括号统一成半角：`招商银行（1234）` 和 `招商银行(1234)` 是同一张卡，
+  // 不统一的话 sha1 算出两个 id，账户列表里会冒出两张一模一样的卡。
+  const text = raw.replace(/\s+/g, '').replace(/（/g, '(').replace(/）/g, ')')
 
   if (text === '') {
     const fallback = SOURCE_DEFAULT[source]
@@ -54,8 +56,17 @@ export function resolveAccount(payMethod: string | undefined, source: SourceId):
   }
 
   if (/花呗|白条|信用卡/.test(text)) {
-    const name = text.includes('花呗') ? '花呗' : text.includes('白条') ? '京东白条' : text
-    return wallet(`acct_credit_${slug(name)}`, name, 'credit', 'rule')
+    if (text.includes('花呗')) return wallet('acct_credit_huabei', '花呗', 'credit', 'rule')
+    if (text.includes('白条')) return wallet('acct_credit_baitiao', '京东白条', 'credit', 'rule')
+    // 信用卡按「银行 + 尾号」区分：少了尾号会把所有卡并成一个，
+    // 多了尾号在括号里又会让同一张卡因写法不同而分裂。
+    const tail4 = tail4Of(text)
+    const bank = text.replace(/\(.*$/, '')
+    const id =
+      tail4 === undefined
+        ? `acct_credit_${slug(bank)}`
+        : `acct_credit_${slug(bank)}_${tail4}`
+    return wallet(id, raw, 'credit', 'rule')
   }
 
   if (text.includes('余额宝')) return wallet('acct_alipay_yuebao', '余额宝', 'invest', 'rule')

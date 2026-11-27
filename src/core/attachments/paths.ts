@@ -46,14 +46,20 @@ export function extensionForMime(mime: string, fileName?: string): string {
   return fromName ?? 'png'
 }
 
-/** 目录统一成 `a/b` 形式，去掉首尾斜杠；空值回退默认目录 */
+/**
+ * 目录统一成 `a/b` 形式，去掉首尾斜杠；空值回退默认目录。
+ *
+ * `..` 与 `.` 直接丢掉：目录来自设置里的文本框，用户可以填任何字符串，
+ * 不能让它把附件写到 vault 外面去。
+ */
 export function normalizeAttachmentDir(dir: string): string {
-  const cleaned = (dir ?? '')
+  const segments = (dir ?? '')
     .trim()
     .replace(/\\/g, '/')
-    .replace(/^\/+|\/+$/g, '')
-    .replace(/\/{2,}/g, '/')
-  return cleaned === '' ? DEFAULT_ATTACHMENT_DIR : cleaned
+    .split('/')
+    .map((segment) => segment.trim())
+    .filter((segment) => segment !== '' && segment !== '.' && segment !== '..')
+  return segments.length === 0 ? DEFAULT_ATTACHMENT_DIR : segments.join('/')
 }
 
 /**

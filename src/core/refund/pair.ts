@@ -48,6 +48,8 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
   }
 
   const pairs: RefundPair[] = []
+  /** 每笔支出已经配掉的金额：一笔支出可以被多笔部分退款各配一次，但总和不能超过原额 */
+  const matchedByExpense = new Map<string, number>()
   for (const refund of entries) {
     if (refund.flowType !== 'refund') continue
     if (refund.refundOf !== undefined && refund.refundOf !== '') continue
@@ -63,9 +65,10 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
 
       const elapsed = refundMs - expenseMs
       if (elapsed < 0 || elapsed > windowMs) continue
-      if (refund.amountCents > expense.amountCents) continue
+      const already = matchedByExpense.get(expense.id) ?? 0
+      if (already + refund.amountCents > expense.amountCents) continue
 
-      const diff = expense.amountCents - refund.amountCents
+      const diff = expense.amountCents - already - refund.amountCents
       const days = elapsed / DAY_MS
       if (
         best === null ||
@@ -77,6 +80,8 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
     }
 
     if (best === null) continue
+    const used = matchedByExpense.get(best.expense.id) ?? 0
+    matchedByExpense.set(best.expense.id, used + refund.amountCents)
     pairs.push({
       refundId: refund.id,
       expenseId: best.expense.id,

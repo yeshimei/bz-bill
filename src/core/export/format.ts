@@ -112,10 +112,23 @@ export function escapeMarkdownCell(value: string): string {
   return value.replace(/\|/g, '\\|').replace(/\r\n|\r|\n/g, '<br>')
 }
 
-/** CSV 单元格：含逗号、双引号、换行时用双引号包裹，内部双引号翻倍 */
+/** 纯数字文本：`-128.00`、`+100.00`、`1,234.56`——表格软件会当数字，不是公式 */
+const NUMERIC_LIKE = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/
+
+/**
+ * CSV 单元格：含逗号、双引号、换行时用双引号包裹，内部双引号翻倍。
+ *
+ * 以 `= @` 开头的文本前面加一个单引号：Excel / Numbers / WPS 会把它们
+ * 当公式求值（`=cmd|' /C calc'!A0` 这类），商户名完全可能以这些字符开头。
+ * `+` / `-` 开头只拦「非数字」的：金额列就是 `-128.00` / `+100.00`，
+ * 加引号会让整列变成文本、无法求和。
+ */
 export function csvCell(value: string): string {
-  if (!/[",\r\n]/.test(value)) return value
-  return `"${value.replace(/"/g, '""')}"`
+  const looksLikeFormula =
+    /^[=@\t\r]/.test(value) || (/^[+-]/.test(value) && !NUMERIC_LIKE.test(value))
+  const guarded = looksLikeFormula ? `'${value}` : value
+  if (!/[",\r\n]/.test(guarded)) return guarded
+  return `"${guarded.replace(/"/g, '""')}"`
 }
 
 export interface PeriodTotals {

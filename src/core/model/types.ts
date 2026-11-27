@@ -483,6 +483,13 @@ export interface Repo {
   listEntries(filter?: EntryFilter): Promise<Entry[]>
   getEntry(id: string): Promise<Entry | null>
   updateEntry(id: string, patch: Partial<Entry>): Promise<void>
+  /**
+   * 批量改多条，只用于**不改指纹 / 去重键**的字段（分类、标签、备注）。
+   *
+   * 账单页「应用到选中」一次改几百笔时，逐条 `updateEntry` 会把同一个月份
+   * 分片重写几百次；JSONL 实现按分片合并成一次读改写。
+   */
+  updateEntries(patches: { id: string; patch: Partial<Entry> }[]): Promise<void>
   removeEntries(ids: string[]): Promise<void>
 
   // 去重索引

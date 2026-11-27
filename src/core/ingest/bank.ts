@@ -135,7 +135,7 @@ export class BankParser implements Parser {
   }
 
   async parse(input: ParseInput, batchId: string): Promise<ParseResult> {
-    const { kind, rows, warnings: rowWarnings } = readRowSet(input)
+    const { kind, rows, warnings: rowWarnings, date1904 } = readRowSet(input)
     const warnings = [...rowWarnings]
     const confidence = confidenceOf(rows)
 
@@ -182,7 +182,7 @@ export class BankParser implements Parser {
       let dateText = rawDate
       let timeText = rawTime
       if (kind === 'xlsx') {
-        const convertedDate = excelSerialToText(rawDate)
+        const convertedDate = excelSerialToText(rawDate, date1904 === true)
         if (convertedDate !== null) {
           dateText = convertedDate.slice(0, 10)
           if (timeText.trim() === '') timeText = convertedDate.slice(11)

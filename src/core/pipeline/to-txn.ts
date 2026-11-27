@@ -233,7 +233,12 @@ function isWechatPersonalTransfer(tradeType: string, flowRaw: string, status: st
   // 「转账」「转账-退款」都属于转账类：钱怎么来回都不进收支统计
   if (type === '转账' || type.startsWith('转账-')) return true
 
-  if (!WECHAT_PERSONAL_TRADE_TYPES.includes(type)) return false
+  // 精确相等不够：真实账单里红包写作「微信红包（单发）」「微信红包（群红包）」，
+  // 全在括号里，`includes` 精确匹配永远不命中，那几笔会被当成真实收支。
+  const personal = WECHAT_PERSONAL_TRADE_TYPES.some(
+    (item) => type === item || type.startsWith(`${item}(`) || type.startsWith(`${item}（`),
+  )
+  if (!personal) return false
 
   const isRefundIncome = toHalfWidth(flowRaw).trim() === '收入' && status.includes('退款')
   return !isRefundIncome

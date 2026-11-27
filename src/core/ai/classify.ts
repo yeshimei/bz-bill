@@ -135,10 +135,17 @@ export async function aiClassifyTxns(
   const warnings: string[] = []
   const batches = chunk(pending, batchSize)
 
-  // 没东西可问：别白发一个空 prompt 出去
+  // 没东西可问：别白发一个空 prompt 出去。
+  // 注意这里也要补退款继承：整批都命中缓存时直接 return 的话，
+  // 缓存里弃权的退款永远拿不到同商户支出的分类。
   if (batches.length === 0) {
     if (all.size > 0 && deps.onProgress !== undefined) deps.onProgress(all.size, all.size)
-    return { suggestions, batches: 0, fromCache, warnings }
+    return {
+      suggestions: inheritRefundCategories(suggestions),
+      batches: 0,
+      fromCache,
+      warnings,
+    }
   }
 
   // 小批次并发：单批最坏情况 60 秒（服务端排队），串行会把最坏情况乘以批数

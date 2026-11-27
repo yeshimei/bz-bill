@@ -63,6 +63,8 @@ interface Extracted {
   kind: InputKind
   rows: string[][]
   warnings: string[]
+  /** xlsx 用 1904 日期系统（Mac Excel）：序列号要 +1462 天 */
+  date1904?: boolean
 }
 
 // ============================================================
@@ -142,7 +144,14 @@ function extract(input: ParseInput): Extracted {
   // xlsx 也是 zip，靠 xl/workbook.xml 认
   if (files['xl/workbook.xml'] !== undefined) {
     try {
-      return { kind: 'xlsx', rows: readXlsxRows(input.bytes, warnings), warnings }
+      const meta: { date1904?: boolean } = {}
+      const rows = readXlsxRows(input.bytes, warnings, meta)
+      return {
+        kind: 'xlsx',
+        rows,
+        warnings,
+        ...(meta.date1904 === true ? { date1904: true } : {}),
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       // 保留 readXlsxRows 已经收集到的 warning，再补一条结构性失败
@@ -232,16 +241,17 @@ function headerKey(name: string): string {
  * 只认纯数字（`46338.98496527778`），且必须落在 [20000, 80000] 的合理区间：
  * 越界（含 `8`）返回 null，由调用方把该行记进 failedRows。
  */
-function excelSerialToText(value: string): string | null {
+function excelSerialToText(value: string, date1904 = false): string | null {
   const trimmed = value.trim()
   if (!NUMERIC_CELL_RE.test(trimmed)) return null
 
   const serial = Number(trimmed)
-  if (!Number.isFinite(serial) || serial < MIN_EXCEL_SERIAL || serial > MAX_EXCEL_SERIAL) {
-    return null
-  }
+  if (!Number.isFinite(serial)) return null
+  // Mac Excel 的 1904 系统比 1900 系统少 1462 天
+  const adjusted = date1904 ? serial + 1462 : serial
+  if (adjusted < MIN_EXCEL_SERIAL || adjusted > MAX_EXCEL_SERIAL) return null
 
-  const date = new Date(Math.round((serial - EXCEL_EPOCH_OFFSET_DAYS) * MS_PER_DAY))
+  const date = new Date(Math.round((adjusted - EXCEL_EPOCH_OFFSET_DAYS) * MS_PER_DAY))
   if (Number.isNaN(date.getTime())) return null
 
   const pad = (part: number): string => String(part).padStart(2, '0')
@@ -264,7 +274,7 @@ export class WechatParser implements Parser {
   }
 
   async parse(input: ParseInput, batchId: string): Promise<ParseResult> {
-    const { kind, rows, warnings } = extract(input)
+    const { kind, rows, warnings, date1904 } = extract(input)
     const confidence = confidenceOfRows(rows)
     const records: RawRecord[] = []
     const failedRows: number[] = []
@@ -366,7 +376,7 @@ export class WechatParser implements Parser {
         const timeValue = timeHeader === undefined ? undefined : fields[timeHeader]
         if (timeHeader !== undefined && timeValue !== undefined) {
           const rawTime = timeValue.trim()
-          const formatted = excelSerialToText(rawTime)
+          const formatted = excelSerialToText(rawTime, date1904 === true)
           if (formatted !== null) {
             fields[timeHeader] = formatted
           } else if (NUMERIC_CELL_RE.test(rawTime)) {

@@ -141,7 +141,7 @@ export class GenericParser implements Parser {
   }
 
   async parse(input: ParseInput, batchId: string): Promise<ParseResult> {
-    const { kind, rows, warnings: rowWarnings } = readRowSet(input)
+    const { kind, rows, warnings: rowWarnings, date1904 } = readRowSet(input)
     const warnings = [...rowWarnings]
     const confidence = confidenceOf(rows, input.columnOverrides)
     const source = detectAppSource(input.fileName, rows)
@@ -205,7 +205,7 @@ export class GenericParser implements Parser {
       // xlsx 的时间可能是序列号
       if (kind === 'xlsx' && timeColumn !== undefined) {
         const rawTime = fields['交易时间'] ?? ''
-        const converted = excelSerialToText(rawTime)
+        const converted = excelSerialToText(rawTime, date1904 === true)
         if (converted !== null) {
           fields['交易时间'] = converted
         } else if (/^\d+(?:\.\d+)?$/.test(rawTime)) {

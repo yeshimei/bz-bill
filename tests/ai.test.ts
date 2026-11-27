@@ -7,6 +7,7 @@ import {
   parseClassifyResponse,
   parseSuggestionCache,
   serializeSuggestions,
+  suggestionKey,
 } from '../src/core/ai'
 import type { AiSuggestion, ChatPort, ChatRequest, ChatResponse, MenuEntry } from '../src/core/ai'
 import { BUILTIN_CATEGORIES, getCategoryById } from '../src/core/classify'
@@ -278,11 +279,17 @@ describe('parseClassifyResponse', () => {
 // ============================================================
 
 describe('缓存序列化', () => {
-  it('往返一致', () => {
-    const list = [suggestion(), suggestion({ merchantKey: 'valve', categoryId: null })]
-    const text = serializeSuggestions(list)
+  it('往返一致；弃权不落缓存', () => {
+    const kept = suggestion()
+    const abstained = suggestion({ merchantKey: 'valve', categoryId: null })
+    const text = serializeSuggestions([kept, abstained])
 
-    expect(parseSuggestionCache(text)).toEqual(list)
+    // 弃权是「模型不知道」，不是结论：写进缓存会让新增分类对老商户永不生效
+    expect(parseSuggestionCache(text)).toEqual([kept])
+  })
+
+  it('缓存键带版本号，旧版缓存不会顶替新结果', () => {
+    expect(suggestionKey('expense', '天豪')).toBe('v2\u0000expense\u0000天豪')
   })
 
   it('坏行跳过，不影响好行', () => {

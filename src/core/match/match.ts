@@ -167,6 +167,18 @@ function merchantOf(record: { merchant: string; merchantKey: string }): string {
   return record.merchant ?? ''
 }
 
+/** 已按 amountCents 升序排好的池里，找到第一个 ≥ target 的下标 */
+function lowerBoundByAmount(pool: Entry[], target: number): number {
+  let low = 0
+  let high = pool.length
+  while (low < high) {
+    const mid = (low + high) >>> 1
+    if ((pool[mid]?.amountCents ?? 0) < target) low = mid + 1
+    else high = mid
+  }
+  return low
+}
+
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000
 }
@@ -310,7 +322,14 @@ export async function matchTxns(
   // 惰性加载：整批都被 L1/L2 命中时，不必为 L3 拉候选池
   let poolPromise: Promise<Entry[]> | null = null
   const getPool = (): Promise<Entry[]> => {
-    if (poolPromise === null) poolPromise = loadPool(txns, repo, options.dayWindow)
+    if (poolPromise === null) {
+      // 按金额排序，让每笔 txn 用二分只扫容差区间。
+      // 旧实现对每笔 txn 遍历整个池，5000 行时是千万级商户相似度计算，
+      // 移动端会卡死；排序一次之后每次只碰金额相近的那几十条。
+      poolPromise = loadPool(txns, repo, options.dayWindow).then((pool) =>
+        [...pool].sort((a, b) => a.amountCents - b.amountCents),
+      )
+    }
     return poolPromise
   }
 
@@ -355,9 +374,18 @@ export async function matchTxns(
       continue
     }
 
-    // -------- L3：同源模糊 --------
+    // -------- L3：同源模糊（金额区间二分，只比对金额相近的） --------
     const scored: ScoredCandidate[] = []
-    for (const entry of await getPool()) {
+    const pool = await getPool()
+    const tolerance = options.amountToleranceCents
+    for (
+      let cursor = lowerBoundByAmount(pool, txn.amountCents - tolerance);
+      cursor < pool.length;
+      cursor += 1
+    ) {
+      const entry = pool[cursor]
+      if (entry === undefined) break
+      if (entry.amountCents > txn.amountCents + tolerance) break
       const match = evaluate(txn, entry, options)
       if (match !== null) scored.push(match)
     }

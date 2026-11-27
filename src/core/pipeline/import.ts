@@ -148,8 +148,19 @@ function statusDropReason(txn: Txn): DropReason | undefined {
 // ============================================================
 
 /** 命中即停的规则链，顺序见任务规格（不能调换） */
-function decideFor(txn: Txn, match: MatchOutcome | undefined, classified: ClassifyResult): Decision {
-  const base = { txnId: txn.id, state: 'pending' as const, locked: false, origin: 'rule' as const }
+function decideFor(
+  txn: Txn,
+  match: MatchOutcome | undefined,
+  classified: ClassifyResult,
+  conflicted = false,
+): Decision {
+  const base = {
+    txnId: txn.id,
+    state: 'pending' as const,
+    locked: false,
+    origin: 'rule' as const,
+    ...(conflicted ? { conflict: true } : {}),
+  }
 
   // 1. 硬重复：同 dedupKey（强 ID）命中，或同批次内同单号重复
   if (match !== undefined && match.kind === 'duplicate') {
@@ -158,7 +169,9 @@ function decideFor(txn: Txn, match: MatchOutcome | undefined, classified: Classi
       action: 'drop',
       dropReason: 'duplicate',
       confidence: 0.99,
-      reasonText: DROP_REASON_TEXT.duplicate,
+      // 同单号但金额/方向对不上：这是「数据打架」，不是普通重复，
+      // 标 conflict 进红区，用户必须看一眼变更记录再决定
+      reasonText: conflicted ? '同一单号但金额或方向变了，先看变更记录' : DROP_REASON_TEXT.duplicate,
     }
   }
 
@@ -343,6 +356,73 @@ function periodOf(txns: Txn[]): { from?: string; to?: string } {
   return { from, to }
 }
 
+/**
+ * 「消失」检测：本次导出完整覆盖的区间里、来源相同、却不在本批次的已入库账目。
+ *
+ * 三条判定见 design §8.5，缺一条都会误伤：
+ * 1. 来源相同；
+ * 2. `periodFrom <= entry.date <= periodTo`（本次导出确实覆盖了那几天）；
+ * 3. 本批次所有 txn 的 dedupKey / fingerprint 都不等于它。
+ *
+ * 只在**单一来源**时做：多文件混合导入的日期范围是并集，拿它判「完整覆盖」
+ * 会把中间没导的月份整月判成消失。
+ */
+async function detectDisappeared(
+  repo: Repo,
+  txns: Txn[],
+  batchId: string,
+  now: string,
+): Promise<ChangeRecord[]> {
+  const sources = new Set(txns.map((txn) => txn.sourceRef.source))
+  if (sources.size !== 1) return []
+
+  const source = [...sources][0]
+  if (source === undefined) return []
+
+  const period = periodOf(txns)
+  if (period.from === undefined || period.to === undefined) return []
+
+  const seen = new Set<string>()
+  for (const txn of txns) {
+    if (txn.dedupKey !== '') seen.add(`k:${txn.dedupKey}`)
+    if (txn.fingerprint !== '') seen.add(`f:${txn.fingerprint}`)
+  }
+
+  const entries = await repo.listEntries({
+    from: period.from,
+    to: period.to,
+    source,
+  })
+
+  const records: ChangeRecord[] = []
+  for (const entry of entries) {
+    // 自动生成的退款冲销条目不在平台账单里出现，不能判成消失
+    if (entry.flowType === 'refund' && entry.refundOf !== undefined) continue
+    if (entry.dedupKey !== '' && seen.has(`k:${entry.dedupKey}`)) continue
+    if (entry.fingerprint !== '' && seen.has(`f:${entry.fingerprint}`)) continue
+
+    records.push({
+      id: `chg_dis_${batchId}_${entry.id}`,
+      entryId: entry.id,
+      batchId,
+      kind: 'disappeared',
+      before: {
+        amountCents: entry.amountCents,
+        direction: entry.direction,
+        flowType: entry.flowType,
+        sourceStatus: entry.sourceStatus ?? '',
+        merchant: entry.merchant,
+        dedupKey: entry.dedupKey,
+        fingerprint: entry.fingerprint,
+      },
+      after: {},
+      detectedAt: now,
+      state: 'detected',
+    })
+  }
+  return records
+}
+
 // ============================================================
 // 主入口
 // ============================================================
@@ -458,13 +538,25 @@ export async function importRecords(
     if (entry !== null) matched.set(txn.id, entry)
   }
   const changes = detectChanges(txns, matched, batchId, createdAt)
+  // 消失：本次导出区间完整覆盖、来源相同，却没出现在本批次（design §8.5）
+  changes.push(...(await detectDisappeared(repo, txns, batchId, createdAt)))
+
+  // 同单号但金额/方向对不上：平台改了单，或者两份文件互相打架。
+  // 这类 txn 标 conflict 进红区——红区是唯一「必须展开确认」的档，
+  // 以前没有任何代码产出 conflict，red 分档和 UI 红区等于死代码。
+  const conflicted = new Set<string>()
+  for (const change of changes) {
+    if (change.kind === 'status_changed') continue
+    const txnId = change.after.txnId
+    if (typeof txnId === 'string' && txnId !== '') conflicted.add(txnId)
+  }
 
   const decisions: Decision[] = []
   for (const txn of txns) {
     const classified = classifyTransaction(txn, rules)
     txn.categoryId = classified.categoryId
     if (classified.subCategoryId !== undefined) txn.subCategoryId = classified.subCategoryId
-    decisions.push(decideFor(txn, outcomes.get(txn.id), classified))
+    decisions.push(decideFor(txn, outcomes.get(txn.id), classified, conflicted.has(txn.id)))
   }
 
   // 成对退款在同一批里出现时，支出行不能删（见 reconcilePairedRefunds 注释）

@@ -165,7 +165,10 @@ export class BillsPane extends Pane {
           : { categoryId: picked.id, subCategoryId: undefined }
 
         void (async () => {
-          for (const id of this.selected) await this.plugin.repo.updateEntry(id, patch)
+          // 批量改分类：按分片合并写，逐条 updateEntry 会把同一个月重写 N 次
+          await this.plugin.repo.updateEntries(
+            [...this.selected].map((id) => ({ id, patch })),
+          )
           new Notice(`已把 ${this.selected.size} 笔改为「${picked.name}」`)
           this.selected.clear()
           this.selectMode = false
@@ -458,7 +461,12 @@ export class BillsPane extends Pane {
     try {
       const categoryNameMap: Record<string, string> = {}
       for (const category of this.plugin.allCategories()) categoryNameMap[category.id] = category.name
+      // 账户名要从库里读：只映射 external 会让导出文件里出现 acct_wechat_wallet
+      // 这类内部 ID，用户拿到 md / csv 根本看不懂
       const accountNameMap: Record<string, string> = { external: '未识别' }
+      for (const account of await this.plugin.repo.listAccounts()) {
+        accountNameMap[account.id] = account.name
+      }
 
       const files = new Map<string, string>()
       if (this.plugin.settings.defaultExportFormat === 'markdown') {

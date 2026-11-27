@@ -310,10 +310,18 @@ function parseSheet(sheetXml: string, sharedStrings: string[], warn: WarnFn): st
  * 缺失单元格为 ''。越界的共享字符串引用降级为空串，行/列号超过 Excel 上限的
  * 节点直接忽略——这些都写进 `warnings`（不传则不收集）。
  *
+ * `meta` 是可选的输出参数：解析到 `workbookPr date1904` 时写回 `date1904 = true`。
+ * Mac Excel 导出的 xlsx 用 1904 日期系统，序列号比 1900 系统少 1462 天，
+ * 调用方换算日期时必须知道这一点。
+ *
  * 结构性错误（不是 zip、缺 workbook.xml、XML 结构坏了）仍抛 Error，由调用方
  * 决定是否整份降级。
  */
-export function readXlsxRows(bytes: Uint8Array, warnings?: string[]): string[][] {
+export function readXlsxRows(
+  bytes: Uint8Array,
+  warnings?: string[],
+  meta?: { date1904?: boolean },
+): string[][] {
   let files: Record<string, Uint8Array>
   try {
     files = unzipSync(bytes)
@@ -325,6 +333,7 @@ export function readXlsxRows(bytes: Uint8Array, warnings?: string[]): string[][]
   if (workbookXml === null) {
     throw new Error(`xlsx 解析失败：压缩包里没有 ${WORKBOOK_PATH}，可能不是 xlsx 文件`)
   }
+  if (meta !== undefined) meta.date1904 = readDate1904(workbookXml)
 
   const sheetPath = resolveSheetPath(files, workbookXml)
   const sheetXml = readXml(files, sheetPath)
@@ -356,4 +365,12 @@ function readSharedStrings(xml: string | null): string[] {
   const list: string[] = []
   for (const si of findElements(xml, 'si')) list.push(collectText(si.inner))
   return list
+}
+
+/** `xl/workbook.xml` 的 `<workbookPr date1904="1"/>` 是否开启 1904 日期系统 */
+function readDate1904(workbookXml: string): boolean {
+  const element = findElements(workbookXml, 'workbookPr').next()
+  if (element.done) return false
+  const value = element.value.attrs['date1904']?.trim().toLowerCase()
+  return value === '1' || value === 'true'
 }

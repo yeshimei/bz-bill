@@ -25,6 +25,8 @@ export interface RowSet {
   kind: RowKind
   rows: string[][]
   warnings: string[]
+  /** xlsx 用的是 1904 日期系统（Mac Excel 导出）：日期序列号要 +1462 天 */
+  date1904?: boolean
 }
 
 /** zip 本地文件头 / 空档案 / 分卷标记 */
@@ -160,7 +162,14 @@ export function readRowSet(input: ParseInput): RowSet {
 
     if (files['xl/workbook.xml'] !== undefined) {
       try {
-        return { kind: 'xlsx', rows: readXlsxRows(input.bytes, warnings), warnings }
+        const meta: { date1904?: boolean } = {}
+        const rows = readXlsxRows(input.bytes, warnings, meta)
+        return {
+          kind: 'xlsx',
+          rows,
+          warnings,
+          ...(meta.date1904 === true ? { date1904: true } : {}),
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         return { kind: 'xlsx', rows: [], warnings: [`xlsx 读取失败：${message}`] }
@@ -202,17 +211,20 @@ const MS_PER_DAY = 86_400_000
  *
  * 只认纯数字且落在合理区间：越界（含 `8` 这种）返回 null，让调用方把该行
  * 记进 failedRows，而不是凭空造出一笔 1900 年的账。
+ *
+ * `date1904` 为真时按 1904 日期系统换算（Mac Excel 默认）：1904 系统比
+ * 1900 系统少算 1462 天，不换算的话整份账单会差约四年。
  */
-export function excelSerialToText(value: string): string | null {
+export function excelSerialToText(value: string, date1904 = false): string | null {
   const trimmed = value.trim()
   if (!NUMERIC_CELL_RE.test(trimmed)) return null
 
   const serial = Number(trimmed)
-  if (!Number.isFinite(serial) || serial < MIN_EXCEL_SERIAL || serial > MAX_EXCEL_SERIAL) {
-    return null
-  }
+  if (!Number.isFinite(serial)) return null
+  const adjusted = date1904 ? serial + 1462 : serial
+  if (adjusted < MIN_EXCEL_SERIAL || adjusted > MAX_EXCEL_SERIAL) return null
 
-  const date = new Date(Math.round((serial - EXCEL_EPOCH_OFFSET_DAYS) * MS_PER_DAY))
+  const date = new Date(Math.round((adjusted - EXCEL_EPOCH_OFFSET_DAYS) * MS_PER_DAY))
   if (Number.isNaN(date.getTime())) return null
 
   const pad = (part: number): string => String(part).padStart(2, '0')

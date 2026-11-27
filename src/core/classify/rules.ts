@@ -13,6 +13,34 @@ function searchableText(txn: Txn): string {
     .join(' ')
 }
 
+/** 用户规则正则的编译缓存：同一条规则会被每笔 txn 用到，不能每次 new RegExp */
+const REGEX_CACHE = new Map<string, RegExp | null>()
+
+/** pattern 长度上限：再长基本不是人写的规则，直接不编译 */
+const MAX_REGEX_LENGTH = 200
+
+/**
+ * 典型的灾难性回溯写法：`(a+)+`、`(a*)*` 这类嵌套量词。
+ * JS 的正则没有超时机制，这种 pattern 遇到长文本会把整个插件卡死，只能拒编译。
+ */
+const NESTED_QUANTIFIER = /\([^()]*[+*][^()]*\)[+*]/
+
+function regexOf(pattern: string): RegExp | null {
+  const cached = REGEX_CACHE.get(pattern)
+  if (cached !== undefined) return cached
+
+  let compiled: RegExp | null = null
+  if (pattern.length <= MAX_REGEX_LENGTH && !NESTED_QUANTIFIER.test(pattern)) {
+    try {
+      compiled = new RegExp(pattern)
+    } catch {
+      compiled = null
+    }
+  }
+  REGEX_CACHE.set(pattern, compiled)
+  return compiled
+}
+
 function scopeMatches(scope: RuleScope, txn: Txn, text: string): boolean {
   switch (scope.type) {
     // merchantKey 已归一化为小写，规则值同样小写后比较
@@ -22,13 +50,9 @@ function scopeMatches(scope: RuleScope, txn: Txn, text: string): boolean {
     case 'keyword':
       return text.includes(scope.value)
 
-    // 正则非法时跳过该规则，绝不抛错
+    // 正则非法 / 过长 / 嵌套量词时跳过该规则，绝不抛错，也绝不把主线程卡住
     case 'regex':
-      try {
-        return new RegExp(scope.value).test(text)
-      } catch {
-        return false
-      }
+      return regexOf(scope.value)?.test(text) ?? false
 
     // 金额区间为闭区间，边界值算命中
     case 'amount': {

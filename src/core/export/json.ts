@@ -103,6 +103,7 @@ const SOURCE_IDS: ReadonlySet<string> = new Set<SourceId>([
   'taobao',
   'pdd',
   'cmb',
+  'bank',
   'manual',
   'screenshot',
   'generic',
@@ -210,6 +211,25 @@ function parseEntry(value: unknown, index: number): Entry {
   assignOptionalString(entry, 'payMethod', value, path)
   assignOptionalString(entry, 'note', value, path)
   assignOptionalString(entry, 'refundOf', value, path)
+  // 下面四个以前没恢复：测试夹具里恰好没有这些字段，所以往返测试一直是绿的
+  assignOptionalString(entry, 'sourceStatus', value, path)
+  assignOptionalString(entry, 'tradeType', value, path)
+
+  const reimbursement = readOptionalEnum<'pending' | 'done'>(
+    value,
+    'reimbursement',
+    path,
+    new Set(['pending', 'done']),
+  )
+  if (reimbursement !== undefined) entry.reimbursement = reimbursement
+
+  const attachments = value.attachments
+  if (attachments !== undefined) {
+    if (!Array.isArray(attachments) || attachments.some((item) => typeof item !== 'string')) {
+      throw new Error(`账单 JSON 格式错误：${path}.attachments 必须是字符串数组`)
+    }
+    if (attachments.length > 0) entry.attachments = attachments as string[]
+  }
 
   const isStatement = readOptionalBoolean(value, 'isStatement', path)
   if (isStatement !== undefined) entry.isStatement = isStatement
@@ -219,7 +239,17 @@ function parseEntry(value: unknown, index: number): Entry {
 
 function assignOptionalString(
   entry: Entry,
-  field: 'txnId' | 'toAccountId' | 'description' | 'categoryId' | 'subCategoryId' | 'payMethod' | 'note' | 'refundOf',
+  field:
+    | 'txnId'
+    | 'toAccountId'
+    | 'description'
+    | 'categoryId'
+    | 'subCategoryId'
+    | 'payMethod'
+    | 'note'
+    | 'refundOf'
+    | 'sourceStatus'
+    | 'tradeType',
   record: Record<string, unknown>,
   path: string,
 ): void {
@@ -242,6 +272,20 @@ function readOptionalBoolean(
     throw new Error(`账单 JSON 格式错误：${path}.${field} 必须是布尔值`)
   }
   return value
+}
+
+function readOptionalEnum<T extends string>(
+  record: Record<string, unknown>,
+  field: string,
+  path: string,
+  allowed: ReadonlySet<string>,
+): T | undefined {
+  const value = record[field]
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || !allowed.has(value)) {
+    throw new Error(`账单 JSON 格式错误：${path}.${field} 取值不合法`)
+  }
+  return value as T
 }
 
 // ============================================================

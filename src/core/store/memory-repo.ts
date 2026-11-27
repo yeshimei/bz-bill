@@ -186,6 +186,10 @@ export class MemoryRepo implements Repo {
     }
   }
 
+  async updateEntries(patches: { id: string; patch: Partial<Entry> }[]): Promise<void> {
+    for (const item of patches) await this.updateEntry(item.id, item.patch)
+  }
+
   async removeEntries(ids: string[]): Promise<void> {
     for (const id of ids) {
       const entry = this.entries.get(id)

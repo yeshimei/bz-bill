@@ -598,6 +598,57 @@ export class JsonlRepo implements Repo {
     this.allEntriesCache = null
   }
 
+  /**
+   * 批量改分类这类「不动指纹」的字段：按分片合并成一次读改写。
+   *
+   * 逐条 updateEntry 会为每一条重写整个月份分片——账单页一次改 500 笔时
+   * 等于把同一个文件读写了 500 次。改了 date 的条目仍然退回单条逻辑，
+   * 因为它要迁移分片。
+   */
+  async updateEntries(patches: { id: string; patch: Partial<Entry> }[]): Promise<void> {
+    if (patches.length === 0) return
+    await this.ensureIndex()
+
+    const byShard = new Map<string, Map<string, Partial<Entry>>>()
+    const moves: { id: string; patch: Partial<Entry> }[] = []
+    for (const item of patches) {
+      const shard = this.idToShard.get(item.id)
+      if (shard === undefined) continue
+      const target =
+        typeof item.patch.date === 'string'
+          ? `${assertMonth(item.patch.date, item.id)}.jsonl`
+          : shard
+      if (target !== shard) {
+        moves.push(item)
+        continue
+      }
+      const group = byShard.get(shard)
+      if (group === undefined) byShard.set(shard, new Map([[item.id, item.patch]]))
+      else group.set(item.id, item.patch)
+    }
+
+    for (const [shard, group] of byShard) {
+      const entries = await this.readShard(shard)
+      let changed = false
+      for (let index = 0; index < entries.length; index += 1) {
+        const entry = entries[index]
+        if (entry === undefined) continue
+        const patch = group.get(entry.id)
+        if (patch === undefined) continue
+        entries[index] = {
+          ...entry,
+          ...patch,
+          updatedAt: patch.updatedAt ?? new Date().toISOString(),
+        }
+        changed = true
+      }
+      if (changed) await this.writeShard(shard, entries)
+    }
+
+    this.allEntriesCache = null
+    for (const item of moves) await this.updateEntry(item.id, item.patch)
+  }
+
   async removeEntries(ids: string[]): Promise<void> {
     if (ids.length === 0) return
     await this.ensureIndex()

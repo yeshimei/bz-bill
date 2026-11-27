@@ -13,13 +13,25 @@ import type { AiSuggestion } from './types'
 
 const FLOW_TYPES: readonly FlowType[] = ['expense', 'income', 'refund', 'transfer']
 
-/** 缓存键：流类型 + 商户名，用 NUL 分隔避免拼接歧义 */
+/**
+ * 缓存版本：分类树或提示词语义变化时 +1，旧缓存自动失效。
+ *
+ * v1 没有版本号，弃权（categoryId === null）也被写进去，结果是「新增分类对
+ * 老商户永不生效」。现在键里带版本、弃权不落缓存，升到 2 存的是干净数据。
+ */
+const CACHE_VERSION = 2
+
+/** 缓存键：版本 + 流类型 + 商户名，用 NUL 分隔避免拼接歧义 */
 export function suggestionKey(flowType: string, merchantKey: string): string {
-  return `${flowType}\u0000${merchantKey}`
+  return `v${CACHE_VERSION}\u0000${flowType}\u0000${merchantKey}`
 }
 
 export function serializeSuggestions(suggestions: AiSuggestion[]): string {
-  return suggestions.map((item) => JSON.stringify(item)).join('\n')
+  // 弃权不落缓存：模型说「不知道」不是结论，下次有分类树更新时应该重新问
+  return suggestions
+    .filter((item) => item.categoryId !== null)
+    .map((item) => JSON.stringify(item))
+    .join('\n')
 }
 
 /** 校验一条记录是否具备渲染所需的全部字段 */
