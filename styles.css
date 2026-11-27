@@ -1190,12 +1190,12 @@ button.bz-more-btn {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 20px;
+  margin-bottom: 14px;
   flex-wrap: wrap;
 }
 
 .bz-search {
-  flex: 1 1 220px;
+  flex: 1 1 160px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1283,7 +1283,8 @@ button.bz-more-btn {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  padding: 11px 0 4px;
+  padding: 0 0 4px;
+  margin-bottom: 10px;
 }
 
 .bz-bill {
@@ -4529,9 +4530,27 @@ button.bz-year-month-enter {
 .bz-period {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  margin: 14px 0 4px;
+  margin: 0 0 12px;
   flex-wrap: wrap;
+}
+
+/* 左半：日/月/年 + ‹ 2026 年 11 月 ›，贴着左边 */
+.bz-period-side {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+/* 右半：导出 / 月报 / 分析，和期间行同一条线 */
+.bz-period-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .bz-period-nav {
@@ -4539,7 +4558,6 @@ button.bz-year-month-enter {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-left: auto;
 }
 
 /* 这些是自绘按钮：Obsidian 主题给 button 的底色/圆角特异性比单类高，

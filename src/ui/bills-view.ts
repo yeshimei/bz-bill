@@ -153,10 +153,12 @@ export class BillsPane extends Pane {
     )
 
     this.renderHead(page, periodEntries, entries.length)
+    // 期间行和右侧的导出/月报/分析挤一行；分类筛选条挂在搜索栏下面，
+    // 先把期间和搜索定下来，再看要从哪一类切进去
     this.renderPeriodBar(page, entries)
+    this.renderToolbar(page)
     this.renderChips(page, periodEntries)
     this.renderFilterBar(page, periodEntries)
-    this.renderToolbar(page)
 
     const list = page.createDiv({ cls: 'bz-bills-body' })
     this.renderList(list, periodEntries)
@@ -190,24 +192,6 @@ export class BillsPane extends Pane {
       )} 元，结余 ${signedCents(totals.balanceCents)} 元。${
         this.dim === 'year' ? '下面按月看，点月份进月视图。' : '下面按日分组，可搜索、可点开改。'
       }`,
-      actions: (host) => {
-        button(host, {
-          label: '导出',
-          icon: 'download',
-          onClick: () => void this.exportAll(),
-        })
-        button(host, {
-          label: '月报',
-          icon: 'receipt',
-          onClick: () => void this.exportReport(),
-        })
-        button(host, {
-          label: '分析',
-          icon: 'chart',
-          variant: 'ink',
-          onClick: () => void this.host.go('insight'),
-        })
-      },
     })
   }
 
@@ -217,8 +201,10 @@ export class BillsPane extends Pane {
 
   private renderPeriodBar(page: HTMLElement, entries: Entry[]): void {
     const bar = page.createDiv({ cls: 'bz-period' })
+    // 左：日/月/年 + 这一段是哪一段；右：导出/月报/分析，一行摆平
+    const side = bar.createDiv({ cls: 'bz-period-side' })
 
-    const seg = bar.createDiv({ cls: 'bz-seg' })
+    const seg = side.createDiv({ cls: 'bz-seg' })
     for (const item of DIMS) {
       const tab = seg.createEl('button', {
         cls: item.value === this.dim ? 'is-active' : '',
@@ -236,7 +222,7 @@ export class BillsPane extends Pane {
       })
     }
 
-    const nav = bar.createDiv({ cls: 'bz-period-nav' })
+    const nav = side.createDiv({ cls: 'bz-period-nav' })
 
     const prev = nav.createEl('button', { cls: 'bz-period-arrow', text: '‹' })
     prev.type = 'button'
@@ -254,6 +240,24 @@ export class BillsPane extends Pane {
     next.type = 'button'
     next.setAttribute('aria-label', '下一段')
     next.addEventListener('click', () => this.step(1))
+
+    const actions = bar.createDiv({ cls: 'bz-period-actions' })
+    button(actions, {
+      label: '导出',
+      icon: 'download',
+      onClick: () => void this.exportAll(),
+    })
+    button(actions, {
+      label: '月报',
+      icon: 'receipt',
+      onClick: () => void this.exportReport(),
+    })
+    button(actions, {
+      label: '分析',
+      icon: 'chart',
+      variant: 'ink',
+      onClick: () => void this.host.go('insight'),
+    })
   }
 
   private step(delta: number): void {
