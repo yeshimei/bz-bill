@@ -26,6 +26,7 @@ import {
   type ChipSpec,
 } from './kit'
 import { Pane, type ShellHost } from './pane'
+import { confirmAction } from './confirm-modal'
 import { FailureListModal } from './failure-list-modal'
 import { TxnEditModal } from './txn-edit-modal'
 
@@ -453,7 +454,7 @@ export class ReviewPane extends Pane {
     const failed = result.failedRows.length
     pageHead(page, {
       eyebrow: t('revi.head.eyebrow'),
-      title: t('revi.head.title', { n: counts.accept }),
+      title: t('revi.head.title', { n: this.decisions.length }),
       accent: waiting > 0 ? t('revi.head.accentWaiting', { n: waiting }) : t('revi.head.accentAll'),
       lede: failed > 0 ? t('revi.head.ledeFailed', { n: failed }) : t('revi.head.ledeNormal'),
       chips,
@@ -1053,6 +1054,14 @@ export class ReviewPane extends Pane {
           void (async () => {
             const result = this.current()
             if (result === null) return
+            const ok = await confirmAction(this.app, {
+              title: t('confirm.abandon.title'),
+              body: t('confirm.abandon.body', { n: result.decisions.length }),
+              confirmLabel: t('confirm.abandon.ok'),
+              danger: true,
+              icon: 'trash',
+            })
+            if (!ok) return
             await this.finishBatch(result, 'review')
           })()
         },

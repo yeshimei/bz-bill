@@ -10,7 +10,9 @@
 .bz-page,
 .bz-entry,
 .bz-settings,
-.bz-shell {
+.bz-shell,
+.modal.bz-confirm-modal,
+.bz-confirm {
   --bz-paper: var(--background-primary);
   --bz-paper-deep: var(--background-secondary);
   --bz-surface: var(--background-primary-alt, var(--background-primary));
@@ -28,6 +30,11 @@
   --bz-accent-deep: #10382e;
   --bz-accent-soft: color-mix(in srgb, var(--bz-accent) 12%, transparent);
   --bz-accent-ink: #0e3128;
+  /* 深绿大数字卡（首页 / 分析页）：暗色主题下不能直接复用 accent，
+     否则整页只有一块发亮的薄荷绿，比周围卡片亮两个档。 */
+  --bz-hero-bg: #1d5b4b;
+  --bz-hero-ink: #ffffff;
+  --bz-hero-muted: rgba(255, 255, 255, 0.74);
 
   --bz-warn: var(--color-orange, #a6600f);
   --bz-warn-soft: color-mix(in srgb, var(--bz-warn) 14%, transparent);
@@ -61,12 +68,18 @@
 .theme-dark .bz-page,
 .theme-dark .bz-entry,
 .theme-dark .bz-settings,
-.theme-dark .bz-shell {
+.theme-dark .bz-shell,
+.theme-dark .modal.bz-confirm-modal,
+.theme-dark .bz-confirm {
   /* 深墨绿在暗色底上看不清，换浅薄荷；其余颜色跟随主题，这里不重复定义 */
   --bz-accent: #7cc4aa;
   --bz-accent-deep: #a7dbc7;
   --bz-accent-soft: color-mix(in srgb, var(--bz-accent) 16%, transparent);
   --bz-accent-ink: #0e3128;
+  /* 暗色下的大数字卡仍旧是深绿底，只是比浅色再深一档 */
+  --bz-hero-bg: #16483c;
+  --bz-hero-ink: #e8f4ef;
+  --bz-hero-muted: rgba(232, 244, 239, 0.7);
 }
 
 .bz-page * {
@@ -285,6 +298,14 @@ button.bz-review-pill:hover {
   box-shadow: none;
 }
 
+/* 桌面顶栏的「审核」标签已经带一个数字，右侧再挂一颗「待审核 N」是同一份
+   信息播两遍；手机上标签栏收起来了，pill 才是唯一的入口。 */
+@media (min-width: 861px) {
+  button.bz-review-pill {
+    display: none !important;
+  }
+}
+
 .bz-review-pill .bz-dot {
   width: 6px;
   height: 6px;
@@ -441,8 +462,10 @@ button.bz-more-btn {
     padding-bottom: 96px;
   }
 
-  .bz-settings-pane {
-    padding-bottom: 96px;
+  /* 必须带上 .bz-pane：设置页的 padding 写在 .bz-pane.bz-settings-pane 上
+     （0,2,0），单类选择器在这里压不过它，底部一直只留 48px。 */
+  .bz-pane.bz-settings-pane {
+    padding-bottom: calc(86px + 74px + env(safe-area-inset-bottom, 0px));
   }
 
   /* 窄屏的设置行改成上下两段：名称和描述整行铺开，控件再占一行。
@@ -565,7 +588,7 @@ button.bz-more-btn {
   box-shadow: var(--bz-shadow-sm);
 }
 
-.bz-btn {
+button.bz-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -586,14 +609,14 @@ button.bz-more-btn {
   transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 
-.bz-btn:hover {
+button.bz-btn:hover {
   background: var(--bz-surface);
   border-color: color-mix(in srgb, var(--bz-line) 30%, var(--bz-muted));
   color: var(--bz-ink);
   transform: translateY(-1px);
 }
 
-.bz-btn:active {
+button.bz-btn:active {
   transform: translateY(0);
 }
 
@@ -608,48 +631,62 @@ button.bz-more-btn {
   flex: none;
 }
 
-.bz-btn-ink {
+.bz-btn.bz-btn-ink {
   background: var(--bz-ink);
   border-color: var(--bz-ink);
   color: var(--bz-paper);
 }
 
-.bz-btn-ink:hover {
+.bz-btn.bz-btn-ink:hover {
   background: color-mix(in srgb, var(--bz-ink) 88%, var(--bz-accent));
   border-color: var(--bz-ink);
   color: var(--bz-paper);
 }
 
-.bz-btn-accent {
+.bz-btn.bz-btn-accent {
   background: var(--bz-accent);
   border-color: var(--bz-accent);
   color: #fff;
 }
 
-.theme-dark .bz-btn-accent {
+.theme-dark .bz-btn.bz-btn-accent {
   color: var(--bz-accent-ink);
 }
 
-.bz-btn-accent:hover {
+.bz-btn.bz-btn-accent:hover {
   background: color-mix(in srgb, var(--bz-accent) 88%, black);
   border-color: transparent;
   color: #fff;
 }
 
-.theme-dark .bz-btn-accent:hover {
+.theme-dark .bz-btn.bz-btn-accent:hover {
   color: var(--bz-accent-ink);
 }
 
-.bz-btn-quiet {
+.bz-btn.bz-btn-quiet {
   background: transparent;
   border-color: transparent;
   color: var(--bz-muted);
 }
 
-.bz-btn-quiet:hover {
+.bz-btn.bz-btn-quiet:hover {
   background: var(--bz-surface-soft);
   border-color: transparent;
   color: var(--bz-ink);
+}
+
+/* 危险动作：删除、清空、撤销。红底白字只给最终确认按钮，
+   列表里的「删除」仍然保持安静，避免整页都是警报色。 */
+.bz-btn.bz-btn-danger {
+  background: var(--bz-danger);
+  border-color: var(--bz-danger);
+  color: #fff;
+}
+
+.bz-btn.bz-btn-danger:hover {
+  background: color-mix(in srgb, var(--bz-danger) 86%, black);
+  border-color: transparent;
+  color: #fff;
 }
 
 .bz-btn-sm {
@@ -1110,8 +1147,11 @@ button.bz-more-btn {
   color: var(--bz-ink-2);
 }
 
+/* 工具类：开关任何元素都靠它。加 !important 是因为按钮变体
+   （button.bz-btn，0,1,1）比单类名优先级高——「停止」按钮明明带着
+   bz-hidden，display:inline-flex 照样把它画出来。 */
 .bz-hidden {
-  display: none;
+  display: none !important;
 }
 
 /* AI 入口条 */
@@ -1196,6 +1236,7 @@ button.bz-more-btn {
 
 .bz-search {
   flex: 1 1 160px;
+  min-width: 150px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1205,6 +1246,12 @@ button.bz-more-btn {
   border: 1px solid var(--bz-line);
   background: var(--bz-surface);
   color: var(--bz-muted);
+}
+
+/* 方向筛选不能收缩：以前在 900px 宽的窗口里，五颗按钮被挤成「全」一个字，
+   批量改分类也被裁掉半截。放不下就让搜索框自己换到下一行。 */
+.bz-toolbar .bz-seg {
+  flex: 0 0 auto;
 }
 
 .bz-search svg {
@@ -1314,6 +1361,7 @@ button.bz-more-btn {
 }
 
 .theme-dark .bz-avatar {
+  background: color-mix(in srgb, var(--bz-accent) 24%, transparent);
   color: var(--bz-accent);
 }
 
@@ -1457,13 +1505,13 @@ button.bz-more-btn {
 .bz-kpi.is-hero {
   position: relative;
   overflow: hidden;
-  background: var(--bz-accent);
-  border-color: var(--bz-accent);
-  color: #fff;
+  background: var(--bz-hero-bg);
+  border-color: var(--bz-hero-bg);
+  color: var(--bz-hero-ink);
 }
 
 .theme-dark .bz-kpi.is-hero {
-  color: var(--bz-accent-ink);
+  color: var(--bz-hero-ink);
 }
 
 .bz-kpi.is-hero::after {
@@ -1480,28 +1528,15 @@ button.bz-more-btn {
 
 .bz-kpi.is-hero .bz-kpi-label,
 .bz-kpi.is-hero .bz-kpi-hint {
-  color: rgba(255, 255, 255, 0.74);
+  color: var(--bz-hero-muted);
 }
 
 .bz-kpi.is-hero .bz-kpi-value {
-  color: #fff;
+  color: var(--bz-hero-ink);
 }
 
 .bz-kpi.is-hero .bz-kpi-value small {
-  color: rgba(255, 255, 255, 0.76);
-}
-
-.theme-dark .bz-kpi.is-hero .bz-kpi-label,
-.theme-dark .bz-kpi.is-hero .bz-kpi-hint {
-  color: rgba(14, 49, 40, 0.66);
-}
-
-.theme-dark .bz-kpi.is-hero .bz-kpi-value {
-  color: var(--bz-accent-ink);
-}
-
-.theme-dark .bz-kpi.is-hero .bz-kpi-value small {
-  color: rgba(14, 49, 40, 0.66);
+  color: var(--bz-hero-muted);
 }
 
 .bz-sec {
@@ -1818,6 +1853,103 @@ button.bz-more-btn {
 
 .bz-entry * {
   box-sizing: border-box;
+}
+
+/* --------------------------------------------------------------------------
+   二次确认：删除 / 清空 / 撤销 / 放弃
+   系统 confirm 的字体、配色、按钮全跟宿主走，和插件其余界面是两套东西；
+   这里画一个同语言的：圆角、发丝线、墨绿（危险时红）主按钮。
+   -------------------------------------------------------------------------- */
+
+.modal.bz-confirm-modal {
+  width: min(420px, 92vw);
+  max-width: min(420px, 92vw);
+  padding: 0;
+  border-radius: 18px;
+  border: 1px solid var(--bz-line);
+  overflow: hidden;
+  background: var(--bz-paper);
+}
+
+.modal.bz-confirm-modal .modal-close-button {
+  display: none;
+}
+
+.modal.bz-confirm-modal .modal-content.bz-confirm {
+  padding: 22px 22px 18px;
+  background: transparent;
+  color: var(--bz-ink);
+  font-family: var(--font-interface, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+
+.bz-confirm * {
+  box-sizing: border-box;
+}
+
+.bz-confirm-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bz-confirm-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 9px;
+  border-radius: 10px;
+  background: var(--bz-accent-soft);
+  color: var(--bz-accent);
+}
+
+.bz-confirm-icon.is-danger {
+  background: var(--bz-danger-soft);
+  color: var(--bz-danger);
+}
+
+.bz-confirm-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bz-confirm-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+  color: var(--bz-ink);
+}
+
+.bz-confirm-body {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.62;
+  color: var(--bz-muted);
+}
+
+.bz-confirm-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--bz-line-soft);
+}
+
+/* 手机上两个按钮各占一半，拇指够得着 */
+@media (max-width: 520px) {
+  .bz-confirm-foot .bz-btn {
+    flex: 1;
+    height: 38px;
+  }
 }
 
 .bz-entry-title {
@@ -2503,6 +2635,76 @@ button.bz-combo-custom:hover {
   max-width: 60ch;
 }
 
+/* 设置页原来直接用 Obsidian 原生按钮：紫色 CTA、红色 warning，
+   和插件其他页面的墨绿按钮是两套语言。这里统一成 bz-btn 的观感，
+   但保留 Setting 的布局，不再重写表单。 */
+.bz-settings .setting-item-control button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--bz-line);
+  border-radius: 9px;
+  background: var(--bz-surface);
+  color: var(--bz-ink-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: none;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.bz-settings .setting-item-control button:hover {
+  border-color: color-mix(in srgb, var(--bz-line) 30%, var(--bz-muted));
+  background: var(--bz-surface);
+  color: var(--bz-ink);
+  box-shadow: none;
+}
+
+.bz-settings .setting-item-control button.mod-cta {
+  background: var(--bz-accent);
+  border-color: var(--bz-accent);
+  color: #fff;
+}
+
+.theme-dark .bz-settings .setting-item-control button.mod-cta {
+  color: var(--bz-accent-ink);
+}
+
+.bz-settings .setting-item-control button.mod-cta:hover {
+  background: color-mix(in srgb, var(--bz-accent) 86%, black);
+  border-color: transparent;
+  color: #fff;
+}
+
+.theme-dark .bz-settings .setting-item-control button.mod-cta:hover {
+  color: var(--bz-accent-ink);
+}
+
+/* 「清空」「撤销本批」：红字描边，不铺红底，避免整块卡片像报错 */
+.bz-settings .setting-item-control button.mod-warning {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--bz-danger) 34%, transparent);
+  color: var(--bz-danger);
+}
+
+.bz-settings .setting-item-control button.mod-warning:hover {
+  background: var(--bz-danger-soft);
+  border-color: color-mix(in srgb, var(--bz-danger) 52%, transparent);
+  color: var(--bz-danger);
+}
+
+/* 下拉在浅色主题里是灰底灰边，和上面的输入框不是一套 */
+.bz-settings .setting-item-control select.dropdown {
+  height: 32px;
+  padding: 0 26px 0 10px;
+  border: 1px solid var(--bz-line);
+  border-radius: 9px;
+  background-color: var(--bz-surface);
+  color: var(--bz-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  box-shadow: none;
+}
+
 .bz-settings h2 {
   margin: 0 0 4px;
   font-size: 19px;
@@ -2598,8 +2800,9 @@ button.bz-combo-custom:hover {
 
 @media (max-width: 760px) {
   .bz-page {
-    /* 底部留给 Obsidian 的移动端工具条，否则最后一行永远被它压住 */
-    padding: 22px 14px 96px;
+    /* 底部留给 Obsidian 的移动端浮动导航条。96px 只够到导航条的上沿，
+       最后一行仍然压在它下面；按实测的 52px 导航 + 34px 安全区再留余量。 */
+    padding: 22px 14px 160px;
   }
 
   /* 四张 KPI 在窄屏上会剩一个孤零零的格子，把最后一张拉满 */
@@ -2634,6 +2837,13 @@ button.bz-combo-custom:hover {
     grid-template-columns: 54px minmax(0, 1fr) 88px;
     row-gap: 7px;
     padding: 10px 2px;
+  }
+
+  /* 「11-12 15:35」在 54px 列里不换行会把整列撑到 190px，
+     商户名被推到卡片中间，左边留一大片空白。拆成两行正好塞下。 */
+  .bz-txn-time {
+    white-space: normal;
+    line-height: 1.35;
   }
 
   .bz-txn-cat {
@@ -2690,8 +2900,13 @@ button.bz-combo-custom:hover {
   }
 
   .bz-footbar {
+    /* 手机上 Obsidian 的浮动导航条压在视口底部，sticky 的提交栏正好被它盖住。
+       改成跟随内容排在页尾：滚到底就能看见「放弃本批 / 提交入库」，
+       页面自己的 160px 底部留白再给导航条让位。 */
+    position: static;
     margin-left: -14px;
     margin-right: -14px;
+    margin-bottom: 0;
     padding: 10px 14px;
   }
 
@@ -2800,9 +3015,28 @@ button.bz-combo-custom:hover {
   margin-top: 2px;
   font-size: 11px;
   color: var(--bz-muted);
+  /* 以前是 nowrap + ellipsis：宽屏铺成四列、窄屏两列时，
+     「支付宝 / 微信 / 银行的 csv、zip」都会被截成「...cs...」。
+     说明文字最多两行，卡片高度随内容长，不再丢字。
+     选择器带 .bz-home-act：卡片本身是 <button>，Obsidian 给按钮的
+     white-space / 子元素 display 规则会压过单类名。 */
+  white-space: normal;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 1.45;
+}
+
+.bz-home-act .bz-home-act-desc {
+  /* 不再按行数裁：英文说明比中文长一截，两行 clamp 会变成
+     「Read a payment screenshot, jus…」。卡片高度交给 grid 对齐。 */
+  display: block;
+  white-space: normal;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
 }
 
 .bz-home-act-arrow {
@@ -3600,18 +3834,21 @@ button.bz-combo-custom:hover {
 }
 
 @media (max-width: 720px) {
-  .bz-chat-page {
-    padding: 12px 12px 0;
+  /* 聊天页是整屏 flex：底部给输入区让位要加在 page 上。
+     加在 compose 的 padding 只会把输入框自己推出视口，按钮反而更难点。 */
+  body.is-mobile .bz-chat-page {
+    padding: 12px 12px calc(96px + 74px + env(safe-area-inset-bottom, 0px));
   }
 
   /* 手机底部那条悬浮工具栏会盖住输入区：给它让出高度，发送按钮才点得到 */
   body.is-mobile .bz-chat-compose {
-    padding-bottom: calc(14px + 74px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: 0;
   }
 
-  /* 聊天页自己给输入区让位，不能再叠一层，否则整页被顶上去一截 */
+  /* 聊天页自己给输入区让位，不能再叠一层，否则整页被顶上去一截。
+     其他页留 74（浮动导航）+ 86（最后一行不被压住）+ 安全区。 */
   body.is-mobile .bz-page:not(.bz-chat-view) {
-    padding-bottom: calc(40px + 74px);
+    padding-bottom: calc(86px + 74px + env(safe-area-inset-bottom, 0px));
   }
 
   .bz-chat-top {
@@ -4252,10 +4489,10 @@ button.bz-year-month-enter {
 
 .bz-account-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 5px 0;
+  padding: 7px 0;
   border-bottom: 1px solid var(--bz-line);
   font-size: 12px;
 }
@@ -4470,9 +4707,32 @@ button.bz-year-month-enter {
   overscroll-behavior: contain;
 }
 
+/* 「删除这笔 / 取消 / 保存修改」不能跟着内容滚出屏幕：
+   以前要滚到最底部才看得见保存按钮，手机上一屏根本找不到。 */
+.modal.bz-detail-modal .modal-content.bz-detail .bz-entry-foot {
+  position: sticky;
+  bottom: -24px;
+  z-index: 3;
+  background: var(--bz-paper);
+  box-shadow: 0 -10px 16px -14px rgba(0, 0, 0, 0.3);
+}
+
 @media (max-width: 760px) {
   .modal.bz-detail-modal .modal-content.bz-detail {
     max-height: calc(100dvh - 96px);
+  }
+}
+
+/* 触控目标：手机上的「取消 / 记下来 / 保存修改」要够高 */
+@media (max-width: 520px) {
+  .bz-entry-foot .bz-btn {
+    height: 40px;
+    flex: 1;
+  }
+
+  .bz-entry-foot .bz-entry-btns {
+    width: 100%;
+    gap: 8px;
   }
 }
 
@@ -4519,8 +4779,27 @@ button.bz-year-month-enter {
 .bz-account-main {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
+}
+
+/* 设置页 · 新建分类：输入框 + 父级下拉 + 添加按钮。
+   以前没写样式，三个 inline 元素在手机上互相压着，输入框底边和下拉顶边重叠。 */
+.bz-cat-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.bz-cat-form .bz-input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.bz-cat-form .bz-btn {
+  flex: none;
 }
 
 /* ==========================================================================
@@ -4557,6 +4836,34 @@ button.bz-year-month-enter {
    所以降级看内容区，不看视口。 */
 .bz-bills-page {
   container-type: inline-size;
+  /* 1600px 的窗口里，账单会让搜索框和金额拉到 1200px 开外，
+     眼睛要从左扫到右；这里限宽居中，中屏以下不受影响。 */
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
+.bz-insight-page {
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
+/* 设置页是表单：宽屏下拉到最右边时，标签和控件隔着一千像素，扫读很累 */
+.bz-pane.bz-settings-pane > * {
+  max-width: 840px;
+  margin-inline: auto;
+}
+
+/* 搜索框放不下就整行落下，方向筛选保持完整 */
+@container (max-width: 640px) {
+  .bz-toolbar .bz-search {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .bz-toolbar > .bz-btn {
+    order: 2;
+    margin-left: auto;
+  }
 }
 
 /* 中窄：三个按钮只留图标，和期间行并排 */

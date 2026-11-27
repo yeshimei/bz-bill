@@ -19,6 +19,7 @@ import { validateManualEntry } from '../core/manual/record'
 import type BzBillPlugin from '../main'
 import { t, type MsgKey } from '../i18n/strings'
 import { categoryIcon } from './category-icons'
+import { confirmAction } from './confirm-modal'
 import { button, combobox, icon, type ComboHandle, type ComboOption } from './kit'
 
 type Tab = 'screenshot' | 'manual'
@@ -513,7 +514,7 @@ export class EntryModal extends Modal {
   private renderGallery(gallery: HTMLElement): void {
     gallery.empty()
 
-    this.images.forEach((image, index) => {
+    this.images.forEach((image) => {
       const card = gallery.createDiv({ cls: 'bz-thumb' })
       const preview = card.createEl('img')
       preview.src = image.objectUrl
@@ -535,9 +536,19 @@ export class EntryModal extends Modal {
       remove.setAttribute('aria-label', t('entry.aria.remove', { name: image.name }))
       remove.addEventListener('click', (event) => {
         event.stopPropagation()
-        URL.revokeObjectURL(image.objectUrl)
-        this.images.splice(index, 1)
-        this.render()
+        void (async () => {
+          const ok = await confirmAction(this.app, {
+            title: t('confirm.removeAttachment.title'),
+            body: t('confirm.removeAttachment.body'),
+            confirmLabel: t('confirm.removeAttachment.ok'),
+            danger: true,
+            icon: 'trash',
+          })
+          if (!ok) return
+          URL.revokeObjectURL(image.objectUrl)
+          this.images = this.images.filter((item) => item !== image)
+          this.render()
+        })()
       })
     })
 

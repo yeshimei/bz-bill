@@ -3,7 +3,7 @@
   "name": "bz bill",
   "version": "0.0.1",
   "minAppVersion": "1.5.0",
-  "description": "导入支付宝与微信账单，自动查重、分类、清洗后入库",
+  "description": "Import Alipay and WeChat bills, then dedupe, categorise and reconcile them into a local ledger",
   "author": "bz",
   "isDesktopOnly": false
 }

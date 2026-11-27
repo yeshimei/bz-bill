@@ -100,7 +100,7 @@ export function obsidianIcon(parent: HTMLElement, name: string): void {
   setIcon(box, iconExists(name) ? name : 'circle-dot')
 }
 
-export type ButtonVariant = 'default' | 'ink' | 'accent' | 'quiet'
+export type ButtonVariant = 'default' | 'ink' | 'accent' | 'quiet' | 'danger'
 
 export interface ButtonSpec {
   label: string
@@ -117,6 +117,7 @@ export function button(parent: HTMLElement, spec: ButtonSpec): HTMLButtonElement
   if (spec.variant === 'ink') classes.push('bz-btn-ink')
   if (spec.variant === 'accent') classes.push('bz-btn-accent')
   if (spec.variant === 'quiet') classes.push('bz-btn-quiet')
+  if (spec.variant === 'danger') classes.push('bz-btn-danger')
   if (spec.size === 'sm') classes.push('bz-btn-sm')
   if (spec.cls !== undefined) classes.push(spec.cls)
 
@@ -496,8 +497,11 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
       return
     }
     if (event.key === 'Escape') {
-      event.stopPropagation()
-      close()
+      // 下拉开着时只收下拉；没开就别拦，让 ESC 继续冒泡去关弹窗
+      if (!menu.hasClass('bz-hidden')) {
+        event.stopPropagation()
+        close()
+      }
     }
   })
 

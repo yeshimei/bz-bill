@@ -26,6 +26,7 @@ import {
 } from '../license/entitlement'
 import type BzBillPlugin from '../main'
 import { AccountBalanceModal } from './account-balance-modal'
+import { confirmAction } from './confirm-modal'
 import { formatCents } from './format'
 import { Pane, type ShellHost } from './pane'
 
@@ -335,15 +336,16 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
             try {
               const bytes = new Uint8Array(await file.arrayBuffer())
               const createdAt = await plugin.backupStore.inspect(bytes)
-              if (
-                !window.confirm(
-                  t('settings.data.restore.confirm', {
-                    at: createdAt ?? t('settings.data.restore.unknownTime'),
-                  }),
-                )
-              ) {
-                return
-              }
+              const ok = await confirmAction(plugin.app, {
+                title: t('confirm.restore.title'),
+                body: t('settings.data.restore.confirm', {
+                  at: createdAt ?? t('settings.data.restore.unknownTime'),
+                }),
+                confirmLabel: t('confirm.restore.ok'),
+                danger: true,
+                icon: 'refresh',
+              })
+              if (!ok) return
               const result = await plugin.restoreBackup(bytes)
               const cleared =
                 result.removed > 0 ? t('settings.data.restore.cleared', { n: result.removed }) : ''
@@ -378,7 +380,13 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         .onClick(async () => {
           const entries = await plugin.repo.listEntries()
           if (entries.length === 0) return
-          const ok = window.confirm(t('settings.data.clear.confirm', { n: entries.length }))
+          const ok = await confirmAction(plugin.app, {
+            title: t('confirm.clear.title'),
+            body: t('settings.data.clear.confirm', { n: entries.length }),
+            confirmLabel: t('confirm.clear.ok'),
+            danger: true,
+            icon: 'trash',
+          })
           if (!ok) return
           await plugin.repo.removeEntries(entries.map((entry) => entry.id))
           if (plugin.lastImport) {
@@ -442,9 +450,13 @@ async function renderBatchHistory(
           .setButtonText(t('settings.batches.undo'))
           .setWarning()
           .onClick(async () => {
-            const ok = window.confirm(
-              t('settings.batches.undoConfirm', { file: batch.fileName, n: entries.length }),
-            )
+            const ok = await confirmAction(plugin.app, {
+              title: t('confirm.undoBatch.title'),
+              body: t('settings.batches.undoConfirm', { file: batch.fileName, n: entries.length }),
+              confirmLabel: t('confirm.undoBatch.ok'),
+              danger: true,
+              icon: 'refresh',
+            })
             if (!ok) return
             // 撤销整批：entries、原始行、待审 txn、批次记录、变更记录一起清掉。
             // 只删 entries 会把整份账单原文留在插件目录里，审核页也会留一批
@@ -682,9 +694,14 @@ async function renderRules(
         .setButtonText(t('common.delete'))
         .setWarning()
         .onClick(async () => {
-          if (!window.confirm(t('settings.rules.deleteConfirm', { scope: ruleScopeText(rule) }))) {
-            return
-          }
+          const ok = await confirmAction(plugin.app, {
+            title: t('confirm.ruleDelete.title'),
+            body: t('settings.rules.deleteConfirm', { scope: ruleScopeText(rule) }),
+            confirmLabel: t('common.delete'),
+            danger: true,
+            icon: 'trash',
+          })
+          if (!ok) return
           await plugin.repo.deleteRule(rule.id)
           renderSettings(page, plugin)
         })
@@ -730,7 +747,14 @@ async function renderCategories(
         .setButtonText(t('common.delete'))
         .setWarning()
         .onClick(async () => {
-          if (!window.confirm(t('settings.categories.hideConfirm', { name: category.name }))) return
+          const ok = await confirmAction(plugin.app, {
+            title: t('confirm.categoryHide.title'),
+            body: t('settings.categories.hideConfirm', { name: category.name }),
+            confirmLabel: t('confirm.categoryHide.ok'),
+            danger: true,
+            icon: 'trash',
+          })
+          if (!ok) return
           await plugin.repo.putCategories([{ ...category, hidden: true }])
           await plugin.refreshCategories()
           renderSettings(page, plugin)

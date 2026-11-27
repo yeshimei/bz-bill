@@ -26,6 +26,7 @@ import { summarizeEntries } from '../core/insight'
 import type { InsightSummary } from '../core/insight'
 import type BzBillPlugin from '../main'
 import { renderChart } from './chart'
+import { confirmAction } from './confirm-modal'
 import { button, icon, type IconName } from './kit'
 import { Pane, type ShellHost } from './pane'
 
@@ -872,6 +873,15 @@ export class ChatPane extends Pane {
       return
     }
     if (this.current === null || this.current.messages.length === 0) return
+
+    const ok = await confirmAction(this.app, {
+      title: t('confirm.clearChat.title'),
+      body: t('confirm.clearChat.body'),
+      confirmLabel: t('confirm.clearChat.ok'),
+      danger: true,
+      icon: 'trash',
+    })
+    if (!ok) return
 
     this.current.messages = []
     this.current.title = t('chat.newTitle')

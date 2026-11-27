@@ -21,6 +21,7 @@ import type BzBillPlugin from '../main'
 import { accountDisplayName } from '../i18n/labels'
 import { t } from '../i18n/strings'
 import { categoryIcon } from './category-icons'
+import { confirmAction } from './confirm-modal'
 import { flowName, formatCents, sourceName } from './format'
 import { button, combobox, type ComboOption } from './kit'
 
@@ -295,12 +296,16 @@ export class BillDetailModal extends Modal {
   }
 
   private async remove(): Promise<void> {
-    const ok = window.confirm(
-      t('detail.deleteConfirm', {
+    const ok = await confirmAction(this.app, {
+      title: t('confirm.delete.title'),
+      body: t('detail.deleteConfirm', {
         merchant: this.entry.merchant || t('detail.noMerchantPlain'),
         amount: formatCents(this.entry.amountCents),
       }),
-    )
+      confirmLabel: t('common.delete'),
+      danger: true,
+      icon: 'trash',
+    })
     if (!ok) return
 
     try {

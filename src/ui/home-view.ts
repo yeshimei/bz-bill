@@ -10,6 +10,7 @@
  */
 
 import type { Entry } from '../core/model/types'
+import { totalsOf, type Totals } from '../core/ledger/stats'
 import { t } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import { BillDetailModal } from './bill-detail-modal'
@@ -23,18 +24,6 @@ function pad2(value: number): string {
 
 function monthKey(date: Date): string {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`
-}
-
-/** 本月支出/收入/结余。退款按冲减支出算，和账单页口径一致 */
-function totalsOf(entries: Entry[]): { expense: number; income: number; count: number } {
-  let expense = 0
-  let income = 0
-  for (const entry of entries) {
-    if (entry.flowType === 'expense') expense += entry.amountCents
-    else if (entry.flowType === 'refund') expense -= entry.amountCents
-    else if (entry.flowType === 'income') income += entry.amountCents
-  }
-  return { expense, income, count: entries.length }
 }
 
 interface ActionSpec {
@@ -70,6 +59,8 @@ export class HomePane extends Pane {
     const now = new Date()
     const month = monthKey(now)
     const monthly = entries.filter((entry) => entry.date.startsWith(month))
+    // 和账单页用同一个 totalsOf：原来首页自己数「有记录的天数」，
+    // 只收红包的那天也被算进日均支出，导致首页 46.60、账单页 58.25。
     const totals = totalsOf(monthly)
 
     this.renderHead(page, totals, entries.length)
@@ -92,20 +83,16 @@ export class HomePane extends Pane {
     }
 
     this.renderActions(page)
-    this.renderKpis(page, totals, monthly)
+    this.renderKpis(page, totals)
     this.renderRecent(page, entries)
   }
 
-  private renderHead(
-    page: HTMLElement,
-    totals: { expense: number; income: number; count: number },
-    total: number,
-  ): void {
+  private renderHead(page: HTMLElement, totals: Totals, total: number): void {
     pageHead(page, {
       eyebrow: t('home.eyebrow', { n: total }),
       title: `${t('home.title')} `,
-      accent: `${formatCents(totals.expense)}。`,
-      lede: t('home.lede', { income: formatCents(totals.income), count: totals.count }),
+      accent: `${formatCents(totals.netExpenseCents)}。`,
+      lede: t('home.lede', { income: formatCents(totals.incomeCents), count: totals.count }),
       actions: (host) => {
         button(host, {
           label: t('home.btn.bills'),
@@ -170,13 +157,11 @@ export class HomePane extends Pane {
     }
   }
 
-  private renderKpis(
-    page: HTMLElement,
-    totals: { expense: number; income: number; count: number },
-    monthly: Entry[],
-  ): void {
+  private renderKpis(page: HTMLElement, totals: Totals): void {
     const grid = page.createDiv({ cls: 'bz-kpis' })
-    const days = new Set(monthly.map((entry) => entry.date)).size
+    // 只收钱的日子不该摊进「日均支出」：否则同一个月里，
+    // 首页和账单页会给出两个日均（46.60 vs 58.25），谁都不信自己算的。
+    const days = totals.activeDays
 
     const kpi = (label: string, value: string, hint: string, hero = false): void => {
       const card = grid.createDiv({ cls: `bz-kpi${hero ? ' is-hero' : ''}` })
@@ -189,21 +174,21 @@ export class HomePane extends Pane {
 
     kpi(
       t('home.kpi.expense'),
-      formatCents(totals.expense),
-      t('home.kpi.expenseHint', { count: monthly.length, days }),
+      formatCents(totals.netExpenseCents),
+      t('home.kpi.expenseHint', { count: totals.count, days }),
       true,
     )
-    kpi(t('home.kpi.income'), formatCents(totals.income), t('home.kpi.incomeHint'))
+    kpi(t('home.kpi.income'), formatCents(totals.incomeCents), t('home.kpi.incomeHint'))
     kpi(
       t('home.kpi.balance'),
-      totals.income - totals.expense < 0
-        ? `-${formatCents(totals.income - totals.expense)}`
-        : formatCents(totals.income - totals.expense),
+      totals.balanceCents < 0
+        ? `-${formatCents(totals.balanceCents)}`
+        : formatCents(totals.balanceCents),
       t('home.kpi.balanceHint'),
     )
     kpi(
       t('home.kpi.avg'),
-      formatCents(Math.round(totals.expense / Math.max(1, days))),
+      formatCents(days > 0 ? Math.round(totals.netExpenseCents / days) : 0),
       t('home.kpi.avgHint'),
     )
   }

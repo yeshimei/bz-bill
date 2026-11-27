@@ -13,6 +13,7 @@
 import { barChart, lineChart, pieChart } from 'chartist'
 
 import { t } from '../i18n/strings'
+import { percentShares } from '../core/chart/percent'
 import type { ChartPayload } from '../core/chart'
 
 /** 横轴标签最多占几个全角字：再多会把左侧轴挤没 */
@@ -100,11 +101,18 @@ function draw(payload: ChartPayload, plot: HTMLElement): ChartInstance {
  * 横条要画：轴上的标签被截断了，完整名字和金额得有个地方落。
  * 环形要画：环上没有字，不看图例等于没信息。
  */
+/**
+ * 图例百分比：最大余数法凑成整 100。
+ *
+ * 各自 `Math.round` 时，95 + 1 + 5 = 101，同一张图上三块加起来超过整体，
+ * 用户会以为金额算错了。实现放在 core 里，测试直接打它。
+ */
 function renderLegend(wrap: HTMLElement, payload: ChartPayload): void {
   if (payload.form === 'line') return
 
   const values = payload.series[0] ?? []
   const total = values.reduce((sum, value) => sum + Math.max(0, value), 0)
+  const shares = percentShares(values)
 
   const legend = wrap.createDiv({ cls: 'bz-chart-legend' })
   payload.labels.forEach((label, index) => {
@@ -119,7 +127,7 @@ function renderLegend(wrap: HTMLElement, payload: ChartPayload): void {
     if (total > 0) {
       row.createSpan({
         cls: 'bz-chart-legend-share',
-        text: `${Math.round((Math.max(0, value) / total) * 100)}%`,
+        text: `${shares[index] ?? 0}%`,
       })
     }
   })
