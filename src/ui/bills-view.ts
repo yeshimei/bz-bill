@@ -2,11 +2,27 @@ import { Notice } from 'obsidian'
 
 import { toCsv, toJson, toMarkdown } from '../core/export/index'
 import { toMonthlyReport } from '../core/export/report'
+import {
+  anchorOf,
+  clampAnchor,
+  daysInMonth,
+  periodLabel,
+  rangeOf,
+  stepAnchor,
+} from '../core/ledger/period'
+import type { PeriodAnchor, PeriodDim } from '../core/ledger/period'
+import {
+  categoryBuckets,
+  filterByCategory,
+  monthBuckets,
+  totalsOf,
+  yearsOf,
+} from '../core/ledger/stats'
 import type { Entry, FlowType } from '../core/model/types'
 import type BzBillPlugin from '../main'
 import { BillDetailModal, fillCategoryOptions } from './bill-detail-modal'
 import { formatCents, formatShortTime, formatSigned, sourceName } from './format'
-import { button, chip, createPage, emptyState, icon, pageHead } from './kit'
+import { button, createPage, emptyState, icon, pageHead } from './kit'
 import { Pane, type ShellHost } from './pane'
 
 type FlowFilter = 'all' | 'expense' | 'income' | 'other' | 'reimburse'
@@ -19,6 +35,12 @@ const FILTERS: readonly { value: FlowFilter; label: string }[] = [
   { value: 'reimburse', label: '待报销' },
 ]
 
+const DIMS: readonly { value: PeriodDim; label: string }[] = [
+  { value: 'day', label: '日' },
+  { value: 'month', label: '月' },
+  { value: 'year', label: '年' },
+]
+
 const FLOW_LABEL: Record<FlowType, string> = {
   expense: '支出',
   income: '收入',
@@ -26,14 +48,38 @@ const FLOW_LABEL: Record<FlowType, string> = {
   transfer: '转账',
 }
 
+const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+
 /** 结余可以为负：只导了支出没导收入的月份，硬显示 0.00 会骗人 */
 function signedCents(cents: number): string {
   return cents < 0 ? `-${formatCents(cents)}` : formatCents(cents)
 }
 
+function dayNameOf(date: string): string {
+  const [, month, day] = date.split('-')
+  return `${Number(month)}月${Number(day)}日`
+}
+
+function weekNameOf(date: string): string {
+  const [year, month, day] = date.split('-').map(Number)
+  return WEEK_NAMES[new Date(year ?? 2000, (month ?? 1) - 1, day ?? 1).getDay()] ?? ''
+}
+
 export class BillsPane extends Pane {
   private keyword = ''
   private filter: FlowFilter = 'all'
+  /** 当前时间维度：日 / 月 / 年 */
+  private dim: PeriodDim = 'month'
+  private anchor: PeriodAnchor = anchorOf(new Date())
+  /**
+   * 分类筛选。只对当前这一段生效：切维度、切期间时清空，
+   * 否则用户会以为自己筛的是「全部账本」，其实只剩某个月。
+   */
+  private categoryFilter: string | null = null
+  /** 分类条默认只露前四个，剩下的折叠 */
+  private chipsExpanded = false
+  /** 月份选择器正在翻的年份：点箭头只改候选年，不改当前期间 */
+  private pickerYear = this.anchor.year
   /** 批量改分类：先勾几笔，再一次性挪过去 */
   private selectMode = false
   private selected = new Set<string>()
@@ -69,7 +115,7 @@ export class BillsPane extends Pane {
       emptyState(page, {
         icon: 'wallet',
         title: '还没有账目',
-        desc: '先在审核页导入账单并确认入库。导进来的每一笔都可以在这里按月翻。',
+        desc: '先在审核页导入账单并确认入库。导进来的每一笔都可以在这里按日、按月、按年翻。',
         actions: (host) => {
           button(host, {
             label: '去导入账单',
@@ -81,12 +127,352 @@ export class BillsPane extends Pane {
       return
     }
 
-    const sorted = [...entries].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-    const latestMonth = sorted[0]!.date.slice(0, 7)
-    const latest = entries.filter((entry) => entry.date.slice(0, 7) === latestMonth)
+    const range = rangeOf(this.dim, this.anchor)
+    const periodEntries = entries.filter(
+      (entry) => entry.date >= range.from && entry.date <= range.to,
+    )
 
-    this.renderHead(page, { month: latestMonth, entries: latest, total: entries.length })
+    this.renderHead(page, periodEntries, entries.length)
+    this.renderPeriodBar(page, entries)
+    this.renderChips(page, periodEntries)
+    this.renderFilterBar(page, periodEntries)
+    this.renderToolbar(page)
 
+    const list = page.createDiv({ cls: 'bz-bills-body' })
+    this.renderList(list, periodEntries)
+
+    this.renderBatchOps(page, periodEntries)
+  }
+
+  private renderHead(page: HTMLElement, periodEntries: Entry[] | null, total = 0): void {
+    if (periodEntries === null) {
+      pageHead(page, {
+        eyebrow: '账单',
+        title: '账本还是空的。',
+        accent: '',
+        lede: '导入一次账单之后，这里按日、按月、按年都能翻，收入、支出、退款各自归位。',
+      })
+      return
+    }
+
+    const totals = totalsOf(periodEntries)
+    const activeDays = Math.max(1, totals.activeDays)
+    const avg = Math.round(totals.netExpenseCents / activeDays)
+    const title =
+      this.dim === 'day' ? '这一天，' : this.dim === 'year' ? '这一年，' : '这个月，'
+
+    pageHead(page, {
+      eyebrow: `全部账本 ${total} 笔 · ${periodLabel(this.dim, this.anchor)}`,
+      title,
+      accent: `花了 ${formatCents(totals.netExpenseCents)}。`,
+      lede: `按有支出的日子算日均 ${formatCents(avg)} 元；收入 ${formatCents(
+        totals.incomeCents,
+      )} 元，结余 ${signedCents(totals.balanceCents)} 元。${
+        this.dim === 'year' ? '下面按月看，点月份进月视图。' : '下面按日分组，可搜索、可点开改。'
+      }`,
+      actions: (host) => {
+        button(host, {
+          label: '导出',
+          icon: 'download',
+          onClick: () => void this.exportAll(),
+        })
+        button(host, {
+          label: '月报',
+          icon: 'receipt',
+          onClick: () => void this.exportReport(),
+        })
+        button(host, {
+          label: '分析',
+          icon: 'chart',
+          variant: 'ink',
+          onClick: () => void this.host.go('insight'),
+        })
+      },
+    })
+  }
+
+  // ============================================================
+  // 期间：日 / 月 / 年 + 跳转
+  // ============================================================
+
+  private renderPeriodBar(page: HTMLElement, entries: Entry[]): void {
+    const bar = page.createDiv({ cls: 'bz-period' })
+
+    const seg = bar.createDiv({ cls: 'bz-seg' })
+    for (const item of DIMS) {
+      const tab = seg.createEl('button', {
+        cls: item.value === this.dim ? 'is-active' : '',
+        text: item.label,
+      })
+      tab.type = 'button'
+      tab.addEventListener('click', () => {
+        if (this.dim === item.value) return
+        this.dim = item.value
+        // 换粒度等于换了「当前这一段」，筛选和勾选都不该跟过去
+        this.categoryFilter = null
+        this.chipsExpanded = false
+        this.selected.clear()
+        void this.render()
+      })
+    }
+
+    const nav = bar.createDiv({ cls: 'bz-period-nav' })
+
+    const prev = nav.createEl('button', { cls: 'bz-period-arrow', text: '‹' })
+    prev.type = 'button'
+    prev.setAttribute('aria-label', '上一段')
+    prev.addEventListener('click', () => this.step(-1))
+
+    const label = nav.createEl('button', {
+      cls: 'bz-period-label',
+      text: periodLabel(this.dim, this.anchor),
+    })
+    label.type = 'button'
+    label.addEventListener('click', () => this.openPeriodPop(nav, entries))
+
+    const next = nav.createEl('button', { cls: 'bz-period-arrow', text: '›' })
+    next.type = 'button'
+    next.setAttribute('aria-label', '下一段')
+    next.addEventListener('click', () => this.step(1))
+  }
+
+  private step(delta: number): void {
+    this.anchor = stepAnchor(this.dim, this.anchor, delta)
+    // 跨段之后旧筛选不再成立，直接清掉
+    this.categoryFilter = null
+    this.selected.clear()
+    void this.render()
+  }
+
+  private yearBounds(entries: Entry[]): { min: number; max: number } {
+    const years = yearsOf(entries)
+    const current = new Date().getFullYear()
+    return {
+      min: years[0] ?? current,
+      max: Math.max(years[years.length - 1] ?? current, current),
+    }
+  }
+
+  private openPeriodPop(host: HTMLElement, entries: Entry[]): void {
+    const existing = host.querySelector('.bz-period-pop')
+    if (existing !== null) {
+      existing.remove()
+      return
+    }
+
+    const pop = host.createDiv({ cls: 'bz-period-pop' })
+
+    if (this.dim === 'month') {
+      this.pickerYear = this.anchor.year
+      this.renderMonthPicker(pop, entries)
+    } else if (this.dim === 'year') {
+      this.renderYearPicker(pop, entries)
+    } else {
+      this.renderDayPicker(pop)
+    }
+
+    // 点外面关掉；延迟一帧绑定，避免这次点击立刻把它关掉
+    const close = (event: MouseEvent): void => {
+      if (pop.contains(event.target as Node)) return
+      pop.remove()
+      document.removeEventListener('click', close)
+    }
+    window.setTimeout(() => document.addEventListener('click', close), 0)
+  }
+
+  private renderMonthPicker(pop: HTMLElement, entries: Entry[]): void {
+    const { min, max } = this.yearBounds(entries)
+    const yearRow = pop.createDiv({ cls: 'bz-period-year' })
+
+    const prev = yearRow.createEl('button', { cls: 'bz-period-year-arrow', text: '‹' })
+    prev.type = 'button'
+    prev.addEventListener('click', () => {
+      if (this.pickerYear <= min) return
+      this.pickerYear -= 1
+      pop.empty()
+      this.renderMonthPicker(pop, entries)
+    })
+
+    yearRow.createSpan({ cls: 'bz-period-year-label', text: `${this.pickerYear} 年` })
+
+    const next = yearRow.createEl('button', { cls: 'bz-period-year-arrow', text: '›' })
+    next.type = 'button'
+    next.addEventListener('click', () => {
+      if (this.pickerYear >= max) return
+      this.pickerYear += 1
+      pop.empty()
+      this.renderMonthPicker(pop, entries)
+    })
+
+    const grid = pop.createDiv({ cls: 'bz-period-months' })
+    for (let month = 1; month <= 12; month += 1) {
+      const active = month === this.anchor.month && this.pickerYear === this.anchor.year
+      const button = grid.createEl('button', {
+        cls: active ? 'is-active' : '',
+        text: `${month} 月`,
+      })
+      button.type = 'button'
+      button.addEventListener('click', () => {
+        this.anchor = clampAnchor({ year: this.pickerYear, month, day: this.anchor.day })
+        this.categoryFilter = null
+        void this.render()
+      })
+    }
+  }
+
+  private renderYearPicker(pop: HTMLElement, entries: Entry[]): void {
+    const { min, max } = this.yearBounds(entries)
+    const list = pop.createDiv({ cls: 'bz-period-years' })
+
+    for (let year = max; year >= min; year -= 1) {
+      const count = monthBuckets(entries, year).reduce((sum, item) => sum + item.count, 0)
+      const button = list.createEl('button', {
+        cls: year === this.anchor.year ? 'is-active' : '',
+      })
+      button.type = 'button'
+      button.createSpan({ text: `${year} 年` })
+      button.createSpan({ cls: 'bz-period-year-hint', text: `${count} 笔` })
+      button.addEventListener('click', () => {
+        this.anchor = { year, month: this.anchor.month, day: 1 }
+        this.categoryFilter = null
+        void this.render()
+      })
+    }
+  }
+
+  private renderDayPicker(pop: HTMLElement): void {
+    const head = pop.createDiv({ cls: 'bz-period-year' })
+
+    const shiftMonth = (delta: number): void => {
+      const next = stepAnchor('month', this.anchor, delta)
+      this.anchor = clampAnchor({
+        year: next.year,
+        month: next.month,
+        day: Math.min(this.anchor.day, daysInMonth(next.year, next.month)),
+      })
+      pop.empty()
+      this.renderDayPicker(pop)
+    }
+
+    const prev = head.createEl('button', { cls: 'bz-period-year-arrow', text: '‹' })
+    prev.type = 'button'
+    prev.addEventListener('click', () => shiftMonth(-1))
+
+    head.createSpan({
+      cls: 'bz-period-year-label',
+      text: `${this.anchor.year} 年 ${this.anchor.month} 月`,
+    })
+
+    const nextButton = head.createEl('button', { cls: 'bz-period-year-arrow', text: '›' })
+    nextButton.type = 'button'
+    nextButton.addEventListener('click', () => shiftMonth(1))
+
+    const weekHead = pop.createDiv({ cls: 'bz-period-week' })
+    for (const name of ['一', '二', '三', '四', '五', '六', '日']) {
+      weekHead.createSpan({ text: name })
+    }
+
+    const grid = pop.createDiv({ cls: 'bz-period-cal' })
+    const first = new Date(this.anchor.year, this.anchor.month - 1, 1)
+    const offset = (first.getDay() + 6) % 7
+    for (let blank = 0; blank < offset; blank += 1) {
+      grid.createEl('button', { cls: 'is-empty', text: '' })
+    }
+
+    const days = daysInMonth(this.anchor.year, this.anchor.month)
+    for (let day = 1; day <= days; day += 1) {
+      const active = day === this.anchor.day
+      const button = grid.createEl('button', {
+        cls: active ? 'is-active' : '',
+        text: String(day),
+      })
+      button.type = 'button'
+      button.addEventListener('click', () => {
+        this.anchor = { year: this.anchor.year, month: this.anchor.month, day }
+        this.categoryFilter = null
+        void this.render()
+      })
+    }
+  }
+
+  // ============================================================
+  // 分类筛选条
+  // ============================================================
+
+  private renderChips(page: HTMLElement, periodEntries: Entry[]): void {
+    const buckets = categoryBuckets(periodEntries)
+    const wrap = page.createDiv({ cls: 'bz-cat-strip' })
+
+    const items = buckets.expense.map((bucket) => ({
+      id: bucket.categoryId,
+      label: this.plugin.categoryById(bucket.categoryId)?.name ?? '其他',
+      cents: bucket.amountCents,
+    }))
+    if (buckets.incomeCents > 0) {
+      items.push({ id: 'income', label: '收入', cents: buckets.incomeCents })
+    }
+
+    if (items.length === 0) {
+      wrap.createSpan({ cls: 'bz-muted', text: '这一段没有支出' })
+      return
+    }
+
+    const visible = this.chipsExpanded ? items : items.slice(0, 4)
+    for (const item of visible) {
+      const active = this.categoryFilter === item.id
+      const button = wrap.createEl('button', {
+        cls: `bz-chip bz-chip-btn${active ? ' is-active' : ''}${
+          this.categoryFilter !== null && !active ? ' is-muted' : ''
+        }`,
+      })
+      button.type = 'button'
+      button.createSpan({ cls: 'bz-dot' })
+      button.createSpan({ text: `${item.label} ${formatCents(item.cents)}` })
+      button.addEventListener('click', () => {
+        this.categoryFilter = active ? null : item.id
+        this.selected.clear()
+        void this.render()
+      })
+    }
+
+    if (items.length > 4) {
+      const more = wrap.createEl('button', { cls: 'bz-chip bz-chip-more' })
+      more.type = 'button'
+      more.textContent = this.chipsExpanded ? '收起' : `更多 ${items.length - 4} 类`
+      more.addEventListener('click', () => {
+        this.chipsExpanded = !this.chipsExpanded
+        void this.render()
+      })
+    }
+  }
+
+  private renderFilterBar(page: HTMLElement, periodEntries: Entry[]): void {
+    if (this.categoryFilter === null) return
+
+    const bar = page.createDiv({ cls: 'bz-filter-bar' })
+    const rows = this.currentRows(periodEntries)
+    const label =
+      this.categoryFilter === 'income'
+        ? '收入'
+        : this.plugin.categoryById(this.categoryFilter)?.name ?? '其他'
+    bar.createSpan({
+      cls: 'bz-filter-text',
+      text: `只看 ${periodLabel(this.dim, this.anchor)} · ${label} · ${rows.length} 笔`,
+    })
+
+    button(bar, {
+      label: '清除',
+      size: 'sm',
+      variant: 'quiet',
+      onClick: () => {
+        this.categoryFilter = null
+        this.selected.clear()
+        void this.render()
+      },
+    })
+  }
+
+  private renderToolbar(page: HTMLElement): void {
     const toolbar = page.createDiv({ cls: 'bz-toolbar' })
 
     const search = toolbar.createEl('label', { cls: 'bz-search' })
@@ -96,7 +482,7 @@ export class BillsPane extends Pane {
     input.value = this.keyword
     input.addEventListener('input', () => {
       this.keyword = input.value
-      void this.renderList(list, entries)
+      void this.render()
     })
 
     const seg = toolbar.createDiv({ cls: 'bz-seg' })
@@ -122,122 +508,11 @@ export class BillsPane extends Pane {
         void this.render()
       },
     })
-
-    const list = page.createDiv({ cls: 'bz-bills-body' })
-    await this.renderList(list, entries)
-    this.renderBatchOps(page, entries)
   }
 
-  /** 批量操作条：勾了几笔、挪到哪个分类 */
-  private renderBatchOps(page: HTMLElement, entries: Entry[]): void {
-    if (!this.selectMode) return
-
-    const bar = page.createDiv({ cls: 'bz-batch-ops' })
-    const count = bar.createSpan({ cls: 'bz-batch-count', text: `已选 ${this.selected.size} 笔` })
-
-    const select = bar.createEl('select', { cls: 'bz-input bz-batch-cat' })
-    fillCategoryOptions(select, this.plugin.allCategories())
-
-    button(bar, {
-      label: '全选当前列表',
-      size: 'sm',
-      variant: 'quiet',
-      onClick: () => {
-        for (const entry of entries) this.selected.add(entry.id)
-        count.setText(`已选 ${this.selected.size} 笔`)
-        void this.render()
-      },
-    })
-
-    button(bar, {
-      label: '应用到选中',
-      size: 'sm',
-      variant: 'ink',
-      disabled: this.selected.size === 0,
-      onClick: () => {
-        const picked = this.plugin.categoryById(select.value)
-        if (picked === undefined) {
-          new Notice('先选一个分类')
-          return
-        }
-        const patch = picked.parentId
-          ? { categoryId: picked.parentId, subCategoryId: picked.id }
-          : { categoryId: picked.id, subCategoryId: undefined }
-
-        void (async () => {
-          // 批量改分类：按分片合并写，逐条 updateEntry 会把同一个月重写 N 次
-          await this.plugin.repo.updateEntries(
-            [...this.selected].map((id) => ({ id, patch })),
-          )
-          new Notice(`已把 ${this.selected.size} 笔改为「${picked.name}」`)
-          this.selected.clear()
-          this.selectMode = false
-          await this.render()
-          void this.plugin.refreshViews()
-        })()
-      },
-    })
-  }
-
-  private renderHead(
-    page: HTMLElement,
-    month: { month: string; entries: Entry[]; total: number } | null,
-  ): void {
-    if (month === null) {
-      pageHead(page, {
-        eyebrow: '账单',
-        title: '账本还是空的。',
-        accent: '',
-        lede: '导入一次账单之后，这里按月分组，收入、支出、退款各自归位。',
-      })
-      return
-    }
-
-    let expense = 0
-    let income = 0
-    const days = new Set<string>()
-    for (const entry of month.entries) {
-      if (entry.flowType === 'expense') {
-        expense += entry.amountCents
-        days.add(entry.date)
-      } else if (entry.flowType === 'refund') {
-        expense -= entry.amountCents
-      } else if (entry.flowType === 'income') {
-        income += entry.amountCents
-      }
-    }
-
-    const [year, monthPart] = month.month.split('-')
-    const activeDays = Math.max(1, days.size)
-    const balance = income - expense
-
-    pageHead(page, {
-      eyebrow: `全部账本 ${month.total} 笔 · 最近一个月 ${month.month}`,
-      title: '账本里，',
-      accent: `最近这个月花了 ${formatCents(expense)}。`,
-      lede: `按有支出的日子算日均 ${formatCents(
-        Math.round(expense / activeDays),
-      )} 元；收入 ${formatCents(income)} 元，结余 ${signedCents(balance)} 元。下面按月分组，可搜索、可点开改。`,
-      actions: (host) => {
-        button(host, {
-          label: '导出',
-          icon: 'download',
-          onClick: () => void this.exportAll(),
-        })
-        button(host, {
-          label: '月报',
-          icon: 'receipt',
-          onClick: () => void this.exportReport(),
-        })
-        button(host, {
-          label: '分析',
-          icon: 'chart',
-          variant: 'ink',
-          onClick: () => void this.host.go('insight'),
-        })
-      },
-    })
-  }
+  // ============================================================
+  // 列表
+  // ============================================================
 
   private matches(entry: Entry): boolean {
     const keyword = this.keyword.trim().toLowerCase()
@@ -256,93 +531,61 @@ export class BillsPane extends Pane {
     return entry.flowType === 'refund' || entry.flowType === 'transfer'
   }
 
-  private async renderList(container: HTMLElement, entries: Entry[]): Promise<void> {
+  /** 当前区间 + 分类 + 方向 + 搜索之后的账目，按时间倒序 */
+  private currentRows(periodEntries: Entry[]): Entry[] {
+    const rows = filterByCategory(periodEntries, this.categoryFilter).filter((entry) =>
+      this.matches(entry),
+    )
+    return rows.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+  }
+
+  private renderList(container: HTMLElement, periodEntries: Entry[]): void {
     container.empty()
+    const rows = this.currentRows(periodEntries)
 
-    const filtered = entries.filter((entry) => this.matches(entry))
-
-    // 按月分组
-    const months = new Map<string, Entry[]>()
-    for (const entry of filtered) {
-      const key = entry.date.slice(0, 7)
-      const bucket = months.get(key)
-      if (bucket) bucket.push(entry)
-      else months.set(key, [entry])
-    }
-
-    const sortedMonths = [...months.keys()].sort((a, b) => b.localeCompare(a))
-    if (sortedMonths.length === 0) {
+    if (rows.length === 0) {
       emptyState(container, {
         icon: 'search',
-        title: '没有匹配的记录',
-        desc: '换个关键词，或者把上面的筛选切回「全部」。',
+        title: this.categoryFilter !== null ? '这一类在这段里没有记录' : '这一段没有账目',
+        desc:
+          this.categoryFilter !== null
+            ? '点上面的「清除」，或者换个期间再看看。'
+            : '换个期间、换个关键词，或者把筛选切回「全部」。',
       })
       return
     }
 
-    for (const month of sortedMonths) {
-      const items = months.get(month) ?? []
-      this.renderMonth(container, month, items)
+    if (this.dim === 'year') {
+      this.renderYearView(container, rows)
+      return
+    }
+
+    const byDay = new Map<string, Entry[]>()
+    for (const entry of rows) {
+      const bucket = byDay.get(entry.date)
+      if (bucket) bucket.push(entry)
+      else byDay.set(entry.date, [entry])
+    }
+
+    for (const day of [...byDay.keys()].sort((a, b) => b.localeCompare(a))) {
+      this.renderDay(container, day, byDay.get(day) ?? [])
     }
   }
 
-  private renderMonth(container: HTMLElement, month: string, entries: Entry[]): void {
-    const section = container.createDiv({ cls: 'bz-month' })
-    const header = section.createDiv({ cls: 'bz-month-head' })
+  private renderDay(container: HTMLElement, day: string, entries: Entry[]): void {
+    const section = container.createDiv({ cls: 'bz-day' })
+    const head = section.createDiv({ cls: 'bz-day-head' })
+    head.createSpan({ cls: 'bz-day-name', text: dayNameOf(day) })
+    head.createSpan({ cls: 'bz-day-week', text: weekNameOf(day) })
 
-    let expense = 0
-    let income = 0
-    for (const entry of entries) {
-      if (entry.flowType === 'expense') expense += entry.amountCents
-      else if (entry.flowType === 'refund') expense -= entry.amountCents
-      else if (entry.flowType === 'income') income += entry.amountCents
-    }
+    const totals = totalsOf(entries)
+    const net = totals.netExpenseCents
+    head.createSpan({
+      cls: 'bz-day-total',
+      text: net !== 0 ? `支出 ${formatCents(net)}` : `收入 ${formatCents(totals.incomeCents)}`,
+    })
 
-    header.createDiv({ cls: 'bz-month-name', text: month })
-    const totals = header.createDiv({ cls: 'bz-month-totals' })
-    const total = (label: string, value: number, incomeTone = false): void => {
-      const span = totals.createSpan()
-      span.appendText(`${label} `)
-      const strong = span.createEl('b', { text: formatCents(value) })
-      if (incomeTone) strong.addClass('is-in')
-    }
-    total('支出', expense)
-    total('收入', income, true)
-    const balance = income - expense
-    const balanceSpan = totals.createSpan()
-    balanceSpan.appendText('结余 ')
-    balanceSpan.createEl('b', { text: signedCents(balance) })
-
-    // 分类汇总：只取前三，剩下的交给「分析」页
-    const byCategory = new Map<string, number>()
-    for (const entry of entries) {
-      if (entry.flowType !== 'expense' && entry.flowType !== 'refund') continue
-      const key = entry.categoryId ?? 'cat_other'
-      const delta = entry.flowType === 'refund' ? -entry.amountCents : entry.amountCents
-      byCategory.set(key, (byCategory.get(key) ?? 0) + delta)
-    }
-    const ranked = [...byCategory.entries()].sort((a, b) => b[1] - a[1]).filter(([, v]) => v > 0)
-
-    const strip = section.createDiv({ cls: 'bz-cat-strip' })
-    for (const [categoryId, amount] of ranked.slice(0, 3)) {
-      const name = this.plugin.categoryById(categoryId)?.name ?? '其他'
-      chip(strip, { label: `${name} ${formatCents(amount)}`, dot: true })
-    }
-    if (income > 0) {
-      chip(strip, { label: `收入 ${formatCents(income)}`, tone: 'info', dot: true })
-    }
-
-    const sorted = [...entries].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-    for (const entry of sorted.slice(0, 200)) {
-      this.renderBill(section, entry)
-    }
-
-    if (sorted.length > 200) {
-      section.createDiv({
-        cls: 'bz-muted',
-        text: `仅显示最近 200 笔（共 ${sorted.length} 笔）`,
-      })
-    }
+    for (const entry of entries) this.renderBill(section, entry)
   }
 
   private renderBill(section: HTMLElement, entry: Entry): void {
@@ -403,6 +646,149 @@ export class BillsPane extends Pane {
     row.addClass('is-clickable')
     row.addEventListener('click', () => {
       new BillDetailModal(this.app, this.plugin, entry, () => void this.render()).open()
+    })
+  }
+
+  // ============================================================
+  // 年视图：12 个月柱状 + 分类排行 + 月份行
+  // ============================================================
+
+  private renderYearView(container: HTMLElement, rows: Entry[]): void {
+    const year = this.anchor.year
+    const buckets = monthBuckets(rows, year)
+    const max = Math.max(1, ...buckets.map((bucket) => bucket.expenseCents))
+
+    const chart = container.createDiv({ cls: 'bz-year-chart' })
+    const chartHead = chart.createDiv({ cls: 'bz-year-chart-head' })
+    chartHead.createSpan({ cls: 'bz-year-chart-title', text: '每月支出' })
+    chartHead.createSpan({ cls: 'bz-year-chart-hint', text: '点柱子进那个月' })
+
+    const bars = chart.createDiv({ cls: 'bz-year-bars' })
+    for (const bucket of buckets) {
+      const button = bars.createEl('button', { cls: 'bz-year-bar' })
+      button.type = 'button'
+      button.title = `${bucket.month} 月 · 支出 ${formatCents(bucket.expenseCents)}`
+      const fill = button.createEl('i')
+      fill.style.height =
+        bucket.expenseCents > 0
+          ? `${Math.max(2, Math.round((bucket.expenseCents / max) * 100))}%`
+          : '0%'
+      button.addEventListener('click', () => {
+        this.dim = 'month'
+        this.anchor = { year, month: bucket.month, day: 1 }
+        this.categoryFilter = null
+        void this.render()
+      })
+    }
+
+    const labels = chart.createDiv({ cls: 'bz-year-bar-labels' })
+    for (const bucket of buckets) labels.createSpan({ text: String(bucket.month) })
+
+    // 分类排行
+    const ranked = categoryBuckets(rows).expense.slice(0, 8)
+    if (ranked.length > 0) {
+      const section = container.createDiv({ cls: 'bz-year-rank' })
+      const head = section.createDiv({ cls: 'bz-year-chart-head' })
+      head.createSpan({ cls: 'bz-year-chart-title', text: '花在哪' })
+      head.createSpan({ cls: 'bz-year-chart-hint', text: '按净额，已冲减退款' })
+
+      const top = ranked[0]?.amountCents ?? 1
+      for (const item of ranked) {
+        const row = section.createDiv({ cls: 'bz-rank-row' })
+        row.createSpan({
+          cls: 'bz-rank-name',
+          text: this.plugin.categoryById(item.categoryId)?.name ?? '其他',
+        })
+        const track = row.createDiv({ cls: 'bz-rank-track' })
+        const fill = track.createDiv({ cls: 'bz-rank-fill' })
+        fill.style.width = `${Math.max(2, Math.round((item.amountCents / top) * 100))}%`
+        row.createSpan({ cls: 'bz-rank-amount', text: formatCents(item.amountCents) })
+      }
+    }
+
+    // 月份行
+    const table = container.createDiv({ cls: 'bz-year-months' })
+    const head = table.createDiv({ cls: 'bz-year-chart-head' })
+    head.createSpan({ cls: 'bz-year-chart-title', text: '按月' })
+    head.createSpan({ cls: 'bz-year-chart-hint', text: '点月份进月视图' })
+
+    for (let index = buckets.length - 1; index >= 0; index -= 1) {
+      const bucket = buckets[index]
+      if (bucket === undefined) continue
+      const row = table.createDiv({ cls: 'bz-year-month-row' })
+      row.createSpan({ cls: 'bz-year-month-name', text: `${bucket.month} 月` })
+      row.createSpan({
+        cls: 'bz-year-month-meta',
+        text:
+          `${bucket.count} 笔` +
+          (bucket.incomeCents > 0 ? ` · 收入 ${formatCents(bucket.incomeCents)}` : ''),
+      })
+      row.createSpan({
+        cls: 'bz-year-month-amount',
+        text: bucket.expenseCents > 0 ? formatCents(bucket.expenseCents) : '—',
+      })
+      row.addEventListener('click', () => {
+        this.dim = 'month'
+        this.anchor = { year, month: bucket.month, day: 1 }
+        this.categoryFilter = null
+        void this.render()
+      })
+    }
+  }
+
+  // ============================================================
+  // 批量
+  // ============================================================
+
+  /** 批量操作条：勾了几笔、挪到哪个分类 */
+  private renderBatchOps(page: HTMLElement, periodEntries: Entry[]): void {
+    if (!this.selectMode) return
+
+    const rows = this.currentRows(periodEntries)
+    const bar = page.createDiv({ cls: 'bz-batch-ops' })
+    const count = bar.createSpan({ cls: 'bz-batch-count', text: `已选 ${this.selected.size} 笔` })
+
+    const select = bar.createEl('select', { cls: 'bz-input bz-batch-cat' })
+    fillCategoryOptions(select, this.plugin.allCategories())
+
+    button(bar, {
+      label: '全选当前列表',
+      size: 'sm',
+      variant: 'quiet',
+      onClick: () => {
+        for (const entry of rows) this.selected.add(entry.id)
+        count.setText(`已选 ${this.selected.size} 笔`)
+        void this.render()
+      },
+    })
+
+    button(bar, {
+      label: '应用到选中',
+      size: 'sm',
+      variant: 'ink',
+      disabled: this.selected.size === 0,
+      onClick: () => {
+        const picked = this.plugin.categoryById(select.value)
+        if (picked === undefined) {
+          new Notice('先选一个分类')
+          return
+        }
+        const patch = picked.parentId
+          ? { categoryId: picked.parentId, subCategoryId: picked.id }
+          : { categoryId: picked.id, subCategoryId: undefined }
+
+        void (async () => {
+          // 批量改分类：按分片合并写，逐条 updateEntry 会把同一个月重写 N 次
+          await this.plugin.repo.updateEntries(
+            [...this.selected].map((id) => ({ id, patch })),
+          )
+          new Notice(`已把 ${this.selected.size} 笔改为「${picked.name}」`)
+          this.selected.clear()
+          this.selectMode = false
+          await this.render()
+          void this.plugin.refreshViews()
+        })()
+      },
     })
   }
 
@@ -491,12 +877,11 @@ export class BillsPane extends Pane {
       }
 
       for (const [path, content] of files) {
-        const full = path
-        const folder = full.slice(0, full.lastIndexOf('/'))
+        const folder = path.slice(0, path.lastIndexOf('/'))
         if (folder && !(await this.app.vault.adapter.exists(folder))) {
           await this.app.vault.adapter.mkdir(folder)
         }
-        await this.app.vault.adapter.write(full, content)
+        await this.app.vault.adapter.write(path, content)
       }
 
       new Notice(`已导出 ${scoped.length} 笔、${files.size} 个文件到 账单/`)

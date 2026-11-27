@@ -4,6 +4,9 @@
  * 这是「清洗完还能修」的落点。之前审核页只能改分类，导入之后连分类都改不了，
  * 截图认错金额只能整批放弃——详情页把金额、日期、商户、分类、备注、标签、
  * 报销状态都打开，保存时统一重算指纹。
+ *
+ * 2026-11-27 改版：金额/日期/时间排成一行，分类换成可搜索的下拉，
+ * 报销改成分段，来源那类信息折起来——不是每笔账都要看见批次号。
  */
 
 import { Modal, Notice, type App } from 'obsidian'
@@ -15,8 +18,9 @@ import type { EntryEditDraft } from '../core/entry/edit'
 import { centsToYuan } from '../core/normalize/money'
 import type { Category, Entry } from '../core/model/types'
 import type BzBillPlugin from '../main'
+import { categoryIcon } from './category-icons'
 import { FLOW_NAMES, formatCents, sourceName } from './format'
-import { button } from './kit'
+import { button, combobox, type ComboOption } from './kit'
 
 export class BillDetailModal extends Modal {
   private readonly plugin: BzBillPlugin
@@ -101,10 +105,24 @@ export class BillDetailModal extends Modal {
       value: entry.merchant,
     })
 
-    const categoryWrap = field('分类', '二级分类会缩进显示', true)
-    const categorySelect = categoryWrap.createEl('select', { cls: 'bz-input' })
-    fillCategoryOptions(categorySelect, this.plugin.allCategories())
-    categorySelect.value = entry.subCategoryId ?? entry.categoryId ?? ''
+    // 分类：一级 + 缩进的二级，可搜索；不再用系统下拉——层级在 select 里
+    // 只能靠 optgroup 表达，展开一次要滚很久，也看不出图标
+    let pickedCategory = entry.subCategoryId ?? entry.categoryId ?? ''
+    const categoryWrap = field('分类', '点开可搜', true)
+    combobox(categoryWrap, {
+      options: categoryChoices(
+        entry.flowType === 'income' ? 'income' : 'expense',
+        this.plugin.allCategories(),
+      ),
+      value: pickedCategory,
+      placeholder: '搜分类，比如「咖啡」',
+      allowCustom: false,
+      icon: 'shapes',
+      emptyText: '没有匹配的分类',
+      onChange: (value) => {
+        pickedCategory = value
+      },
+    })
 
     const noteInput = field('备注', '可空，支持多行', true).createEl('textarea', {
       cls: 'bz-input bz-textarea',
@@ -118,17 +136,29 @@ export class BillDetailModal extends Modal {
       value: (entry.tags ?? []).join(' '),
     })
 
-    const reimbursement = field('报销')
-    const reimbursementSelect = reimbursement.createEl('select', { cls: 'bz-input' })
+    // 报销：三态用分段，比下拉少一次展开
+    let reimbursement: 'none' | 'pending' | 'done' = entry.reimbursement ?? 'none'
+    const reimburseField = field('报销', undefined, true)
+    const reimburseSeg = reimburseField.createDiv({ cls: 'bz-seg bz-reimburse' })
+    const reimburseButtons: HTMLButtonElement[] = []
     for (const option of [
-      { value: 'none', label: '不报销' },
-      { value: 'pending', label: '待报销' },
-      { value: 'done', label: '已报销' },
+      { value: 'none' as const, label: '不报销' },
+      { value: 'pending' as const, label: '待报销' },
+      { value: 'done' as const, label: '已报销' },
     ]) {
-      const el = reimbursementSelect.createEl('option', { text: option.label })
-      el.value = option.value
+      const segButton = reimburseSeg.createEl('button', {
+        cls: option.value === reimbursement ? 'is-active' : '',
+        text: option.label,
+      })
+      segButton.type = 'button'
+      segButton.addEventListener('click', () => {
+        reimbursement = option.value
+        for (const item of reimburseButtons) {
+          item.classList.toggle('is-active', item === segButton)
+        }
+      })
+      reimburseButtons.push(segButton)
     }
-    reimbursementSelect.value = entry.reimbursement ?? 'none'
 
     this.renderAttachments(root, entry)
     this.renderMeta(root, entry)
@@ -162,10 +192,10 @@ export class BillDetailModal extends Modal {
           subCategoryId: '',
           note: noteInput.value,
           tags: parseTagText(tagsInput.value),
-          reimbursement: reimbursementSelect.value as EntryEditDraft['reimbursement'],
+          reimbursement,
         }
 
-        const picked = this.plugin.categoryById(categorySelect.value)
+        const picked = this.plugin.categoryById(pickedCategory)
         if (picked !== undefined) {
           if (picked.parentId !== undefined) {
             draft.categoryId = picked.parentId
@@ -228,11 +258,18 @@ export class BillDetailModal extends Modal {
     }
   }
 
+  /**
+   * 来源、账户、批次这类信息不是每笔账都要看，折起来；
+   * 但保留在页面上——去重、对账、报 bug 都要靠它。
+   */
   private renderMeta(root: HTMLElement, entry: Entry): void {
-    const section = root.createDiv({ cls: 'bz-detail-meta' })
     const rows: [string, string][] = [
       ['来源', sourceName(entry.sourceRef.source)],
-      ['账户', this.accountName ?? (entry.fromAccountId === 'external' ? '未识别' : entry.fromAccountId)],
+      [
+        '账户',
+        this.accountName ??
+          (entry.fromAccountId === 'external' ? '未识别' : entry.fromAccountId),
+      ],
       ['批次', entry.sourceRef.batchId],
       ['原文件行号', String(entry.sourceRef.rowNo)],
     ]
@@ -242,10 +279,16 @@ export class BillDetailModal extends Modal {
     if (entry.refundOf !== undefined) {
       rows.push(['冲销的原账', entry.refundOf])
     }
+
+    const meta = root.createEl('details', { cls: 'bz-detail-meta' })
+    meta.createEl('summary', {
+      cls: 'bz-detail-meta-summary',
+      text: `来源、账户、批次等 ${rows.length} 项`,
+    })
+    const grid = meta.createEl('dl', { cls: 'bz-detail-meta-grid' })
     for (const [label, value] of rows) {
-      const line = section.createDiv({ cls: 'bz-detail-meta-row' })
-      line.createSpan({ cls: 'bz-detail-meta-label', text: label })
-      line.createSpan({ cls: 'bz-detail-meta-value', text: value })
+      grid.createEl('dt', { text: label })
+      grid.createEl('dd', { text: value })
     }
   }
 
@@ -316,4 +359,25 @@ export function fillCategoryOptions(
       option.value = child.id
     }
   }
+}
+
+/** 详情页的分类选项：只给当前收支方向对应的那一侧 */
+function categoryChoices(kind: 'expense' | 'income', categories: Category[]): ComboOption[] {
+  const options: ComboOption[] = [{ value: '', label: '（不分类）', icon: 'circle-help' }]
+
+  for (const top of categories) {
+    if (top.parentId !== undefined || top.kind !== kind || top.hidden) continue
+    options.push({ value: top.id, label: top.name, icon: categoryIcon(top.id) })
+    for (const child of categories) {
+      if (child.parentId !== top.id || child.hidden) continue
+      options.push({
+        value: child.id,
+        label: child.name,
+        icon: categoryIcon(child.id),
+        depth: 1,
+      })
+    }
+  }
+
+  return options
 }

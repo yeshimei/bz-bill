@@ -4084,3 +4084,508 @@ button.bz-chip {
   gap: 2px;
   min-width: 0;
 }
+
+/* ==========================================================================
+   账单页改版（2026-11-27）：日 / 月 / 年、可点的分类筛、年视图
+   ========================================================================== */
+
+.bz-period {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 4px;
+  flex-wrap: wrap;
+}
+
+.bz-period-nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.bz-period-arrow {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--bz-faint);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.bz-period-arrow:hover {
+  background: var(--bz-surface);
+  border-color: var(--bz-line);
+  color: var(--bz-ink);
+}
+
+.bz-period-label {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--bz-ink);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-period-label:hover {
+  background: var(--bz-surface);
+  border-color: var(--bz-line);
+}
+
+.bz-period-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  width: 252px;
+  padding: 10px;
+  border: 1px solid var(--bz-line);
+  border-radius: 12px;
+  background: var(--bz-surface);
+  box-shadow: var(--bz-shadow-md);
+}
+
+.bz-period-year {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.bz-period-year-label {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-period-year-arrow {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--bz-muted);
+  font-size: 13px;
+}
+
+.bz-period-year-arrow:hover {
+  background: var(--bz-surface-soft);
+}
+
+.bz-period-months {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+
+.bz-period-months button {
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bz-ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-period-months button:hover {
+  background: var(--bz-surface-soft);
+}
+
+.bz-period-months button.is-active {
+  background: var(--bz-ink);
+  color: var(--bz-paper);
+  font-weight: 600;
+}
+
+.theme-dark .bz-period-months button.is-active {
+  background: var(--bz-accent);
+  color: var(--bz-accent-ink);
+}
+
+.bz-period-years {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bz-period-years button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bz-ink-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-period-years button:hover {
+  background: var(--bz-surface-soft);
+}
+
+.bz-period-years button.is-active {
+  background: var(--bz-accent-soft);
+  color: var(--bz-accent-deep);
+  font-weight: 600;
+}
+
+.bz-period-year-hint {
+  font-size: 10.5px;
+  color: var(--bz-faint);
+}
+
+.bz-period-week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-bottom: 3px;
+  font-size: 10px;
+  color: var(--bz-faint);
+  text-align: center;
+}
+
+.bz-period-cal {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.bz-period-cal button {
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--bz-ink-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-period-cal button:hover {
+  background: var(--bz-surface-soft);
+}
+
+.bz-period-cal button.is-active {
+  background: var(--bz-ink);
+  color: var(--bz-paper);
+}
+
+.theme-dark .bz-period-cal button.is-active {
+  background: var(--bz-accent);
+  color: var(--bz-accent-ink);
+}
+
+.bz-period-cal button.is-empty {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 分类 chip：从「只能看」变成「能点」 */
+.bz-chip-btn {
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.13s ease, background 0.13s ease, opacity 0.13s ease;
+}
+
+.bz-chip-btn:hover {
+  border-color: var(--bz-faint);
+}
+
+.bz-chip-btn.is-active {
+  background: var(--bz-ink);
+  border-color: var(--bz-ink);
+  color: var(--bz-paper);
+}
+
+.bz-chip-btn.is-active .bz-dot {
+  background: var(--bz-paper);
+}
+
+.bz-chip-btn.is-muted {
+  opacity: 0.4;
+}
+
+.bz-chip-more {
+  cursor: pointer;
+  border-style: dashed;
+  color: var(--bz-muted);
+  font-family: inherit;
+}
+
+.bz-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 2px;
+  padding: 7px 11px;
+  border: 1px solid color-mix(in srgb, var(--bz-accent) 20%, transparent);
+  border-radius: 9px;
+  background: var(--bz-accent-soft);
+  color: var(--bz-accent-deep);
+  font-size: 11.5px;
+}
+
+/* 按日分组 */
+.bz-day {
+  margin-top: 16px;
+}
+
+.bz-day-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 2px 6px;
+}
+
+.bz-day-name {
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-day-week {
+  font-size: 10.5px;
+  color: var(--bz-faint);
+}
+
+.bz-day-total {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--bz-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 年视图 */
+.bz-year-chart {
+  margin-top: 18px;
+  padding: 14px 16px 10px;
+  border: 1px solid var(--bz-line);
+  border-radius: 12px;
+  background: var(--bz-surface);
+}
+
+.bz-year-chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.bz-year-chart-title {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.bz-year-chart-hint {
+  font-size: 10.5px;
+  color: var(--bz-faint);
+}
+
+.bz-year-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 118px;
+  padding-top: 4px;
+  border-bottom: 1px solid var(--bz-line-soft);
+}
+
+.bz-year-bar {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px 4px 0 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.bz-year-bar i {
+  display: block;
+  width: 100%;
+  max-width: 28px;
+  min-height: 2px;
+  border-radius: 4px 4px 1px 1px;
+  background: color-mix(in srgb, var(--bz-ink) 18%, transparent);
+  transition: background 0.12s ease;
+}
+
+.bz-year-bar:hover i {
+  background: var(--bz-ink);
+}
+
+.bz-year-bar-labels {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.bz-year-bar-labels span {
+  flex: 1;
+  text-align: center;
+  font-size: 9.5px;
+  color: var(--bz-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-year-rank {
+  margin-top: 20px;
+}
+
+.bz-rank-row {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr) 70px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 2px;
+  font-size: 11px;
+}
+
+.bz-rank-name {
+  color: var(--bz-ink-2);
+}
+
+.bz-rank-track {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bz-line-soft);
+  overflow: hidden;
+}
+
+.bz-rank-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--bz-accent) 62%, transparent);
+}
+
+.bz-rank-amount {
+  text-align: right;
+  color: var(--bz-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-year-months {
+  margin-top: 20px;
+}
+
+.bz-year-month-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--bz-line-soft);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.bz-year-month-row:hover {
+  background: var(--bz-surface-soft);
+}
+
+.bz-year-month-row:last-child {
+  border-bottom: 0;
+}
+
+.bz-year-month-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-year-month-meta {
+  font-size: 10.5px;
+  color: var(--bz-faint);
+}
+
+.bz-year-month-amount {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 详情弹窗：金额/日期/时间一行 */
+.bz-detail-form {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 0.8fr);
+}
+
+.bz-reimburse {
+  width: fit-content;
+}
+
+.bz-detail-meta {
+  margin-top: 16px;
+  border-radius: 10px;
+  background: var(--bz-surface-soft);
+  color: var(--bz-muted);
+  font-size: 12px;
+}
+
+.bz-detail-meta-summary {
+  padding: 9px 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 11px;
+  color: var(--bz-muted);
+}
+
+.bz-detail-meta-summary::-webkit-details-marker {
+  display: none;
+}
+
+.bz-detail-meta[open] .bz-detail-meta-summary {
+  border-bottom: 1px dashed var(--bz-line);
+}
+
+.bz-detail-meta-grid {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 0;
+  padding: 9px 12px 11px;
+}
+
+.bz-detail-meta-grid dt {
+  color: var(--bz-faint);
+}
+
+.bz-detail-meta-grid dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+@media (max-width: 760px) {
+  .bz-period-nav {
+    margin-left: 0;
+  }
+
+  .bz-detail-form {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .bz-detail-form .bz-field:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .bz-rank-row {
+    grid-template-columns: 64px minmax(0, 1fr) 64px;
+  }
+
+  .bz-year-bars {
+    gap: 3px;
+  }
+}
