@@ -286,7 +286,7 @@ export const EN: Record<MsgKey, string> = {
   'bills.dim.byMonth': 'By month',
   'bills.dim.enter': 'Open {month}',
   'bills.dim.onlyMonth': 'Only {month}',
-  'bills.dim.allLabel': 'Whole ledger, {n} entries · {period}',
+  'bills.dim.allLabel': 'Whole ledger · {n} in total · {period}',
   'bills.dim.prev': 'Previous',
   'bills.dim.next': 'Next',
   'bills.monthRow': '{month} · spent {amount}',
