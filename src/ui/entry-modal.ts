@@ -93,6 +93,8 @@ function categoryOptionsFor(flow: ManualFlow, categories: Category[]): ComboOpti
 export class EntryModal extends Modal {
   private readonly plugin: BzBillPlugin
   private tab: Tab = 'screenshot'
+  /** 点的是「截图录入」但没配 Key，自动退回手动输入：渲染时补一句原因 */
+  private fellBackToManual = false
 
   private images: PickedImage[] = []
 
@@ -131,9 +133,11 @@ export class EntryModal extends Modal {
   }
 
   override onOpen(): void {
-    // 没配 Key 时截图识别不可用：第一眼就给一个能用的表单，别让用户先看红色警告
+    // 没配 Key 时截图识别不可用：第一眼就给一个能用的表单，别让用户先看红色警告。
+    // 但要说明为什么点的「截图录入」变成了手动输入，否则像是点错了。
     if (this.tab === 'screenshot' && this.plugin.settings.aiApiKey.trim() === '') {
       this.tab = 'manual'
+      this.fellBackToManual = true
     }
     this.modalEl.addClass('bz-entry-modal')
     this.contentEl.addClass('bz-entry')
@@ -215,6 +219,10 @@ export class EntryModal extends Modal {
     })
     manual.type = 'button'
     manual.addEventListener('click', () => this.switchTab('manual'))
+
+    if (this.tab === 'manual' && this.fellBackToManual) {
+      root.createDiv({ cls: 'bz-shot-warn', text: t('entry.noKeyFallback') })
+    }
 
     if (this.tab === 'manual') this.renderManual(root)
     else this.renderScreenshot(root)

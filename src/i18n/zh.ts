@@ -532,6 +532,7 @@ export const ZH = {
   'entry.notice.duplicate': '这笔账已经在账本里了，没有重复写入',
   'entry.notice.saved': '已记一笔',
   'entry.noKey': '还没有配置 API Key。点右上角齿轮 → AI 填一个。',
+  'entry.noKeyFallback': '截图识别需要 API Key，所以先切到手动输入；配好之后回来就能截图记账。',
   'entry.cost': '这次识别会调用 {n} 次模型，按张计费。',
   'entry.paste': '粘贴（Ctrl / ⌘ + V）支付截图，可以一次放多张。',
   'entry.drop.title': '拖入 / 点击选择 / 直接粘贴',

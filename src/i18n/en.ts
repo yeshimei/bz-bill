@@ -534,6 +534,7 @@ export const EN: Record<MsgKey, string> = {
   'entry.notice.duplicate': 'This entry is already in the ledger; nothing was written twice',
   'entry.notice.saved': 'Entry recorded',
   'entry.noKey': 'No API key configured yet. Add one under the gear icon → AI.',
+  'entry.noKeyFallback': 'Screenshot reading needs an API key, so this opened in manual mode. Add a key and come back to snap receipts.',
   'entry.cost': 'This recognition calls the model {n} time(s), billed per image.',
   'entry.paste': 'Paste (Ctrl / ⌘ + V) a payment screenshot; several at once is fine.',
   'entry.drop.title': 'Drop / click to choose / paste directly',
