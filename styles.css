@@ -4553,6 +4553,128 @@ button.bz-year-month-enter {
   margin-left: auto;
 }
 
+/* 窗口宽度不等于内容区宽度：1024 的窗口一开侧栏，内容区只剩 670。
+   所以降级看内容区，不看视口。 */
+.bz-bills-page {
+  container-type: inline-size;
+}
+
+/* 中窄：三个按钮只留图标，和期间行并排 */
+@container (max-width: 640px) {
+  .bz-period .bz-period-actions .bz-btn {
+    width: 34px;
+    padding: 0;
+  }
+
+  .bz-period .bz-period-actions .bz-btn > span {
+    display: none;
+  }
+}
+
+/* 手机：三个收进「⋯」 */
+@container (max-width: 470px) {
+  .bz-period .bz-period-actions {
+    display: none;
+  }
+
+  .bz-period .bz-period-more {
+    display: block;
+  }
+
+  /* 350 的内容区里，日/月/年 + 年月 + 「⋯」差 4px 就能挤进一行，
+     把间距和分段按钮的左右留白各收一点就够 */
+  .bz-period {
+    gap: 8px;
+  }
+
+  .bz-period .bz-period-side {
+    gap: 8px;
+  }
+
+  .bz-period .bz-seg button {
+    padding: 0 9px;
+  }
+}
+
+.bz-period-more {
+  position: relative;
+  display: none;
+  margin-left: auto;
+}
+
+.bz-period .bz-period-more-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--bz-line);
+  border-radius: 10px;
+  background: var(--bz-surface);
+  color: var(--bz-ink-2);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1;
+  letter-spacing: 1px;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.bz-period .bz-period-more-btn:hover {
+  border-color: var(--bz-muted);
+  color: var(--bz-ink);
+}
+
+.bz-period-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 132px;
+  padding: 5px;
+  border: 1px solid var(--bz-line);
+  border-radius: 11px;
+  background: var(--bz-paper);
+  box-shadow: var(--bz-shadow-md);
+  display: none;
+  z-index: 30;
+}
+
+.bz-period-more-menu.is-open {
+  display: block;
+}
+
+.bz-period .bz-period-more-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bz-ink-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.bz-period .bz-period-more-item:hover {
+  background: var(--bz-surface-soft);
+  color: var(--bz-ink);
+}
+
+.bz-period .bz-period-more-item svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
 .bz-period-nav {
   position: relative;
   display: flex;

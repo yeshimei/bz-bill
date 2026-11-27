@@ -32,6 +32,7 @@ import {
 } from './fold'
 import { formatCents, formatShortTime, formatSigned, sourceName } from './format'
 import { button, createPage, emptyState, icon, pageHead } from './kit'
+import type { IconName } from './kit'
 import { Pane, type ShellHost } from './pane'
 
 type FlowFilter = 'all' | 'expense' | 'income' | 'other' | 'reimburse'
@@ -241,22 +242,71 @@ export class BillsPane extends Pane {
     next.setAttribute('aria-label', '下一段')
     next.addEventListener('click', () => this.step(1))
 
+    this.renderPeriodActions(bar)
+  }
+
+  /**
+   * 导出 / 月报 / 分析。宽的时候三个并排，窄了只剩图标，
+   * 手机宽度收进「⋯」——不然三个按钮会被挤到第二行，孤零零吊在右边。
+   */
+  private renderPeriodActions(bar: HTMLElement): void {
     const actions = bar.createDiv({ cls: 'bz-period-actions' })
-    button(actions, {
-      label: '导出',
-      icon: 'download',
-      onClick: () => void this.exportAll(),
-    })
-    button(actions, {
-      label: '月报',
-      icon: 'receipt',
-      onClick: () => void this.exportReport(),
-    })
-    button(actions, {
-      label: '分析',
-      icon: 'chart',
-      variant: 'ink',
-      onClick: () => void this.host.go('insight'),
+    // 窄下去只留图标，文字 span 会被藏起来，所以补 aria-label / title，
+    // 不然三个图标谁也认不出是谁
+    const action = (
+      text: string,
+      iconName: IconName,
+      run: () => void,
+      ink = false,
+    ): void => {
+      const element = button(actions, {
+        label: text,
+        icon: iconName,
+        variant: ink ? 'ink' : undefined,
+        onClick: run,
+      })
+      element.setAttribute('aria-label', text)
+      element.setAttribute('title', text)
+    }
+    action('导出', 'download', () => void this.exportAll())
+    action('月报', 'receipt', () => void this.exportReport())
+    action('分析', 'chart', () => void this.host.go('insight'), true)
+
+    const more = bar.createDiv({ cls: 'bz-period-more' })
+    const toggle = more.createEl('button', { cls: 'bz-period-more-btn', text: '⋯' })
+    toggle.type = 'button'
+    toggle.setAttribute('aria-label', '更多操作')
+
+    const menu = more.createDiv({ cls: 'bz-period-more-menu' })
+    const close = (event: MouseEvent): void => {
+      if (more.contains(event.target as Node)) return
+      menu.removeClass('is-open')
+      document.removeEventListener('click', close)
+    }
+    const item = (text: string, iconName: IconName, run: () => void): void => {
+      const entry = menu.createEl('button', { cls: 'bz-period-more-item' })
+      entry.type = 'button'
+      icon(entry, iconName)
+      entry.createSpan({ text })
+      entry.addEventListener('click', () => {
+        menu.removeClass('is-open')
+        run()
+      })
+    }
+    item('导出', 'download', () => void this.exportAll())
+    item('月报', 'receipt', () => void this.exportReport())
+    item('分析', 'chart', () => void this.host.go('insight'))
+
+    toggle.addEventListener('click', (event) => {
+      event.stopPropagation()
+      if (menu.hasClass('is-open')) {
+        menu.removeClass('is-open')
+        document.removeEventListener('click', close)
+        return
+      }
+      menu.addClass('is-open')
+      // 延迟一帧再挂，免得这次点击立刻把它关掉
+      window.setTimeout(() => document.addEventListener('click', close), 0)
     })
   }
 
