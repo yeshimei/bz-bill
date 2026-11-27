@@ -87,7 +87,10 @@ export function anchorOf(date: Date): PeriodAnchor {
 }
 
 export function periodLabel(dim: PeriodDim, anchor: PeriodAnchor): string {
-  if (dim === 'day') return dateText(anchor.year, anchor.month, anchor.day)
-  if (dim === 'month') return `${anchor.year} 年 ${anchor.month} 月`
-  return `${anchor.year} 年`
-}
+  if (dim === 'day') {
+    return t('bills.dim.dayLabel', { year: anchor.year, month: anchor.month, day: anchor.day })
+  }
+  if (dim === 'month') return t('bills.anchorLabel', { year: anchor.year, month: anchor.month })
+  return t('bills.yearLabel', { year: anchor.year })
+}import { t } from '../../i18n/strings'
+

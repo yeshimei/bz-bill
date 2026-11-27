@@ -276,6 +276,8 @@ export const EN: Record<MsgKey, string> = {
   'detail.moreActions': 'More actions',
   'detail.categoryEmpty': 'No matching category',
   'bills.dayNet': 'spent {amount}',
+  'bills.dim.dayLabel': '{month}/{day}/{year}',
+  'bills.head.ledeDaily': 'Daily average over days with spending is {avg}; income {income}, net {balance}.',
   'bills.dayIncome': 'income {amount}',
   // ── bills (day / month / year views) ────────────────────
   'bills.dim.day': 'Day',

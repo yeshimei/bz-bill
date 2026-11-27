@@ -30,7 +30,7 @@ import {
   setAllCollapsed,
   toggleMonth,
 } from './fold'
-import { t, type MsgKey } from '../i18n/strings'
+import { locale, t, type MsgKey } from '../i18n/strings'
 import { formatCents, formatShortTime, formatSigned, sourceName } from './format'
 import { button, createPage, emptyState, icon, pageHead } from './kit'
 import type { IconName } from './kit'
@@ -38,12 +38,12 @@ import { Pane, type ShellHost } from './pane'
 
 type FlowFilter = 'all' | 'expense' | 'income' | 'other' | 'reimburse'
 
-const FILTERS: readonly { value: FlowFilter; label: string }[] = [
-  { value: 'all', label: t('bills.filter.all') },
-  { value: 'expense', label: t('settings.categories.kind.expense') },
-  { value: 'income', label: t('settings.categories.kind.income') },
-  { value: 'other', label: t('bills.filter.other') },
-  { value: 'reimburse', label: t('detail.reimb.pending') },
+const FILTERS: readonly { value: FlowFilter; labelKey: MsgKey }[] = [
+  { value: 'all', labelKey: 'bills.filter.all' },
+  { value: 'expense', labelKey: 'settings.categories.kind.expense' },
+  { value: 'income', labelKey: 'settings.categories.kind.income' },
+  { value: 'other', labelKey: 'bills.filter.other' },
+  { value: 'reimburse', labelKey: 'detail.reimb.pending' },
 ]
 
 const DIMS: readonly { value: PeriodDim; labelKey: MsgKey }[] = [
@@ -52,22 +52,29 @@ const DIMS: readonly { value: PeriodDim; labelKey: MsgKey }[] = [
   { value: 'year', labelKey: 'bills.dim.year' },
 ]
 
-const FLOW_LABEL: Record<FlowType, string> = {
-  expense: t('settings.categories.kind.expense'),
-  income: t('settings.categories.kind.income'),
-  refund: t('flow.refund'),
-  transfer: t('settings.categories.kind.transfer'),
+const FLOW_KEYS: Record<FlowType, MsgKey> = {
+  expense: 'settings.categories.kind.expense',
+  income: 'settings.categories.kind.income',
+  refund: 'flow.refund',
+  transfer: 'settings.categories.kind.transfer',
 }
 
-const WEEK_NAMES = [
-  t('bills.weekday.sun'),
-  t('bills.weekday.mon'),
-  t('bills.weekday.tue'),
-  t('bills.weekday.wed'),
-  t('bills.weekday.thu'),
-  t('bills.weekday.fri'),
-  t('bills.weekday.sat'),
-]
+/** 模块级不能调 t()：加载时的语言会被固化，切到英文仍是中文 */
+function flowLabelOf(flow: FlowType): string {
+  return t(FLOW_KEYS[flow])
+}
+
+function weekNames(): string[] {
+  return [
+    t('bills.weekday.sun'),
+    t('bills.weekday.mon'),
+    t('bills.weekday.tue'),
+    t('bills.weekday.wed'),
+    t('bills.weekday.thu'),
+    t('bills.weekday.fri'),
+    t('bills.weekday.sat'),
+  ]
+}
 
 /** 折叠是界面状态，不进账本、不跟仓库同步 */
 const FOLD_STORAGE_KEY = 'bz-bill:year-fold'
@@ -84,7 +91,7 @@ function dayNameOf(date: string): string {
 
 function weekNameOf(date: string): string {
   const [year, month, day] = date.split('-').map(Number)
-  return WEEK_NAMES[new Date(year ?? 2000, (month ?? 1) - 1, day ?? 1).getDay()] ?? ''
+  return weekNames()[new Date(year ?? 2000, (month ?? 1) - 1, day ?? 1).getDay()] ?? ''
 }
 
 export class BillsPane extends Pane {
@@ -190,22 +197,27 @@ export class BillsPane extends Pane {
     const totals = totalsOf(periodEntries)
     const activeDays = Math.max(1, totals.activeDays)
     const avg = Math.round(totals.netExpenseCents / activeDays)
-    const title =
+    const titleBase =
       this.dim === 'day'
         ? t('bills.head.titleDay')
         : this.dim === 'year'
           ? t('bills.head.titleYear')
           : t('bills.head.titleMonth')
+    // 中文的「，」后面不需要空格，英文没有空格会粘在一起
+    const title = locale() === 'zh' ? titleBase : `${titleBase} `
 
     pageHead(page, {
       eyebrow: t('bills.dim.allLabel', { n: total, period: periodLabel(this.dim, this.anchor) }),
       title,
       accent: t('bills.head.spentAccent', { amount: formatCents(totals.netExpenseCents) }),
-      lede: `按有支出的日子算日均 ${formatCents(avg)} 元；收入 ${formatCents(
-        totals.incomeCents,
-      )} 元，结余 ${signedCents(totals.balanceCents)} 元。${
-        this.dim === 'year' ? t('bills.head.ledeMonth') : t('bills.head.ledeDay')
-      }`,
+      lede:
+        t('bills.head.ledeDaily', {
+          avg: formatCents(avg),
+          income: formatCents(totals.incomeCents),
+          balance: signedCents(totals.balanceCents),
+        }) +
+        (locale() === 'zh' ? '' : ' ') +
+        (this.dim === 'year' ? t('bills.head.ledeMonth') : t('bills.head.ledeDay')),
     })
   }
 
@@ -584,7 +596,7 @@ export class BillsPane extends Pane {
     for (const filter of FILTERS) {
       const tab = seg.createEl('button', {
         cls: filter.value === this.filter ? 'is-active' : '',
-        text: filter.label,
+        text: t(filter.labelKey),
       })
       tab.type = 'button'
       tab.addEventListener('click', () => {
@@ -737,7 +749,7 @@ export class BillsPane extends Pane {
       cls: `bz-bill-amount${entry.flowType === 'income' ? ' is-in' : ''}`,
     })
     amount.appendText(formatSigned(entry.amountCents, entry.flowType))
-    amount.createEl('small', { text: FLOW_LABEL[entry.flowType] })
+    amount.createEl('small', { text: flowLabelOf(entry.flowType) })
 
     // 整行可点：改金额/日期/商户、删除、看截图都在详情页
     row.addClass('is-clickable')

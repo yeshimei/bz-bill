@@ -274,6 +274,8 @@ export const ZH = {
   'detail.moreActions': '更多操作',
   'detail.categoryEmpty': '没有匹配的分类',
   'bills.dayNet': '支出 {amount}',
+  'bills.dim.dayLabel': '{year} 年 {month} 月 {day} 日',
+  'bills.head.ledeDaily': '按有支出的日子算日均 {avg} 元；收入 {income} 元，结余 {balance} 元。',
   'bills.dayIncome': '收入 {amount}',
   // ── 账单页（日 / 月 / 年视图）────────────────────────────
   'bills.dim.day': '日',
