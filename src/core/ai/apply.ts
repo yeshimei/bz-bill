@@ -11,6 +11,8 @@
  * - 分类 ID 必须在分类树里存在。模型编造 ID 的代价太隐蔽了（会静默落进「其他」）。
  */
 
+import { categoryDisplayName } from '../../i18n/labels'
+import { t } from '../../i18n/strings'
 import { getCategoryById } from '../classify'
 
 import type { Decision, Txn } from '../model/types'
@@ -26,7 +28,9 @@ import { suggestionKey } from './cache'
 const AI_CONFIDENCE = 0.8
 
 /** 弃权文案：说清楚「问过了，模型也不知道」，而不是笼统的「未识别」 */
-const ABSTAIN_TEXT = 'AI 认不出这个商户，请手动指定分类'
+function abstainText(): string {
+  return t('ai.abstain')
+}
 
 /** 分类的展示文本：二级带父级路径（`居住>装修建材`） */
 function categoryLabelOf(categoryId: string, subCategoryId?: string): string | null {
@@ -36,9 +40,11 @@ function categoryLabelOf(categoryId: string, subCategoryId?: string): string | n
 
   if (subCategoryId !== undefined) {
     const parent = getCategoryById(categoryId)
-    return parent === undefined ? category.name : `${parent.name}>${category.name}`
+    return parent === undefined
+      ? categoryDisplayName(category)
+      : `${categoryDisplayName(parent)}>${categoryDisplayName(category)}`
   }
-  return category.name
+  return categoryDisplayName(category)
 }
 
 export interface ApplyOptions {
@@ -81,13 +87,13 @@ export function applySuggestions(
 
     // 弃权：分类保持原样，只把理由换成「问过了，认不出」
     if (suggestion.categoryId === null) {
-      return { ...decision, reasonText: ABSTAIN_TEXT }
+      return { ...decision, reasonText: abstainText() }
     }
 
     const label = categoryLabelOf(suggestion.categoryId, suggestion.subCategoryId)
     // 分类树里没有这个 ID：模型编的，当作弃权，绝不落地
     if (label === null) {
-      return { ...decision, reasonText: ABSTAIN_TEXT }
+      return { ...decision, reasonText: abstainText() }
     }
 
     // 复核模式：已经有分类的行不覆盖，只把分歧标出来让用户决定。
@@ -96,13 +102,13 @@ export function applySuggestions(
     const hasCategory = current !== undefined && current !== '' && current !== 'cat_other'
     if (mode === 'review' && hasCategory) {
       if (current === (suggestion.subCategoryId ?? suggestion.categoryId)) {
-        return { ...decision, reasonText: `AI 也认为是 ${label}` }
+        return { ...decision, reasonText: t('ai.reason.same', { label }) }
       }
       return {
         ...decision,
         issueGroup: 'category_conflict',
         confidence: 0.5,
-        reasonText: `AI 建议改为 ${label}`,
+        reasonText: t('ai.reason.change', { label }),
       }
     }
 
@@ -115,7 +121,7 @@ export function applySuggestions(
       ...decision,
       origin: 'ai',
       confidence: AI_CONFIDENCE,
-      reasonText: `AI 建议：${label}`,
+      reasonText: t('ai.reason.suggest', { label }),
     }
   })
 

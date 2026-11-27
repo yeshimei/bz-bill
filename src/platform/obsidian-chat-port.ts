@@ -14,6 +14,7 @@
 import { requestUrl } from 'obsidian'
 
 import type { ChatPort, ChatRequest, ChatResponse } from '../core/ai/index'
+import { t } from '../i18n/strings'
 
 /** 默认超时：60 秒。分类请求实测 200~2000ms，留足余量但不至于让 UI 卡死 */
 const DEFAULT_TIMEOUT_MS = 60_000
@@ -35,20 +36,20 @@ function normalizeEndpoint(raw: string): string {
 
 /** 状态码 → 人话。用户看不懂 `HTTP 401`，但看得懂「密钥无效」 */
 function describeFailure(status: number, body: string): string {
-  if (status === 401 || status === 403) return `API Key 无效或已过期（HTTP ${status}）`
-  if (status === 402) return '账户余额不足（HTTP 402）'
-  if (status === 429) return '请求太频繁，被限流了（HTTP 429）'
-  if (status >= 500) return `服务端出错（HTTP ${status}），稍后再试`
+  if (status === 401 || status === 403) return t('err.api.badKey', { status })
+  if (status === 402) return t('err.api.noBalance', { status })
+  if (status === 429) return t('err.api.rateLimit', { status })
+  if (status >= 500) return t('err.api.server', { status })
 
   // 其余状态码尽量带上模型返回的原始错误信息
   const detail = body.trim().slice(0, 200)
-  return detail === '' ? `请求失败（HTTP ${status}）` : `请求失败（HTTP ${status}）：${detail}`
+  return detail === '' ? t('err.api.http', { status }) : t('err.api.httpDetail', { status, detail })
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`请求超时（${Math.round(timeoutMs / 1000)} 秒）`))
+      reject(new Error(t('err.api.timeout', { seconds: Math.round(timeoutMs / 1000) })))
     }, timeoutMs)
 
     promise.then(
@@ -89,8 +90,8 @@ export function createObsidianChatPort(options: ObsidianChatPortOptions): ChatPo
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
   const ensureConfigured = (): void => {
-    if (endpoint === '') throw new Error('未配置 API 地址，去设置里填一个')
-    if (apiKey === '') throw new Error('未配置 API Key，去设置里填一个')
+    if (endpoint === '') throw new Error(t('err.api.noEndpoint'))
+    if (apiKey === '') throw new Error(t('err.api.noKey'))
   }
 
   const headers = (): Record<string, string> => ({
@@ -120,13 +121,13 @@ export function createObsidianChatPort(options: ObsidianChatPortOptions): ChatPo
     try {
       parsed = JSON.parse(response.text)
     } catch {
-      throw new Error('服务返回的不是 JSON，检查 API 地址是否指向 OpenAI 兼容接口')
+      throw new Error(t('err.api.notJson'))
     }
 
     const choice = (parsed as { choices?: Array<{ message?: { content?: unknown } }> }).choices?.[0]
     const content = choice?.message?.content
     if (typeof content !== 'string' || content.trim() === '') {
-      throw new Error('模型没有返回内容')
+      throw new Error(t('err.api.empty'))
     }
 
     const usage = (parsed as { usage?: { prompt_tokens?: number; completion_tokens?: number } }).usage

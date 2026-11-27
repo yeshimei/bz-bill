@@ -1,4 +1,5 @@
 import type { Decision, Entry, Repo, Txn } from '../model/types'
+import { t } from '../../i18n/strings'
 
 export interface CommitResult {
   added: number
@@ -15,7 +16,7 @@ export interface CommitResult {
 /** 指纹索引更新失败时的提示文案 */
 function fingerprintWarning(error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error)
-  return `账目已写入，但指纹索引更新失败（下次启动会从账目重建）：${detail}`
+  return t('err.store.fingerprint', { detail })
 }
 
 /**

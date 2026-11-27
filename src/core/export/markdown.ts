@@ -3,8 +3,12 @@
  *
  * 纯函数，无 IO：只返回「相对路径 → 文件内容」的 Map，由宿主决定写到哪里。
  * 输出是标准 Markdown 表格（固定表头），可被 Dataview 直接查询。
+ *
+ * 表头与标题跟随界面语言；**路径不跟**：`账单/` 是数据目录约定，
+ * 换了语言老用户就找不到自己的导出文件了。
  */
 
+import { t } from '../../i18n/strings'
 import type { Entry } from '../model/types'
 import {
   accountLabel,
@@ -30,13 +34,34 @@ export interface MarkdownExportOptions {
   accountNameMap?: Record<string, string>
 }
 
-const TABLE_HEADER = ['日期', '金额', '分类', '商户', '账户', '来源', '备注']
-const SUMMARY_HEADER = ['月份', '笔数', '支出合计', '收入合计', '退款合计', '净支出']
 const SUMMARY_PATH = '账单/总览.md'
 const UNKNOWN_MONTH = '未知'
 
 /** 单文件模式下的路径 */
 const SINGLE_PATH = '账单.md'
+
+function tableHeader(): string[] {
+  return [
+    t('exp.col.date'),
+    t('exp.col.amount'),
+    t('exp.col.category'),
+    t('exp.col.merchant'),
+    t('exp.col.account'),
+    t('exp.col.source'),
+    t('exp.col.note'),
+  ]
+}
+
+function summaryHeader(): string[] {
+  return [
+    t('exp.col.month'),
+    t('exp.col.count'),
+    t('exp.col.expenseTotal'),
+    t('exp.col.incomeTotal'),
+    t('exp.col.refundTotal'),
+    t('exp.col.netTotal'),
+  ]
+}
 
 export function toMarkdown(entries: Entry[], opts: MarkdownExportOptions): Map<string, string> {
   const {
@@ -51,14 +76,20 @@ export function toMarkdown(entries: Entry[], opts: MarkdownExportOptions): Map<s
 
   if (monthFiles) {
     for (const [month, group] of groupedByMonth(sorted)) {
-      const heading = month === UNKNOWN_MONTH ? '# 账单（日期未知）' : `# ${month} 账单`
+      const heading =
+        month === UNKNOWN_MONTH
+          ? `# ${t('exp.md.titleUnknown')}`
+          : `# ${t('exp.md.titleMonth', { month })}`
       files.set(
         `账单/${month}.md`,
         renderFile(heading, group, categoryNameMap, accountNameMap),
       )
     }
   } else {
-    files.set(SINGLE_PATH, renderFile('# 账单', sorted, categoryNameMap, accountNameMap))
+    files.set(
+      SINGLE_PATH,
+      renderFile(`# ${t('exp.md.title')}`, sorted, categoryNameMap, accountNameMap),
+    )
   }
 
   if (includeSummary) {
@@ -79,8 +110,9 @@ function renderFile(
   accountNameMap: Record<string, string> | undefined,
 ): string {
   const lines: string[] = [heading, '']
-  lines.push(formatRow(TABLE_HEADER))
-  lines.push(formatRow(TABLE_HEADER.map(() => '---')))
+  const header = tableHeader()
+  lines.push(formatRow(header))
+  lines.push(formatRow(header.map(() => '---')))
 
   for (const entry of entries) {
     const category = categoryLabel(entry.categoryId, categoryNameMap)
@@ -90,30 +122,31 @@ function renderFile(
       formatRow([
         entryDate(entry),
         entryAmount(entry),
-        entry.flowType === 'refund' ? `${category}（退款）` : category,
+        entry.flowType === 'refund' ? t('exp.md.refundTag', { category }) : category,
         entry.merchant,
         accountLabel(entry.fromAccountId, accountNameMap),
-        entry.flowType === 'transfer' ? `${source}（转账）` : source,
+        entry.flowType === 'transfer' ? t('exp.md.transferTag', { source }) : source,
         entry.note ?? '',
       ]),
     )
   }
 
   const totals = totalsOf(entries)
-  lines.push('', '## 小计', '')
-  lines.push(`- 支出合计：${formatCents(totals.expense)}`)
-  lines.push(`- 收入合计：${formatCents(totals.income)}`)
-  lines.push(`- 退款合计：${formatCents(totals.refund)}`)
-  lines.push(`- 净支出：${formatNetCents(totals.net)}`)
+  lines.push('', `## ${t('exp.md.subtotal')}`, '')
+  lines.push(t('exp.md.lineExpense', { amount: formatCents(totals.expense) }))
+  lines.push(t('exp.md.lineIncome', { amount: formatCents(totals.income) }))
+  lines.push(t('exp.md.lineRefund', { amount: formatCents(totals.refund) }))
+  lines.push(t('exp.md.lineNet', { amount: formatNetCents(totals.net) }))
   lines.push('')
 
   return lines.join('\n')
 }
 
 function renderSummary(entries: Entry[]): string {
-  const lines: string[] = ['# 账单总览', '']
-  lines.push(formatRow(SUMMARY_HEADER))
-  lines.push(formatRow(SUMMARY_HEADER.map(() => '---')))
+  const lines: string[] = [`# ${t('exp.md.overview')}`, '']
+  const header = summaryHeader()
+  lines.push(formatRow(header))
+  lines.push(formatRow(header.map(() => '---')))
 
   let totalCount = 0
   let totalExpense = 0
@@ -143,7 +176,7 @@ function renderSummary(entries: Entry[]): string {
 
   lines.push(
     formatRow([
-      '合计',
+      t('exp.md.total'),
       String(totalCount),
       formatCents(totalExpense),
       formatCents(totalIncome),

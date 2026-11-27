@@ -6,6 +6,7 @@
  */
 
 import type { Direction, Entry, FlowType, SourceId } from '../model/types'
+import { t } from '../../i18n/strings'
 
 /** 当前导出格式版本。字段结构不兼容变更时 +1。 */
 export const SCHEMA_VERSION = 1
@@ -22,7 +23,7 @@ export function toJson(entries: Entry[], meta: JsonExportMeta): string {
 
 export function fromJson(text: string): { meta: JsonExportMeta; entries: Entry[] } {
   if (typeof text !== 'string' || text.trim() === '') {
-    throw new Error('JSON 解析失败：内容为空')
+    throw new Error(t('err.json.empty'))
   }
 
   let parsed: unknown
@@ -30,17 +31,17 @@ export function fromJson(text: string): { meta: JsonExportMeta; entries: Entry[]
     parsed = JSON.parse(text)
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
-    throw new Error(`JSON 解析失败：${reason}`)
+    throw new Error(t('err.json.parse', { reason }))
   }
 
   if (!isRecord(parsed)) {
-    throw new Error('账单 JSON 格式错误：根节点必须是对象')
+    throw new Error(t('err.json.root'))
   }
 
   const meta = parseMeta(parsed.meta)
 
   if (!Array.isArray(parsed.entries)) {
-    throw new Error('账单 JSON 格式错误：entries 必须是数组')
+    throw new Error(t('err.json.entries'))
   }
 
   const entries = parsed.entries.map((item, index) => parseEntry(item, index))
@@ -54,22 +55,22 @@ export function fromJson(text: string): { meta: JsonExportMeta; entries: Entry[]
 
 function parseMeta(value: unknown): JsonExportMeta {
   if (!isRecord(value)) {
-    throw new Error('账单 JSON 格式错误：缺少 meta 对象')
+    throw new Error(t('err.json.noMeta'))
   }
 
   const version = value.schemaVersion
   if (typeof version !== 'number' || !Number.isInteger(version)) {
-    throw new Error('账单 JSON 格式错误：meta.schemaVersion 必须是整数')
+    throw new Error(t('err.json.schemaInt'))
   }
   if (version !== SCHEMA_VERSION) {
-    throw new Error(`不支持的 schemaVersion：${version}（当前支持 ${SCHEMA_VERSION}）`)
+    throw new Error(t('err.json.schemaUnsupported', { version, current: SCHEMA_VERSION }))
   }
 
   if (typeof value.exportedAt !== 'string') {
-    throw new Error('账单 JSON 格式错误：meta.exportedAt 必须是字符串')
+    throw new Error(t('err.json.exportedAt'))
   }
   if (typeof value.appVersion !== 'string') {
-    throw new Error('账单 JSON 格式错误：meta.appVersion 必须是字符串')
+    throw new Error(t('err.json.appVersion'))
   }
 
   return {
@@ -112,7 +113,7 @@ const SOURCE_IDS: ReadonlySet<string> = new Set<SourceId>([
 function parseEntry(value: unknown, index: number): Entry {
   const path = `entries[${index}]`
   if (!isRecord(value)) {
-    throw new Error(`账单 JSON 格式错误：${path} 必须是对象`)
+    throw new Error(t('err.json.object', { path }))
   }
 
   const id = requireString(value, 'id', path)
@@ -129,7 +130,7 @@ function parseEntry(value: unknown, index: number): Entry {
 
   const amountCents = requireInteger(value, 'amountCents', path)
   if (amountCents < 0) {
-    throw new Error(`账单 JSON 格式错误：${path}.amountCents 不能为负数（金额存绝对值）`)
+    throw new Error(t('err.json.negative', { path }))
   }
 
   const direction = requireEnum<Direction>(
@@ -156,30 +157,30 @@ function parseEntry(value: unknown, index: number): Entry {
 
   const rawTags = value.tags
   if (!Array.isArray(rawTags) || rawTags.some((tag) => typeof tag !== 'string')) {
-    throw new Error(`账单 JSON 格式错误：${path}.tags 必须是字符串数组`)
+    throw new Error(t('err.json.stringArray', { path }))
   }
   const tags = rawTags as string[]
 
   const sourceRef = value.sourceRef
   if (!isRecord(sourceRef)) {
-    throw new Error(`账单 JSON 格式错误：${path}.sourceRef 必须是对象`)
+    throw new Error(t('err.json.sourceRef', { path }))
   }
   const source = requireEnum<SourceId>(
     sourceRef,
     'source',
     `${path}.sourceRef`,
     SOURCE_IDS,
-    '合法来源',
+    t('err.json.validSource'),
   )
   const sourceBatchId = requireString(sourceRef, 'batchId', `${path}.sourceRef`)
   const rowNo = requireInteger(sourceRef, 'rowNo', `${path}.sourceRef`)
   if (rowNo < 0) {
-    throw new Error(`账单 JSON 格式错误：${path}.sourceRef.rowNo 不能为负数`)
+    throw new Error(t('err.json.rowNo', { path }))
   }
 
   const externalId = value.externalId
   if (externalId !== null && typeof externalId !== 'string') {
-    throw new Error(`账单 JSON 格式错误：${path}.externalId 必须是字符串或 null`)
+    throw new Error(t('err.json.externalId', { path }))
   }
 
   const entry: Entry = {
@@ -226,7 +227,7 @@ function parseEntry(value: unknown, index: number): Entry {
   const attachments = value.attachments
   if (attachments !== undefined) {
     if (!Array.isArray(attachments) || attachments.some((item) => typeof item !== 'string')) {
-      throw new Error(`账单 JSON 格式错误：${path}.attachments 必须是字符串数组`)
+      throw new Error(t('err.json.attachments', { path }))
     }
     if (attachments.length > 0) entry.attachments = attachments as string[]
   }
@@ -256,7 +257,7 @@ function assignOptionalString(
   const value = record[field]
   if (value === undefined) return
   if (typeof value !== 'string') {
-    throw new Error(`账单 JSON 格式错误：${path}.${field} 必须是字符串`)
+    throw new Error(t('err.json.string', { path, field }))
   }
   entry[field] = value
 }
@@ -269,7 +270,7 @@ function readOptionalBoolean(
   const value = record[field]
   if (value === undefined) return undefined
   if (typeof value !== 'boolean') {
-    throw new Error(`账单 JSON 格式错误：${path}.${field} 必须是布尔值`)
+    throw new Error(t('err.json.boolean', { path, field }))
   }
   return value
 }
@@ -283,7 +284,7 @@ function readOptionalEnum<T extends string>(
   const value = record[field]
   if (value === undefined) return undefined
   if (typeof value !== 'string' || !allowed.has(value)) {
-    throw new Error(`账单 JSON 格式错误：${path}.${field} 取值不合法`)
+    throw new Error(t('err.json.badValue', { path, field }))
   }
   return value as T
 }
@@ -303,7 +304,7 @@ function requireString(
 ): string {
   const value = record[field]
   if (typeof value !== 'string') {
-    throw new Error(`账单 JSON 格式错误：${path}.${field} 必须是字符串`)
+    throw new Error(t('err.json.string', { path, field }))
   }
   return value
 }
@@ -315,7 +316,7 @@ function requireInteger(
 ): number {
   const value = record[field]
   if (typeof value !== 'number' || !Number.isInteger(value)) {
-    throw new Error(`账单 JSON 格式错误：${path}.${field} 必须是整数（金额单位为分）`)
+    throw new Error(t('err.json.integer', { path, field }))
   }
   return value
 }
@@ -329,7 +330,7 @@ function requireEnum<T extends string>(
 ): T {
   const value = record[field]
   if (typeof value !== 'string' || !allowed.has(value)) {
-    throw new Error(`账单 JSON 格式错误：${path}.${field} 必须是 ${description} 之一`)
+    throw new Error(t('err.json.oneOf', { path, field, list: description }))
   }
   return value as T
 }

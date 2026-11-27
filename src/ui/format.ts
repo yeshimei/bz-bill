@@ -1,9 +1,10 @@
 import type { DropReason, FlowType, SourceId } from '../core/model/types'
+import { localeTag, t, type MsgKey } from '../i18n/strings'
 
 /** 分 → "1,234.56"；negative 为 true 时加负号 */
 export function formatCents(cents: number, negative = false): string {
   const value = Math.abs(cents) / 100
-  const text = value.toLocaleString('zh-CN', {
+  const text = value.toLocaleString(localeTag(), {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })
@@ -29,52 +30,59 @@ export function formatDay(iso: string): string {
   return iso.slice(0, 10)
 }
 
-export const SOURCE_NAMES: Record<SourceId, string> = {
-  alipay: '支付宝',
-  wechat: '微信',
-  meituan: '美团',
-  douyin: '抖音',
-  jd: '京东',
-  taobao: '淘宝',
-  pdd: '拼多多',
-  cmb: '招商银行',
-  bank: '银行流水',
-  manual: '手动',
-  screenshot: '截图',
-  generic: '未知',
+const SOURCE_KEYS: Record<SourceId, MsgKey> = {
+  alipay: 'source.alipay',
+  wechat: 'source.wechat',
+  meituan: 'source.meituan',
+  douyin: 'source.douyin',
+  jd: 'source.jd',
+  taobao: 'source.taobao',
+  pdd: 'source.pdd',
+  cmb: 'source.cmb',
+  bank: 'source.bank',
+  manual: 'source.manual',
+  screenshot: 'source.screenshot',
+  generic: 'source.generic',
 }
 
 export function sourceName(id: SourceId): string {
-  return SOURCE_NAMES[id] ?? id
+  const key = SOURCE_KEYS[id]
+  return key ? t(key) : id
 }
 
 /**
  * 删除理由的一句话文案，必须短。
  *
- * 上限 8 个字：审核页橙色区那一列只有 130px，再长就被截成「已退款，与原…」，
- * 用户看不到结论。`tests/ui-format.test.ts` 有断言盯着长度。
+ * 中文上限 8 个字：审核页橙色区那一列只有 130px，再长就被截成
+ * 「已退款，与原…」，用户看不到结论。`tests/ui-format.test.ts` 有断言盯着长度。
  */
-export const DROP_REASON_TEXT: Record<DropReason, string> = {
-  refunded: '已退款并抵消',
-  closed: '交易关闭',
-  transfer: '转账不计收支',
-  card_repay: '信用卡还款',
-  wealth: '理财申赎',
-  coupon: '优惠券抵扣',
-  duplicate: '重复导入',
-  invalid: '交易失败',
-  reversal: '冲正记录',
-  self_transfer: '本人账户互转',
+const DROP_KEYS: Record<DropReason, MsgKey> = {
+  refunded: 'drop.refunded',
+  closed: 'drop.closed',
+  transfer: 'drop.transfer',
+  card_repay: 'drop.card_repay',
+  wealth: 'drop.wealth',
+  coupon: 'drop.coupon',
+  duplicate: 'drop.duplicate',
+  invalid: 'drop.invalid',
+  reversal: 'drop.reversal',
+  self_transfer: 'drop.self_transfer',
 }
 
 export function dropReasonText(reason: DropReason | undefined): string {
   if (!reason) return ''
-  return DROP_REASON_TEXT[reason] ?? reason
+  const key = DROP_KEYS[reason]
+  return key ? t(key) : reason
 }
 
-export const FLOW_NAMES: Record<FlowType, string> = {
-  expense: '支出',
-  income: '收入',
-  refund: '退款',
-  transfer: '转账',
+const FLOW_KEYS: Record<FlowType, MsgKey> = {
+  expense: 'flow.expense',
+  income: 'flow.income',
+  refund: 'flow.refund',
+  transfer: 'flow.transfer',
+}
+
+export function flowName(flowType: FlowType): string {
+  const key = FLOW_KEYS[flowType]
+  return key ? t(key) : flowType
 }

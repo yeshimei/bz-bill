@@ -36,6 +36,12 @@ import { ObsidianInbox } from './platform/obsidian-inbox'
 import { AttachmentStore } from './platform/obsidian-attachments'
 import { BackupStore } from './platform/obsidian-backup'
 import type { BackupResult, RestoreResult } from './platform/obsidian-backup'
+import { hostLanguageCode, initLocale } from './i18n/index'
+import { categoryDisplayName } from './i18n/labels'
+import { t } from './i18n/strings'
+import { refreshLicense, setEntitlementVersions } from './license/entitlement'
+import { setRevokedHttp } from './license/revoked'
+import { createRevokedHttp } from './platform/license-http'
 import { EntryModal } from './ui/entry-modal'
 import { ImportPreviewModal, type ImportChoice } from './ui/import-preview-modal'
 import type { PaneId } from './ui/pane'
@@ -111,6 +117,14 @@ export default class BzBillPlugin extends Plugin {
 
   override async onload(): Promise<void> {
     await this.loadSettings()
+    // 界面文案在渲染时现取，必须在建任何视图之前把语言定下来
+    initLocale(this.settings.language, hostLanguageCode())
+
+    // 停用名单要联网核对：core 不碰 obsidian，真正的 requestUrl 在平台层注入
+    setRevokedHttp(createRevokedHttp())
+    setEntitlementVersions(this.manifest.version)
+    // 启动时核对一次（24 小时内不重复）。拉不到就放着，不能因此把人降级
+    void refreshLicense()
 
     this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
 
@@ -120,7 +134,7 @@ export default class BzBillPlugin extends Plugin {
       .listEntries()
       .then(() => {
         const bad = this.repo.takeBadLines()
-        if (bad > 0) new Notice(`账本里有 ${bad} 行数据损坏，已跳过；其余账目正常`)
+        if (bad > 0) new Notice(t('main.notice.badRows', { n: bad }))
       })
       .catch(() => undefined)
     this.attachments = new AttachmentStore(this.app)
@@ -134,49 +148,49 @@ export default class BzBillPlugin extends Plugin {
     this.addRibbonIcon('layout-dashboard', 'bz bill', () => {
       void this.openPane('home')
     })
-    this.addRibbonIcon('plus-circle', 'bz bill · 记一笔', () => {
+    this.addRibbonIcon('plus-circle', t('ribbon.entry'), () => {
       // 记一笔默认落在截图识别，手动输入是次要入口
       this.openEntryModal('screenshot')
     })
 
     this.addCommand({
       id: 'open-home',
-      name: '打开主面板',
+      name: t('cmd.openHome'),
       callback: () => void this.openHome(),
     })
     this.addCommand({
       id: 'open-review',
-      name: '打开账单审核',
+      name: t('cmd.openReview'),
       callback: () => void this.openReview(),
     })
     this.addCommand({
       id: 'open-bills',
-      name: '打开账单视图',
+      name: t('cmd.openBills'),
       callback: () => void this.openBills(),
     })
     this.addCommand({
       id: 'open-insight',
-      name: '打开账单分析',
+      name: t('cmd.openInsight'),
       callback: () => void this.openInsight(),
     })
     this.addCommand({
       id: 'open-chat',
-      name: '打开 AI 对话',
+      name: t('cmd.openChat'),
       callback: () => void this.openChat(),
     })
     this.addCommand({
       id: 'import-file',
-      name: '导入账单文件',
+      name: t('cmd.importFile'),
       callback: () => this.pickFile(),
     })
     this.addCommand({
       id: 'entry-manual',
-      name: '手动记一笔',
+      name: t('cmd.entryManual'),
       callback: () => this.openEntryModal('manual'),
     })
     this.addCommand({
       id: 'entry-screenshot',
-      name: '截图录入账单',
+      name: t('cmd.entryScreenshot'),
       callback: () => this.openEntryModal('screenshot'),
     })
     // 设置不再是 Obsidian 原生设置里的一个页签：它搬进了主界面，
@@ -209,7 +223,12 @@ export default class BzBillPlugin extends Plugin {
    */
   allCategories(): Category[] {
     if (this.categoryCache !== null) return this.categoryCache
-    const byId = new Map(BUILTIN_CATEGORIES.map((category) => [category.id, category]))
+    const byId = new Map(
+      BUILTIN_CATEGORIES.map((category) => [
+        category.id,
+        { ...category, name: categoryDisplayName(category) },
+      ]),
+    )
     for (const category of this.customCategories) {
       if (!byId.has(category.id)) byId.set(category.id, category)
     }
@@ -314,7 +333,7 @@ export default class BzBillPlugin extends Plugin {
     files: { name: string; bytes: Uint8Array }[],
     choices?: Map<string, ImportChoice>,
   ): Promise<ImportResult> {
-    if (files.length === 0) throw new Error('没有可导入的文件')
+    if (files.length === 0) throw new Error(t('main.err.noFiles'))
     const first = files[0]!
     if (files.length === 1 && choices === undefined) {
       return this.importFromBytes(first.name, first.bytes)
@@ -340,7 +359,7 @@ export default class BzBillPlugin extends Plugin {
       const parser =
         forced === undefined ? sniffed.parser : (parsers.find((item) => item.id === forced) ?? sniffed.parser)
       if (parser === null) {
-        warnings.push(`${file.name}：认不出来源，已跳过`)
+        warnings.push(t('main.warn.unknownSource', { file: file.name }))
         continue
       }
 
@@ -356,13 +375,15 @@ export default class BzBillPlugin extends Plugin {
     }
 
     if (records.length === 0) {
-      throw new Error(warnings.length > 0 ? warnings.join('；') : '没有解析出任何记录')
+      throw new Error(
+        warnings.length > 0 ? warnings.join(t('common.listSep')) : t('main.err.noRecords'),
+      )
     }
 
     const result = await importRecords(
       {
         source: (record) => sourceOf.get(record) ?? 'generic',
-        fileName: `${files.length} 个文件`,
+        fileName: t('main.fileCount', { n: files.length }),
         records,
         warnings,
         failedRows,
@@ -456,17 +477,17 @@ export default class BzBillPlugin extends Plugin {
             void (async () => {
               try {
                 const result = await this.importFiles(payload, choices)
-                new Notice(`已解析 ${result.stats.parsed} 笔，待审核`)
+                new Notice(t('main.notice.parsedPending', { n: result.stats.parsed }))
                 await this.openReview()
               } catch (error) {
                 const message = error instanceof Error ? error.message : String(error)
-                new Notice(`导入失败：${message}`)
+                new Notice(t('main.notice.importFail', { reason: message }))
               }
             })()
           }).open()
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
-          new Notice(`导入失败：${message}`)
+          new Notice(t('main.notice.importFail', { reason: message }))
         }
       })()
     })
@@ -512,7 +533,7 @@ export default class BzBillPlugin extends Plugin {
     onProgress?: (done: number, total: number) => void,
   ): Promise<{ drafts: number; warnings: string[] }> {
     const port = this.chatPort()
-    if (port === null) throw new Error('还没有配置 API Key，去 设置 → bz bill → AI 里填一个')
+    if (port === null) throw new Error(t('main.err.noKey'))
     const model = this.settings.aiModel.trim() || DEFAULT_SETTINGS.aiModel
 
     const visionImages: VisionImage[] = images.map((image) =>
@@ -549,7 +570,7 @@ export default class BzBillPlugin extends Plugin {
         })
         attachmentsByImage.set(index, [path])
       } catch {
-        recognized.warnings.push(`${image.name} 截图保存失败，账目仍可正常入库`)
+        recognized.warnings.push(t('main.warn.attachFail', { name: image.name }))
       }
     }
 
@@ -557,7 +578,7 @@ export default class BzBillPlugin extends Plugin {
     const result = await importRecords(
       {
         source: 'screenshot',
-        fileName: `截图 ${images.length} 张`,
+        fileName: t('main.fileScreenshots', { n: images.length }),
         records,
         warnings: recognized.warnings,
       },
@@ -630,6 +651,22 @@ export default class BzBillPlugin extends Plugin {
   }
 
   /**
+   * 切换界面语言：先按新偏好算出 locale，再把每个打开的外壳整副重建。
+   *
+   * 只 `refreshAll()` 不够——顶栏 tab、手机菜单、各页标题都是渲染时取词的，
+   * 不重建会留下一半旧语言的按钮。
+   */
+  async applyLanguage(): Promise<void> {
+    initLocale(this.settings.language, hostLanguageCode())
+    // 分类名是渲染时从 allCategories() 现取的，缓存里还是旧语言，必须作废
+    this.categoryCache = null
+    for (const leaf of this.app.workspace.getLeavesOfType(SHELL_VIEW_TYPE)) {
+      const view = leaf.view
+      if (view instanceof ShellView) await view.rebuildForLocale()
+    }
+  }
+
+  /**
    * 退款配对：把「退款」和它冲的那笔消费挂起来。
    *
    * 在每次入库后跑一遍。已经是配对的退款会跳过，重复跑只花一次全表读，
@@ -649,7 +686,6 @@ export default class BzBillPlugin extends Plugin {
     const stored = (await this.loadData()) as Partial<BzBillSettings> | null
     this.settings = { ...DEFAULT_SETTINGS, ...(stored ?? {}) }
   }
-
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings)
   }
@@ -669,7 +705,7 @@ export default class BzBillPlugin extends Plugin {
       app: this.app,
       getInboxDir: () => this.settings.inboxDir,
       onFile: (path, name, bytes) => this.enqueueInbox(name, bytes),
-      onError: (message) => new Notice(`账单信箱：${message}`),
+      onError: (message) => new Notice(t('main.notice.inbox', { message })),
     })
     this.inbox.start()
   }
@@ -682,7 +718,7 @@ export default class BzBillPlugin extends Plugin {
       app: this.app,
       getInboxDir: () => this.settings.inboxDir,
       onFile: (path, name, bytes) => this.enqueueInbox(name, bytes),
-      onError: (message) => new Notice(`账单信箱：${message}`),
+      onError: (message) => new Notice(t('main.notice.inbox', { message })),
     })
     scanner.start()
     const count = await scanner.scan()
@@ -728,11 +764,13 @@ export default class BzBillPlugin extends Plugin {
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           // 「没有需要识别的商户」是正常情况（整批都自动分好类了），不要当失败弹提示
-          if (!message.includes('没有需要识别')) new Notice(`自动 AI 分类失败：${message}`)
+          if (!message.includes(t('main.err.noMerchants'))) {
+            new Notice(t('main.notice.autoAiFail', { reason: message }))
+          }
         }
       }
 
-      new Notice(`账单信箱：已解析 ${result.stats.parsed} 笔，待审核`)
+      new Notice(t('main.notice.inboxParsed', { n: result.stats.parsed }))
       await this.openReview()
       for (const [, item] of batch) item.resolve()
     } catch (error) {
@@ -807,7 +845,7 @@ export default class BzBillPlugin extends Plugin {
 
     const port = this.chatPort()
     if (port === null) {
-      throw new Error('还没有配置 API Key，去 设置 → bz bill → AI 分类 里填一个')
+      throw new Error(t('main.err.noKeyClassify'))
     }
 
     this.aiRunning = true
@@ -825,13 +863,13 @@ export default class BzBillPlugin extends Plugin {
           .map((decision) => decision.txnId),
       )
       const pool = result.txns.filter((txn) => targets.has(txn.id))
-      if (pool.length === 0) throw new Error('没有需要识别的商户')
+      if (pool.length === 0) throw new Error(t('main.err.noMerchants'))
 
       const cache = await this.loadAiCache()
       const outcome = await aiClassifyTxns(pool, {
         port,
         model: this.settings.aiModel.trim() || DEFAULT_SETTINGS.aiModel,
-        categories: BUILTIN_CATEGORIES,
+        categories: this.allCategories(),
         cache,
         ...(onProgress === undefined ? {} : { onProgress }),
       })
@@ -872,13 +910,13 @@ export default class BzBillPlugin extends Plugin {
     onDelta?: (delta: string) => void,
   ): Promise<AskLedgerResult> {
     const port = this.chatPort()
-    if (port === null) throw new Error('还没有配置 API Key，去 设置 → bz bill 里填一个')
+    if (port === null) throw new Error(t('main.err.noKeyChat'))
 
     const entries = await this.repo.listEntries()
-    if (entries.length === 0) throw new Error('账本还是空的，先导入账单')
+    if (entries.length === 0) throw new Error(t('main.err.emptyLedger'))
 
     const categoryNames: Record<string, string> = {}
-    for (const category of BUILTIN_CATEGORIES) categoryNames[category.id] = category.name
+    for (const category of this.allCategories()) categoryNames[category.id] = category.name
 
     return askLedger(question, entries, {
       port,

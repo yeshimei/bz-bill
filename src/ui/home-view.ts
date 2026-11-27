@@ -10,6 +10,7 @@
  */
 
 import type { Entry } from '../core/model/types'
+import { t } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import { BillDetailModal } from './bill-detail-modal'
 import { formatCents, formatSigned } from './format'
@@ -77,11 +78,11 @@ export class HomePane extends Pane {
       this.renderActions(page)
       emptyState(page, {
         icon: 'wallet',
-        title: '账本还是空的',
-        desc: '导入一份支付宝 / 微信导出的账单，或者直接截一张付款图。导入后这里会显示本月概览。',
+        title: t('home.empty.title'),
+        desc: t('home.empty.desc'),
         actions: (host) => {
           button(host, {
-            label: '导入账单',
+            label: t('home.action.import'),
             variant: 'ink',
             onClick: () => this.plugin.pickFile(),
           })
@@ -101,18 +102,18 @@ export class HomePane extends Pane {
     total: number,
   ): void {
     pageHead(page, {
-      eyebrow: `bz bill · 账本共 ${total} 笔`,
-      title: '这个月花了 ',
+      eyebrow: t('home.eyebrow', { n: total }),
+      title: `${t('home.title')} `,
       accent: `${formatCents(totals.expense)}。`,
-      lede: `收入 ${formatCents(totals.income)} 元，本月 ${totals.count} 笔。`,
+      lede: t('home.lede', { income: formatCents(totals.income), count: totals.count }),
       actions: (host) => {
         button(host, {
-          label: '账单',
+          label: t('home.btn.bills'),
           icon: 'wallet',
           onClick: () => void this.host.go('bills'),
         })
         button(host, {
-          label: '分析',
+          label: t('home.btn.insight'),
           icon: 'chart',
           variant: 'ink',
           onClick: () => void this.host.go('insight'),
@@ -126,26 +127,26 @@ export class HomePane extends Pane {
     const actions: ActionSpec[] = [
       {
         icon: 'file-down',
-        title: '导入账单',
-        desc: '支付宝 / 微信 / 银行 的 csv、zip',
+        title: t('home.action.import'),
+        desc: t('home.action.importDesc'),
         onClick: () => this.plugin.pickFile(),
       },
       {
         icon: 'scan-line',
-        title: '截图记一笔',
-        desc: '付款截图直接识别，粘贴即可',
+        title: t('home.action.screenshot'),
+        desc: t('home.action.screenshotDesc'),
         onClick: () => this.plugin.openEntryModal('screenshot'),
       },
       {
         icon: 'pencil-line',
-        title: '手动记一笔',
-        desc: '商户可从账本里搜，不用从头打',
+        title: t('home.action.manual'),
+        desc: t('home.action.manualDesc'),
         onClick: () => this.plugin.openEntryModal('manual'),
       },
       {
         icon: 'message-square',
-        title: '问 AI',
-        desc: '基于本月统计回答问题',
+        title: t('home.action.ask'),
+        desc: t('home.action.askDesc'),
         onClick: () => void this.host.go('chat'),
       },
     ]
@@ -182,27 +183,36 @@ export class HomePane extends Pane {
       card.createDiv({ cls: 'bz-kpi-label', text: label })
       const number = card.createDiv({ cls: 'bz-kpi-value' })
       number.appendText(value)
-      number.createEl('small', { text: '元' })
+      number.createEl('small', { text: t('home.kpi.unit') })
       card.createDiv({ cls: 'bz-kpi-hint', text: hint })
     }
 
-    kpi('本月支出', formatCents(totals.expense), `${monthly.length} 笔 · ${days} 天有支出`, true)
-    kpi('本月收入', formatCents(totals.income), '工资、奖金等收入，不含退款/转账')
     kpi(
-      '本月结余',
+      t('home.kpi.expense'),
+      formatCents(totals.expense),
+      t('home.kpi.expenseHint', { count: monthly.length, days }),
+      true,
+    )
+    kpi(t('home.kpi.income'), formatCents(totals.income), t('home.kpi.incomeHint'))
+    kpi(
+      t('home.kpi.balance'),
       totals.income - totals.expense < 0
         ? `-${formatCents(totals.income - totals.expense)}`
         : formatCents(totals.income - totals.expense),
-      '收入 − 支出',
+      t('home.kpi.balanceHint'),
     )
-    kpi('日均支出', formatCents(Math.round(totals.expense / Math.max(1, days))), '按有支出的日子算')
+    kpi(
+      t('home.kpi.avg'),
+      formatCents(Math.round(totals.expense / Math.max(1, days))),
+      t('home.kpi.avgHint'),
+    )
   }
 
   private renderRecent(page: HTMLElement, entries: Entry[]): void {
     const section = page.createDiv({ cls: 'bz-sec' })
     const head = section.createDiv({ cls: 'bz-sec-head' })
-    head.createDiv({ cls: 'bz-sec-title', text: '最近记的' })
-    head.createDiv({ cls: 'bz-sec-hint', text: '点一行去账单页' })
+    head.createDiv({ cls: 'bz-sec-title', text: t('home.recent.title') })
+    head.createDiv({ cls: 'bz-sec-hint', text: t('home.recent.hint') })
 
     const sorted = [...entries]
       .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
@@ -224,11 +234,11 @@ export class HomePane extends Pane {
       })
 
       const main = row.createDiv({ cls: 'bz-home-line-main' })
-      main.createDiv({ cls: 'bz-home-line-name', text: entry.merchant || '（无对方）' })
+      main.createDiv({ cls: 'bz-home-line-name', text: entry.merchant || t('home.noMerchant') })
       const categoryId = entry.subCategoryId ?? entry.categoryId
       main.createDiv({
         cls: 'bz-home-line-sub',
-        text: `${entry.date.slice(5)} · ${categoryId ? (this.plugin.categoryById(categoryId)?.name ?? '未分类') : '未分类'}`,
+        text: `${entry.date.slice(5)} · ${categoryId ? (this.plugin.categoryById(categoryId)?.name ?? t('home.uncategorized')) : t('home.uncategorized')}`,
       })
 
       row.createDiv({
@@ -241,7 +251,7 @@ export class HomePane extends Pane {
       })
     }
 
-    const more = section.createEl('button', { cls: 'bz-home-more', text: '查看全部账单 →' })
+    const more = section.createEl('button', { cls: 'bz-home-more', text: t('home.recent.more') })
     more.type = 'button'
     more.addEventListener('click', () => void this.host.go('bills'))
   }

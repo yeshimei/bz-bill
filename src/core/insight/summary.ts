@@ -9,6 +9,7 @@
  * 纯函数，无 IO。所有金额仍是整数分，输出给 UI / prompt 时才转元。
  */
 
+import { t } from '../../i18n/strings'
 import { centsToYuan } from '../normalize/money'
 
 import type { Entry } from '../model/types'
@@ -328,9 +329,12 @@ function detectAnomalies(
       anomalies.push({
         kind: 'amount_outlier',
         entryId: entry.id,
-        text: `「${entry.merchant || '无对方'}」${dateOf(entry.date)} 单笔 ${centsToYuan(
-          entry.amountCents,
-        )} 元，约是日常单笔的 ${times} 倍`,
+        text: t('anomaly.large', {
+          merchant: entry.merchant || t('exp.report.noParty'),
+          date: dateOf(entry.date),
+          amount: centsToYuan(entry.amountCents),
+          times,
+        }),
       })
     }
   }
@@ -342,9 +346,11 @@ function detectAnomalies(
   if (dominant !== undefined) {
     anomalies.push({
       kind: 'category_spike',
-      text: `${categoryLabel(dominant.categoryId, categoryNames)}占了这个区间 ${Math.round(
-        dominant.share * 100,
-      )}% 的支出（${centsToYuan(dominant.amountCents)} 元），比其它类加起来还多`,
+      text: t('anomaly.dominant', {
+        category: categoryLabel(dominant.categoryId, categoryNames),
+        percent: Math.round(dominant.share * 100),
+        amount: centsToYuan(dominant.amountCents),
+      }),
     })
   }
 
@@ -360,9 +366,10 @@ function detectAnomalies(
   ) {
     anomalies.push({
       kind: 'category_spike',
-      text: `本月净支出 ${centsToYuan(current.netCents)} 元，是上月的 ${(
-        current.netCents / previous.netCents
-      ).toFixed(1)} 倍`,
+      text: t('anomaly.mom', {
+        current: centsToYuan(current.netCents),
+        ratio: (current.netCents / previous.netCents).toFixed(1),
+      }),
     })
   }
 
@@ -376,9 +383,12 @@ function detectAnomalies(
   ) {
     anomalies.push({
       kind: 'merchant_concentration',
-      text: `「${top.merchant}」一家占了 ${Math.round(
-        (top.netCents / summary.netExpenseCents) * 100,
-      )}% 的支出（${top.count} 笔，${centsToYuan(top.netCents)} 元）`,
+      text: t('anomaly.merchant', {
+        merchant: top.merchant,
+        percent: Math.round((top.netCents / summary.netExpenseCents) * 100),
+        count: top.count,
+        amount: centsToYuan(top.netCents),
+      }),
     })
   }
 
@@ -396,7 +406,11 @@ function detectAnomalies(
     const total = unpaired.reduce((sum, entry) => sum + entry.amountCents, 0)
     anomalies.push({
       kind: 'refund_unpaired',
-      text: `${unpaired.length} 笔退款（共 ${centsToYuan(total)} 元）在 ${REFUND_WINDOW_DAYS} 天内找不到对应消费`,
+      text: t('anomaly.refund', {
+        count: unpaired.length,
+        amount: centsToYuan(total),
+        days: REFUND_WINDOW_DAYS,
+      }),
     })
   }
 

@@ -8,6 +8,7 @@ import { applyChanges } from '../core/change/apply'
 import { canSubmit, groupByMerchant, tierOf } from '../core/review/index'
 import type { MerchantGroup } from '../core/review/index'
 import { sha1Hex } from '../core/util/sha1'
+import { locale, t, type MsgKey } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import {
   dropReasonText,
@@ -48,37 +49,44 @@ const USER_PICKED_CONFIDENCE = 0.85
 
 const TIER_META: Record<
   ReviewTier,
-  { title: string; hint: string; icon: string; tone: string }
+  { titleKey: MsgKey; hintKey: MsgKey; icon: string; tone: string }
 > = {
-  green: { title: '已自动确认', hint: '逐项核对过商户与金额，滑过即可；想改随时改。', icon: '✓', tone: '' },
-  orange: { title: '需要留意', hint: '合并与删除会动数据，请看一遍。', icon: '!', tone: 'is-info' },
-  yellow: { title: '需要你判断', hint: '这些商户名认不出来，选个分类就行。', icon: '?', tone: 'is-warn' },
-  red: { title: '存在冲突', hint: '与已入库数据冲突，必须处理。', icon: '×', tone: 'is-warn' },
+  green: { titleKey: 'revi.tier.green.title', hintKey: 'revi.tier.green.hint', icon: '✓', tone: '' },
+  orange: { titleKey: 'revi.tier.orange.title', hintKey: 'revi.tier.orange.hint', icon: '!', tone: 'is-info' },
+  yellow: { titleKey: 'revi.tier.yellow.title', hintKey: 'revi.tier.yellow.hint', icon: '?', tone: 'is-warn' },
+  red: { titleKey: 'revi.tier.red.title', hintKey: 'revi.tier.red.hint', icon: '×', tone: 'is-warn' },
 }
 
-const ACTION_LABEL: Record<Decision['action'], string> = {
-  accept: '录入',
-  merge: '合并',
-  drop: '删除',
-  unknown: '待定',
+const ACTION_LABEL_KEYS: Record<Decision['action'], MsgKey> = {
+  accept: 'revi.action.accept',
+  merge: 'revi.action.merge',
+  drop: 'revi.action.drop',
+  unknown: 'revi.action.unknown',
+}
+
+function actionLabel(action: Decision['action']): string {
+  const key = ACTION_LABEL_KEYS[action]
+  return key ? t(key) : action
 }
 
 /** 变更记录的一句话说明，用户不需要看到字段名 */
 function describeChange(change: ChangeRecord): string {
   if (change.kind === 'amount_changed') {
-    return `金额 ${formatCents(Number(change.before.amountCents))} → ${formatCents(
-      Number(change.after.amountCents),
-    )}`
+    return t('revi.change.amount', {
+      before: formatCents(Number(change.before.amountCents)),
+      after: formatCents(Number(change.after.amountCents)),
+    })
   }
   if (change.kind === 'direction_changed') {
-    return `方向 ${change.before.direction === 'in' ? '收入' : '支出'} → ${
-      change.after.direction === 'in' ? '收入' : '支出'
-    }`
+    const dir = (value: unknown): string =>
+      t(value === 'in' ? 'revi.change.income' : 'revi.change.expense')
+    return t('revi.change.direction', { before: dir(change.before.direction), after: dir(change.after.direction) })
   }
-  const next = change.after.flowType === 'refund' ? '将新增冲销' : '按新状态更新'
-  return `状态 ${String(change.before.sourceStatus || '—')} → ${String(
-    change.after.sourceStatus || '—',
-  )}（${next}）`
+  const next = t(change.after.flowType === 'refund' ? 'revi.change.flowAdded' : 'revi.change.flowUpdate')
+  return t('revi.change.status', {
+    before: String(change.before.sourceStatus || '—'),
+    after: String(change.after.sourceStatus || '—'),
+  }) + `（${next}）`
 }
 
 export class ReviewPane extends Pane {
@@ -169,11 +177,11 @@ export class ReviewPane extends Pane {
   private renderNothingToAdd(page: HTMLElement, result: ImportResult): void {
     emptyState(page, {
       icon: 'check',
-      title: `这 ${result.decisions.length} 笔没有需要新增的账目`,
-      desc: `文件 ${result.batch.fileName} 里的每一笔，要么已经导入过，要么属于转账、还款、退款这类不计收支的记录。重复导入不会产生重复账目。`,
+      title: t('revi.empty.nothing.title', { n: result.decisions.length }),
+      desc: t('revi.empty.nothing.desc', { file: result.batch.fileName }),
       actions: (host) => {
         button(host, {
-          label: '看看明细（可改回录入）',
+          label: t('revi.empty.nothing.detail'),
           variant: 'quiet',
           onClick: () => {
             this.showEmptyDetail = true
@@ -181,7 +189,7 @@ export class ReviewPane extends Pane {
           },
         })
         button(host, {
-          label: '去看账单',
+          label: t('revi.empty.nothing.bills'),
           variant: 'ink',
           onClick: () => {
             void this.finishBatch(result, 'bills')
@@ -196,26 +204,26 @@ export class ReviewPane extends Pane {
 
     emptyState(page, {
       icon: 'receipt',
-      title: '还没有导入账单',
-      desc: '把支付宝或微信导出的账单文件拖到这里，或者点下面的按钮。也可以把文件丢进「账单信箱」文件夹，插件会自动处理。',
+      title: t('revi.empty.import.title'),
+      desc: t('revi.empty.import.desc'),
       actions: (host) => {
         button(host, {
-          label: '选择账单文件',
+          label: t('revi.empty.import.choose'),
           variant: 'ink',
           onClick: () => this.plugin.pickFile(),
         })
         button(host, {
-          label: '截图录入',
+          label: t('revi.empty.import.screenshot'),
           icon: 'image',
           onClick: () => this.plugin.openEntryModal('screenshot'),
         })
         button(host, {
-          label: '手动记一笔',
+          label: t('revi.empty.import.manual'),
           icon: 'plus',
           onClick: () => this.plugin.openEntryModal('manual'),
         })
       },
-      footnote: '支持支付宝 / 微信导出、美团京东等 App 导出的 csv / xlsx、银行流水。',
+      footnote: t('revi.empty.import.footnote'),
     })
 
     root.addEventListener('dragover', this.onDragOver)
@@ -237,11 +245,15 @@ export class ReviewPane extends Pane {
       try {
         const buffer = await file.arrayBuffer()
         const imported = await this.plugin.importFromBytes(file.name, new Uint8Array(buffer))
-        new Notice(`已解析 ${imported.stats.parsed} 笔`)
+        new Notice(t('revi.notice.parsed', { n: imported.stats.parsed }))
         this.renderedFor = null
         this.render()
       } catch (error) {
-        new Notice(`导入失败：${error instanceof Error ? error.message : String(error)}`)
+        new Notice(
+          t('revi.notice.importFail', {
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+        )
       }
     })()
   }
@@ -293,27 +305,27 @@ export class ReviewPane extends Pane {
 
     const section = page.createDiv({ cls: 'bz-changes' })
     const head = section.createDiv({ cls: 'bz-changes-head' })
-    head.createSpan({ cls: 'bz-changes-title', text: `平台侧变了 ${items.length} 条` })
-    head.createSpan({ cls: 'bz-muted', text: '只记录，不会自动改已入库的账' })
+    head.createSpan({ cls: 'bz-changes-title', text: t('revi.changes.title', { n: items.length }) })
+    head.createSpan({ cls: 'bz-muted', text: t('revi.changes.hint') })
 
     for (const change of items) {
       const row = section.createDiv({ cls: 'bz-change' })
       const text = row.createDiv({ cls: 'bz-change-text' })
       text.createDiv({
         cls: 'bz-change-merchant',
-        text: String(change.before.merchant ?? change.after.merchant ?? '（无对方）'),
+        text: String(change.before.merchant ?? change.after.merchant ?? t('detail.noMerchant')),
       })
       text.createDiv({ cls: 'bz-change-detail', text: describeChange(change) })
 
       const ops = row.createDiv({ cls: 'bz-change-ops' })
       button(ops, {
-        label: '应用',
+        label: t('revi.changes.apply'),
         size: 'sm',
         variant: 'ink',
         onClick: () => void this.applyChange(change),
       })
       button(ops, {
-        label: '忽略',
+        label: t('revi.changes.ignore'),
         size: 'sm',
         variant: 'quiet',
         onClick: () => void this.ignoreChange(change),
@@ -324,9 +336,11 @@ export class ReviewPane extends Pane {
   private async applyChange(change: ChangeRecord): Promise<void> {
     const result = await applyChanges(this.plugin.repo, [change])
     if (result.applied === 0) {
-      new Notice('这条变更已经处理过了')
+      new Notice(t('revi.notice.changeDone'))
     } else {
-      new Notice(change.kind === 'status_changed' ? '已新增一条退款冲销' : '已按平台新值更新')
+      new Notice(
+        t(change.kind === 'status_changed' ? 'revi.notice.changeRefund' : 'revi.notice.changeUpdated'),
+      )
       await this.plugin.pairRefundsNow()
     }
     await this.reloadChanges()
@@ -347,28 +361,28 @@ export class ReviewPane extends Pane {
     const bar = page.createDiv({ cls: 'bz-ai-bar' })
     const host = bar.createDiv({ cls: 'bz-head-actions' })
     const btn = button(host, {
-      label: 'AI 复核本批分类',
+      label: t('revi.ai.review'),
       variant: 'quiet',
       size: 'sm',
       onClick: () => void this.runAiReview(btn),
     })
     bar.createSpan({
       cls: 'bz-ai-note',
-      text: '复核整批；和现有分类不一致只标出来，不会覆盖你的选择',
+      text: t('revi.ai.reviewHint'),
     })
   }
 
   private async runAiReview(buttonEl: HTMLButtonElement): Promise<void> {
     buttonEl.disabled = true
-    buttonEl.setText('复核中…')
+    buttonEl.setText(t('revi.ai.reviewing'))
     try {
       const outcome = await this.plugin.runAiClassify(
-        (done, total) => buttonEl.setText(`复核中… ${done}/${total}`),
+        (done, total) => buttonEl.setText(t('revi.ai.reviewingN', { done, total })),
         'all',
         this.current() ?? undefined,
       )
       if (outcome === null) {
-        new Notice('没有可复核的行')
+        new Notice(t('revi.notice.noRows'))
         return
       }
       this.renderedFor = null
@@ -376,12 +390,16 @@ export class ReviewPane extends Pane {
       this.txns.clear()
       this.decisionByTxnId.clear()
       this.render()
-      new Notice('已标出分类分歧，逐条看过再确认')
+      new Notice(t('revi.notice.aiDiff'))
     } catch (error) {
-      new Notice(`AI 复核失败：${error instanceof Error ? error.message : String(error)}`)
+      new Notice(
+        t('revi.notice.aiFail', {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      )
     } finally {
       buttonEl.disabled = false
-      buttonEl.setText('AI 复核本批分类')
+      buttonEl.setText(t('revi.ai.review'))
     }
   }
 
@@ -393,14 +411,18 @@ export class ReviewPane extends Pane {
     const bar = page.createDiv({ cls: 'bz-batch-bar' })
     bar.createSpan({
       cls: 'bz-batch-label',
-      text: `待审 ${batches.length} 批，当前第 ${this.batchIndex + 1} 批`,
+      text: t('revi.batch.pending', { n: batches.length, i: this.batchIndex + 1 }),
     })
 
     const select = bar.createEl('select', { cls: 'bz-input bz-batch-select' })
-    select.setAttribute('aria-label', '切换待审批次')
+    select.setAttribute('aria-label', t('revi.batch.switch'))
     batches.forEach((batch, index) => {
       const option = select.createEl('option', {
-        text: `${index + 1}. ${batch.batch.fileName}（${batch.batch.stats.parsed} 笔）`,
+        text: t('revi.batch.option', {
+          i: index + 1,
+          file: batch.batch.fileName,
+          n: batch.batch.stats.parsed,
+        }),
       })
       option.value = String(index)
       if (batch.batch.id === current.batch.id) option.selected = true
@@ -426,22 +448,19 @@ export class ReviewPane extends Pane {
     if (result.batch.periodFrom !== undefined && result.batch.periodTo !== undefined) {
       chips.push({ label: `${result.batch.periodFrom} — ${result.batch.periodTo}` })
     }
-    chips.push({ label: `${this.decisions.length} 笔` })
+    chips.push({ label: t('revi.chip.count', { n: this.decisions.length }) })
 
     const failed = result.failedRows.length
     pageHead(page, {
-      eyebrow: '导入批次',
-      title: `分好 ${counts.accept} 笔，`,
-      accent: waiting > 0 ? `${waiting} 笔要你看一眼。` : '都可以入库。',
-      lede:
-        failed > 0
-          ? `其中有 ${failed} 行没看懂，已跳过；不影响这一批正常入库。`
-          : '自动确认的已经落位，需要决定的单独放一组，看过就能提交。',
+      eyebrow: t('revi.head.eyebrow'),
+      title: t('revi.head.title', { n: counts.accept }),
+      accent: waiting > 0 ? t('revi.head.accentWaiting', { n: waiting }) : t('revi.head.accentAll'),
+      lede: failed > 0 ? t('revi.head.ledeFailed', { n: failed }) : t('revi.head.ledeNormal'),
       chips,
       actions: (host) => {
         if (failed > 0) {
           button(host, {
-            label: `看没看懂的 ${failed} 行`,
+            label: t('revi.head.viewFailed', { n: failed }),
             icon: 'alert',
             onClick: () => {
               new FailureListModal(this.app, this.plugin, result.batch, result.failedRows).open()
@@ -449,17 +468,17 @@ export class ReviewPane extends Pane {
           })
         }
         button(host, {
-          label: '截图录入',
+          label: t('revi.btn.screenshot'),
           icon: 'image',
           onClick: () => this.plugin.openEntryModal('screenshot'),
         })
         button(host, {
-          label: '手动记一笔',
+          label: t('revi.btn.manual'),
           icon: 'plus',
           onClick: () => this.plugin.openEntryModal('manual'),
         })
         button(host, {
-          label: '再导一份',
+          label: t('revi.btn.importMore'),
           icon: 'download',
           variant: 'ink',
           onClick: () => this.plugin.pickFile(),
@@ -468,10 +487,10 @@ export class ReviewPane extends Pane {
     })
 
     const stats = page.createDiv({ cls: 'bz-stats' })
-    stat(stats, '直接录入', counts.accept, 'accept')
-    stat(stats, '合并', counts.merge, 'merge')
-    stat(stats, '删除', counts.drop, 'drop')
-    stat(stats, '待定', counts.unknown, 'unknown')
+    stat(stats, t('revi.stat.accept'), counts.accept, 'accept')
+    stat(stats, t('revi.stat.merge'), counts.merge, 'merge')
+    stat(stats, t('revi.stat.drop'), counts.drop, 'drop')
+    stat(stats, t('revi.stat.unknown'), counts.unknown, 'unknown')
   }
 
   private renderSections(page: HTMLElement): void {
@@ -500,18 +519,21 @@ export class ReviewPane extends Pane {
     const left = head.createDiv()
     const title = left.createDiv({ cls: 'bz-group-title' })
     title.createSpan({ cls: 'bz-group-mark', text: meta.icon })
-    title.createSpan({ text: `${meta.title} ${items.length} 笔` })
+    title.createSpan({ text: t('revi.group.title', { title: t(meta.titleKey), n: items.length }) })
 
     const confirmed = items.filter((item) => item.state === 'confirmed').length
     title.createSpan({
       cls: 'bz-group-progress',
-      text: confirmed === items.length ? '已全部确认' : `已确认 ${confirmed}`,
+      text:
+        confirmed === items.length
+          ? t('revi.group.allConfirmed')
+          : t('revi.group.confirmed', { n: confirmed }),
     })
-    left.createDiv({ cls: 'bz-group-sub', text: meta.hint })
+    left.createDiv({ cls: 'bz-group-sub', text: t(meta.hintKey) })
 
     const headActions = head.createDiv({ cls: 'bz-head-actions' })
     const confirmAll = button(headActions, {
-      label: tier === 'yellow' ? '按当前选择全部确认' : '整组确认',
+      label: t(tier === 'yellow' ? 'revi.group.confirmAllPicked' : 'revi.group.confirmAll'),
       size: 'sm',
       onClick: () => {
         for (const decision of items) {
@@ -546,7 +568,7 @@ export class ReviewPane extends Pane {
         let shown = limit
         const step = 50
         const more = button(section, {
-          label: `再显示 ${Math.min(step, items.length - shown)} 笔`,
+          label: t('revi.group.more', { n: Math.min(step, items.length - shown) }),
           variant: 'quiet',
           size: 'sm',
           cls: 'bz-more',
@@ -555,7 +577,7 @@ export class ReviewPane extends Pane {
             for (const decision of next) list.appendChild(this.renderRow(decision, tier))
             shown += next.length
             if (shown >= items.length) more.remove()
-            else more.setText(`再显示 ${Math.min(step, items.length - shown)} 笔`)
+            else more.setText(t('revi.group.more', { n: Math.min(step, items.length - shown) }))
           },
         })
       }
@@ -614,14 +636,14 @@ export class ReviewPane extends Pane {
       const left = groups.length - answered
       this.aiSummary =
         left === 0
-          ? `认出全部 ${answered} 个商户`
-          : `认出 ${answered} 个，还有 ${left} 个需要你指定`
+          ? t('revi.merchant.allAnswered', { n: answered })
+          : t('revi.merchant.partial', { n: answered, left })
     }
 
     const bar = section.createDiv({ cls: 'bz-ai-bar' })
     const host = bar.createDiv({ cls: 'bz-head-actions' })
     const aiButton = button(host, {
-      label: 'AI 认商户',
+      label: t('revi.merchant.run'),
       variant: 'ink',
       size: 'sm',
       onClick: () => void this.runAi(aiButton),
@@ -630,37 +652,39 @@ export class ReviewPane extends Pane {
       cls: this.aiSummary === null ? 'bz-ai-note' : 'bz-ai-summary',
       text:
         this.aiSummary === null
-          ? `${merchantCount} 个商户名，按商户问一次，不按笔数花钱`
+          ? t('revi.merchant.hint', { n: merchantCount })
           : this.aiSummary,
     })
   }
 
   private async runAi(buttonEl: HTMLButtonElement): Promise<void> {
     buttonEl.disabled = true
-    buttonEl.setText('AI 正在认…')
+    buttonEl.setText(t('revi.merchant.running'))
 
     try {
       const outcome = await this.plugin.runAiClassify(
         (done, total) => {
-          buttonEl.setText(`AI 正在认… ${done}/${total}`)
+          buttonEl.setText(t('revi.merchant.runningN', { done, total }))
         },
         'unknown',
         this.current() ?? undefined,
       )
       if (outcome === null) {
-        new Notice('没有待识别的商户')
+        new Notice(t('revi.notice.noMerchant'))
         return
       }
 
       const answered = outcome.suggestions.filter((item) => item.categoryId !== null).length
       const total = outcome.suggestions.length
       const left = total - answered
-      const cached = outcome.batches === 0 ? '（命中缓存，没花钱）' : ''
+      const cached = outcome.batches === 0 ? t('revi.merchant.cached') : ''
+      // 中文括号自带视觉间隔，英文需要一颗空格才不会贴在一起
+      const gap = cached === '' || locale() === 'zh' ? '' : ' '
       this.aiSummary =
         left === 0
-          ? `认出了全部 ${total} 个商户${cached}`
-          : `认出 ${answered} 个，还有 ${left} 个需要你指定${cached}`
-      new Notice(`已填好 ${answered} 个商户的分类`)
+          ? t('revi.merchant.allAnswered', { n: total }) + gap + cached
+          : t('revi.merchant.partial', { n: answered, left }) + gap + cached
+      new Notice(t('revi.merchant.filled', { n: answered }))
 
       for (const warning of outcome.warnings) new Notice(warning)
 
@@ -668,10 +692,14 @@ export class ReviewPane extends Pane {
       this.renderedFor = null
       this.render()
     } catch (error) {
-      new Notice(`AI 分类失败：${error instanceof Error ? error.message : String(error)}`)
+      new Notice(
+        t('revi.notice.aiClassifyFail', {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      )
     } finally {
       buttonEl.disabled = false
-      buttonEl.setText('AI 认商户')
+      buttonEl.setText(t('revi.merchant.run'))
     }
   }
 
@@ -687,15 +715,18 @@ export class ReviewPane extends Pane {
     if (states.every((state) => state === 'confirmed')) card.addClass('is-confirmed')
 
     const head = card.createDiv({ cls: 'bz-mgroup-head' })
-    head.createSpan({ cls: 'bz-mgroup-name', text: group.merchant || '（无对方）' })
-    head.createSpan({ cls: 'bz-mgroup-meta', text: `${group.count} 笔` })
+    head.createSpan({ cls: 'bz-mgroup-name', text: group.merchant || t('detail.noMerchant') })
+    head.createSpan({ cls: 'bz-mgroup-meta', text: t('revi.mgroup.count', { n: group.count }) })
     if (group.uniformCents !== undefined && group.count > 1) {
       head.createSpan({
         cls: 'bz-mgroup-meta',
-        text: `每笔 ${formatCents(group.uniformCents)} 元`,
+        text: t('revi.mgroup.uniform', { amount: formatCents(group.uniformCents) }),
       })
     }
-    head.createSpan({ cls: 'bz-mgroup-meta', text: `合计 ${formatCents(group.totalCents)} 元` })
+    head.createSpan({
+      cls: 'bz-mgroup-meta',
+      text: t('revi.mgroup.total', { amount: formatCents(group.totalCents) }),
+    })
 
     // 只有一笔时不值得展开，直接把时间写在标题行；
     // 多笔的显示「最近一次性发生在哪天」，不展开也能有个时间锚点
@@ -705,7 +736,7 @@ export class ReviewPane extends Pane {
         head.createSpan({ cls: 'bz-mgroup-when', text: formatShortTime(txn.occurredAt) })
       }
     } else {
-      head.createSpan({ cls: 'bz-mgroup-when', text: `最近 ${group.lastAt.slice(5, 10)}` })
+      head.createSpan({ cls: 'bz-mgroup-when', text: t('revi.mgroup.last', { date: group.lastAt.slice(5, 10) }) })
     }
 
     const ops = card.createDiv({ cls: 'bz-mgroup-ops' })
@@ -718,23 +749,23 @@ export class ReviewPane extends Pane {
 
     const first = this.decisionByTxnId.get(group.txnIds[0]!)
     if (group.categoryId !== undefined && first?.origin === 'ai') {
-      ops.createSpan({ cls: 'bz-ai-tag', text: 'AI 建议' })
+      ops.createSpan({ cls: 'bz-ai-tag', text: t('revi.mgroup.aiTag') })
     }
 
     const remember = ops.createEl('label', { cls: 'bz-remember' })
     const checkbox = remember.createEl('input', { type: 'checkbox' })
     checkbox.checked = true
-    remember.createSpan({ text: '记住' })
+    remember.createSpan({ text: t('revi.mgroup.remember') })
     // 窄屏放不下整句，只留「记住」——四个字差 48px，正好决定「展开」换不换行
-    remember.createSpan({ text: '这个商户', cls: 'bz-hide-narrow' })
-    remember.setAttribute('title', '勾上之后，同样的商户名下次导入会自动分类')
+    remember.createSpan({ text: t('revi.mgroup.rememberThis'), cls: 'bz-hide-narrow' })
+    remember.setAttribute('title', t('revi.mgroup.rememberTip'))
 
     // 右下角操作区：「展开 N 笔」与「确认本组」并排，确认紧贴展开右侧。
     // 之前两个按钮各自 margin-left:auto，被 flex 平分到卡片两端，中间空一大片，
     // 用户得横跨半个卡片才能从「展开」摸到「确认」。
     const actions = ops.createDiv({ cls: 'bz-mgroup-actions' })
     if (group.count > 1) this.renderGroupDetail(card, actions, group)
-    const confirm = button(actions, { label: '确认本组', size: 'sm' })
+    const confirm = button(actions, { label: t('revi.mgroup.confirm'), size: 'sm' })
 
     select.addEventListener('change', () => {
       const picked = this.plugin.categoryById(select.value)
@@ -767,7 +798,7 @@ export class ReviewPane extends Pane {
     confirm.addEventListener('click', () => {
       const picked = this.plugin.categoryById(select.value)
       if (!picked) {
-        new Notice('先给这个商户选一个分类')
+        new Notice(t('revi.notice.pickCategory'))
         return
       }
       for (const txnId of group.txnIds) {
@@ -790,7 +821,7 @@ export class ReviewPane extends Pane {
    */
   private renderGroupDetail(card: HTMLElement, actions: HTMLElement, group: MerchantGroup): void {
     const toggle = button(actions, {
-      label: `展开 ${group.count} 笔`,
+      label: t('revi.mgroup.expand', { n: group.count }),
       variant: 'quiet',
       size: 'sm',
     })
@@ -816,7 +847,11 @@ export class ReviewPane extends Pane {
       }
       const opening = detail.hasClass('bz-hidden')
       detail.toggleClass('bz-hidden', !opening)
-      toggle.setText(opening ? '收起明细' : `展开 ${group.count} 笔`)
+      toggle.setText(
+        opening
+          ? t('revi.mgroup.collapse')
+          : t('revi.mgroup.expand', { n: group.count }),
+      )
     })
   }
 
@@ -846,20 +881,20 @@ export class ReviewPane extends Pane {
     try {
       await this.plugin.repo.putRule(rule)
     } catch {
-      new Notice('规则保存失败，但本次分类照常生效')
+      new Notice(t('revi.notice.ruleFail'))
     }
   }
 
   private noteText(decision: Decision, txn: Txn): string {
     if (decision.action === 'drop') {
-      return dropReasonText(decision.dropReason) || decision.reasonText || '不计入收支'
+      return dropReasonText(decision.dropReason) || decision.reasonText || t('revi.reason.notInTotals')
     }
-    if (decision.action === 'merge') return '与已有记录合并'
+    if (decision.action === 'merge') return t('revi.reason.merged')
     if (decision.confidence < 0.75) {
-      return `分类待确认 ${Math.round(decision.confidence * 100)}%`
+      return t('revi.reason.pendingCat', { n: Math.round(decision.confidence * 100) })
     }
     const category = txn.subCategoryId ?? txn.categoryId
-    return category ? '' : '未分类'
+    return category ? '' : t('home.uncategorized')
   }
 
   private renderRow(decision: Decision, tier: ReviewTier): HTMLElement {
@@ -868,14 +903,14 @@ export class ReviewPane extends Pane {
     if (decision.state === 'confirmed') row.addClass('is-confirmed')
 
     if (!txn) {
-      row.createSpan({ cls: 'bz-txn-merchant', text: `缺失的交易：${decision.txnId}` })
+      row.createSpan({ cls: 'bz-txn-merchant', text: t('revi.txn.missing', { id: decision.txnId }) })
       return row
     }
 
     row.createDiv({ cls: 'bz-txn-time', text: formatShortTime(txn.occurredAt) })
 
     const merchant = row.createDiv({ cls: 'bz-txn-merchant' })
-    merchant.createEl('strong', { text: txn.merchant || '（无对方）' })
+    merchant.createEl('strong', { text: txn.merchant || t('detail.noMerchant') })
 
     // 第二行放「从哪来 · 是什么 · 要留意什么」，删掉原来那列窄窄的备注：
     // 备注只有 130px，一长就截断，用户永远看不到结论。
@@ -896,7 +931,7 @@ export class ReviewPane extends Pane {
     })
     // OCR 认错金额是常态：点金额就能改，不必先入库再去账单页返工
     amountEl.addClass('is-editable')
-    amountEl.setAttribute('title', '点击修改金额 / 日期 / 商户')
+    amountEl.setAttribute('title', t('revi.amountTip'))
     amountEl.addEventListener('click', () => {
       new TxnEditModal(this.app, this.plugin, txn, () => this.render()).open()
     })
@@ -906,7 +941,7 @@ export class ReviewPane extends Pane {
     this.fillCategoryOptions(catSelect)
     catSelect.value = txn.subCategoryId ?? txn.categoryId ?? ''
     catSelect.disabled = decision.action === 'drop'
-    catSelect.setAttribute('aria-label', '分类')
+    catSelect.setAttribute('aria-label', t('revi.category'))
     catSelect.addEventListener('change', () => {
       const picked = this.plugin.categoryById(catSelect.value)
       if (!picked) return
@@ -927,9 +962,9 @@ export class ReviewPane extends Pane {
 
     const statusWrap = row.createDiv({ cls: 'bz-txn-status' })
     const select = statusWrap.createEl('select', { cls: 'bz-pill' })
-    select.setAttribute('aria-label', '处理方式')
+    select.setAttribute('aria-label', t('revi.howto'))
     for (const action of ['accept', 'merge', 'drop', 'unknown'] as const) {
-      const option = select.createEl('option', { text: ACTION_LABEL[action] })
+      const option = select.createEl('option', { text: actionLabel(action) })
       option.value = action
       if (decision.action === action) option.selected = true
     }
@@ -958,7 +993,7 @@ export class ReviewPane extends Pane {
 
   /** 分类下拉：一级分组 + 二级选项，构造一次可复用；含自定义分类 */
   private fillCategoryOptions(select: HTMLSelectElement): void {
-    const none = select.createEl('option', { text: '（不分类）' })
+    const none = select.createEl('option', { text: t('detail.noCategory') })
     none.value = ''
     const categories = this.plugin.allCategories()
     for (const top of categories) {
@@ -1000,16 +1035,20 @@ export class ReviewPane extends Pane {
     const waiting = this.waitingCount()
 
     const note = footer.createDiv({ cls: 'bz-foot-note' })
-    note.appendText(ready ? `将写入 ${accepted} 笔` : `已确认 ${accepted} 笔`)
+    note.appendText(
+      ready
+        ? t('revi.footer.ready', { n: accepted })
+        : t('revi.footer.confirmed', { n: accepted }),
+    )
     if (!ready) {
       note.createSpan({ text: ' · ' })
-      note.createSpan({ text: `${waiting} 笔待确认`, cls: 'bz-muted' })
+      note.createSpan({ text: t('revi.footer.waiting', { n: waiting }), cls: 'bz-muted' })
     }
 
     const actions = footer.createDiv({ cls: 'bz-foot-actions' })
     if (this.decisions.length > 0) {
       button(actions, {
-        label: '放弃本批',
+        label: t('revi.btn.abandon'),
         onClick: () => {
           void (async () => {
             const result = this.current()
@@ -1021,7 +1060,7 @@ export class ReviewPane extends Pane {
     }
 
     const submit = button(actions, {
-      label: '提交入库',
+      label: t('revi.btn.commit'),
       variant: 'accent',
       disabled: !ready,
       onClick: () => void this.submit(),
@@ -1041,7 +1080,7 @@ export class ReviewPane extends Pane {
       state: decision.state,
     }))
     if (!canSubmit(items)) {
-      new Notice('还有未确认的条目，不能提交')
+      new Notice(t('revi.notice.unconfirmed'))
       this.render()
       return
     }
@@ -1060,12 +1099,16 @@ export class ReviewPane extends Pane {
     try {
       const committed = await commitDecisions(result.txns, decisions, this.plugin.repo)
       if (committed.added > 0) await this.plugin.pairRefundsNow()
-      new Notice(`已入库 ${committed.added} 笔`)
+      new Notice(t('revi.notice.committed', { n: committed.added }))
       await this.finishBatch(result, 'bills')
       // 账单页/分析页可能正开着，数据变了必须重算
       void this.plugin.refreshViews()
     } catch (error) {
-      new Notice(`入库失败：${error instanceof Error ? error.message : String(error)}`)
+      new Notice(
+        t('revi.notice.commitFail', {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      )
       if (submitButton instanceof HTMLButtonElement) submitButton.disabled = false
     }
   }

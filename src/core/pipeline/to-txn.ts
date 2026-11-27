@@ -18,6 +18,7 @@ import {
 } from '../normalize'
 import { resolveAccount } from '../account/resolve'
 import { toHalfWidth } from '../normalize/text'
+import { locale, t } from '../../i18n/strings'
 
 import type { Direction, RawRecord, SourceId, Txn } from '../model/types'
 
@@ -343,8 +344,8 @@ export function rawToTxn(raw: RawRecord, source: SourceId, ctx: ToTxnContext): T
   // 微信账单用 "/"（含全角 ／）占位表示空，不能当作真实备注带进账本
   if (note !== undefined && isSlashPlaceholder(note)) note = undefined
   if (isPartialRefund) {
-    const partialText = `部分退款 ${formatCents(refundedCents)} 元`
-    note = note === undefined ? partialText : `${note}；${partialText}`
+    const partialText = t('note.partialRefund', { amount: formatCents(refundedCents) })
+    note = note === undefined ? partialText : note + (locale() === 'zh' ? '；' : '; ') + partialText
   }
   if (note !== undefined) txn.note = note
 

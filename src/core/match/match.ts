@@ -16,6 +16,7 @@
 
 import type { Entry, Repo, Txn } from '../model/types'
 import { merchantSimilarity } from './similarity'
+import { t } from '../../i18n/strings'
 
 export interface MatchOptions {
   /** L3 模糊匹配的时间窗，默认 3 天 */
@@ -188,9 +189,9 @@ function formatDays(days: number): string {
 }
 
 function buildReason(days: number, amountDiff: number, similarity: number): string {
-  const timeText = days === 0 ? '时间相同' : `时间差 ${formatDays(days)} 天`
-  const amountText = amountDiff === 0 ? '金额相同' : `金额差 ${amountDiff} 分`
-  return `同源模糊：${timeText}、${amountText}、商户相似度 ${similarity.toFixed(2)}`
+  const timeText = days === 0 ? t('match.sameTime') : t('match.timeDiff', { days: formatDays(days) })
+  const amountText = amountDiff === 0 ? t('match.sameAmount') : t('match.amountDiff', { cents: amountDiff })
+  return t('match.fuzzy', { time: timeText, amount: amountText, score: similarity.toFixed(2) })
 }
 
 /**

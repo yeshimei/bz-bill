@@ -8,6 +8,7 @@
 import { Modal, Notice } from 'obsidian'
 
 import type { ImportBatch, RawRecord } from '../core/model/types'
+import { t } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import { button } from './kit'
 
@@ -33,10 +34,10 @@ export class FailureListModal extends Modal {
     const root = this.contentEl
     root.empty()
 
-    root.createDiv({ cls: 'bz-entry-title', text: `没看懂的 ${this.failedRows.length} 行` })
+    root.createDiv({ cls: 'bz-entry-title', text: t('fail.title', { n: this.failedRows.length }) })
     root.createDiv({
       cls: 'bz-set-note',
-      text: '这些行没有进入账本，不影响其它行入库。可以照着原文手动补一笔，或者修好源文件后重导。',
+      text: t('fail.desc'),
     })
 
     const records = await this.plugin.repo.getRawRecords(this.batch.id)
@@ -46,7 +47,7 @@ export class FailureListModal extends Modal {
     if (records.length === 0) {
       root.createDiv({
         cls: 'bz-set-note',
-        text: '原始行已经被清理（受「原始账单保留天数」控制），只能回到源文件看。',
+        text: t('fail.rawGone'),
       })
     }
 
@@ -55,37 +56,43 @@ export class FailureListModal extends Modal {
     for (const rowNo of rows) {
       const record = byRow.get(rowNo)
       const item = list.createDiv({ cls: 'bz-fail-row' })
-      item.createSpan({ cls: 'bz-fail-no', text: `第 ${rowNo} 行` })
+      item.createSpan({ cls: 'bz-fail-no', text: t('fail.row', { n: rowNo }) })
       item.createSpan({
         cls: 'bz-fail-text',
-        text: record?.rawText ?? '（没有保存原始行）',
+        text: record?.rawText ?? t('fail.noRaw'),
       })
       if (record !== undefined) {
-        const copy = item.createEl('button', { cls: 'bz-btn bz-btn-sm bz-btn-quiet', text: '复制' })
+        const copy = item.createEl('button', {
+          cls: 'bz-btn bz-btn-sm bz-btn-quiet',
+          text: t('chat.copy'),
+        })
         copy.type = 'button'
         copy.addEventListener('click', () => {
           void navigator.clipboard.writeText(record.rawText).then(
-            () => new Notice('已复制这一行'),
-            () => new Notice('复制失败'),
+            () => new Notice(t('fail.copied')),
+            () => new Notice(t('fail.copyFail')),
           )
         })
       }
     }
 
     if (this.failedRows.length > rows.length) {
-      root.createDiv({ cls: 'bz-muted', text: `只列出前 ${rows.length} 行（共 ${this.failedRows.length} 行）` })
+      root.createDiv({
+        cls: 'bz-muted',
+        text: t('fail.limit', { shown: rows.length, total: this.failedRows.length }),
+      })
     }
 
     const foot = root.createDiv({ cls: 'bz-entry-foot' })
     const btns = foot.createDiv({ cls: 'bz-entry-btns' })
     button(btns, {
-      label: '手动补一笔',
+      label: t('fail.manual'),
       variant: 'ink',
       onClick: () => {
         this.close()
         this.plugin.openEntryModal('manual')
       },
     })
-    button(btns, { label: '关闭', onClick: () => this.close() })
+    button(btns, { label: t('common.close'), onClick: () => this.close() })
   }
 }

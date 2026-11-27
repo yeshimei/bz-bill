@@ -22,6 +22,7 @@ import {
   isInboxCandidate,
 } from '../core/inbox'
 import type { FileObservation } from '../core/inbox'
+import { t } from '../i18n/strings'
 
 /** 事件到达后先等一会儿再读：复制/解压时 create 会先于写完触发 */
 const FIRST_DELAY_MS = 700
@@ -187,7 +188,7 @@ export class ObsidianInbox {
     if (!isFileStable(previous, stat, Date.now(), STABLE_MS)) {
       if (attempt >= MAX_ATTEMPTS) {
         this.settled.add(path)
-        this.options.onError?.(`${path} 一直没有写完，已跳过。请确认文件完整后重新放入。`)
+        this.options.onError?.(t('err.inbox.stuck', { path }))
         return
       }
       this.schedule(path, FIRST_DELAY_MS)
@@ -207,7 +208,7 @@ export class ObsidianInbox {
     } catch (error) {
       this.settled.add(path)
       this.options.onError?.(
-        `读取 ${path} 失败：${error instanceof Error ? error.message : String(error)}`,
+        t('err.inbox.read', { path, reason: error instanceof Error ? error.message : String(error) }),
       )
       return
     }
@@ -220,7 +221,7 @@ export class ObsidianInbox {
       // 认不出格式之类：文件留在收件箱，用户可以自己移走或改设置
       this.settled.add(path)
       this.options.onError?.(
-        `${name} 导入失败：${error instanceof Error ? error.message : String(error)}`,
+        t('err.inbox.import', { name, reason: error instanceof Error ? error.message : String(error) }),
       )
       return
     }
@@ -249,7 +250,7 @@ export class ObsidianInbox {
       this.settled.add(target)
     } catch (error) {
       this.options.onError?.(
-        `已导入但移动失败：${error instanceof Error ? error.message : String(error)}`,
+        t('err.inbox.move', { reason: error instanceof Error ? error.message : String(error) }),
       )
     }
   }

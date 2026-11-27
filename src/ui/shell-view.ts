@@ -8,6 +8,7 @@
 
 import { ItemView, type WorkspaceLeaf } from 'obsidian'
 
+import { t, type MsgKey } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import { BillsPane } from './bills-view'
 import { ChatPane } from './chat-view'
@@ -21,16 +22,17 @@ export const SHELL_VIEW_TYPE = 'bz-bill-shell'
 
 interface PaneSpec {
   id: PaneId
-  label: string
+  /** 顶栏与菜单的显示名；渲染时现取 t()，切语言后重绘即跟着变 */
+  labelKey: MsgKey
 }
 
 /** 顶栏里的顺序，也是手机端「⋯」菜单里的顺序 */
 const PANES: readonly PaneSpec[] = [
-  { id: 'home', label: '主面板' },
-  { id: 'bills', label: '账单' },
-  { id: 'insight', label: '分析' },
-  { id: 'chat', label: '对话' },
-  { id: 'review', label: '审核' },
+  { id: 'home', labelKey: 'nav.home' },
+  { id: 'bills', labelKey: 'nav.bills' },
+  { id: 'insight', labelKey: 'nav.insight' },
+  { id: 'chat', labelKey: 'nav.chat' },
+  { id: 'review', labelKey: 'nav.review' },
 ]
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -74,7 +76,7 @@ export class ShellView extends ItemView implements ShellHost {
   }
 
   override getDisplayText(): string {
-    return 'bz bill'
+    return t('app.title')
   }
 
   override getIcon(): string {
@@ -134,6 +136,24 @@ export class ShellView extends ItemView implements ShellHost {
     this.updateBadge()
   }
 
+  /**
+   * 切语言后重建整副外壳：顶栏 tab、手机菜单、各页文案都现取 t()，
+   * 只重绘当前 pane 会留下一半旧语言的按钮。
+   */
+  async rebuildForLocale(): Promise<void> {
+    for (const instance of this.panes.values()) instance.unload()
+    this.panes.clear()
+    this.paneEls.clear()
+    this.tabButtons.clear()
+    this.reviewBadge = null
+    this.reviewPill = null
+    this.pillLabel = null
+    this.moreMenu = null
+    const current = this.current
+    this.renderShell()
+    await this.go(current, { refresh: false })
+  }
+
   private createPane(id: PaneId, element: HTMLElement): Pane | null {
     switch (id) {
       case 'home':
@@ -172,7 +192,7 @@ export class ShellView extends ItemView implements ShellHost {
 
     const tabs = topbar.createEl('nav', { cls: 'bz-nav-tabs' })
     for (const spec of PANES) {
-      const buttonElement = tabs.createEl('button', { cls: 'bz-nav-tab', text: spec.label })
+      const buttonElement = tabs.createEl('button', { cls: 'bz-nav-tab', text: t(spec.labelKey) })
       buttonElement.type = 'button'
       if (spec.id === 'review') {
         const badge = buttonElement.createSpan({ cls: 'bz-badge' })
@@ -189,7 +209,7 @@ export class ShellView extends ItemView implements ShellHost {
     pill.type = 'button'
     pill.createSpan({ cls: 'bz-dot' })
     const pillLabel = pill.createSpan({ cls: 'bz-label' })
-    pill.setAttribute('title', '有待确认的账目')
+    pill.setAttribute('title', t('nav.pendingTip'))
     pill.addEventListener('click', () => void this.go('review'))
     pill.hide()
     this.reviewPill = pill
@@ -197,27 +217,27 @@ export class ShellView extends ItemView implements ShellHost {
 
     const importButton = actions.createEl('button', { cls: 'bz-icon-btn' })
     importButton.type = 'button'
-    importButton.setAttribute('title', '导入账单')
+    importButton.setAttribute('title', t('nav.import'))
     svg(importButton, ICON_IMPORT)
     importButton.addEventListener('click', () => this.plugin.pickFile())
 
     const entryButton = actions.createEl('button', { cls: 'bz-icon-btn' })
     entryButton.type = 'button'
-    entryButton.setAttribute('title', '记一笔')
+    entryButton.setAttribute('title', t('nav.entry'))
     svg(entryButton, ICON_PLUS)
     entryButton.addEventListener('click', () => this.plugin.openEntryModal('screenshot'))
 
     const gearButton = actions.createEl('button', { cls: 'bz-icon-btn' })
     gearButton.type = 'button'
-    gearButton.setAttribute('title', '设置')
+    gearButton.setAttribute('title', t('nav.settings'))
     svg(gearButton, ICON_GEAR)
     gearButton.addEventListener('click', () => void this.go('settings'))
 
     // 手机端入口挂在顶栏外面：顶栏是 sticky，fixed 定位的子元素会被它的包含块拽走
     const moreButton = root.createEl('button', { cls: 'bz-icon-btn bz-more-btn' })
     moreButton.type = 'button'
-    moreButton.setAttribute('title', '更多')
-    moreButton.setAttribute('aria-label', '更多')
+    moreButton.setAttribute('title', t('nav.more'))
+    moreButton.setAttribute('aria-label', t('nav.more'))
     const dots = moreButton.createSpan({ cls: 'bz-more-dots' })
     dots.createEl('i')
     dots.createEl('i')
@@ -231,24 +251,24 @@ export class ShellView extends ItemView implements ShellHost {
     moreMenu.hide()
     this.moreMenu = moreMenu
     for (const spec of PANES) {
-      const item = moreMenu.createEl('button', { text: spec.label })
+      const item = moreMenu.createEl('button', { text: t(spec.labelKey) })
       item.type = 'button'
       item.addEventListener('click', () => void this.go(spec.id, { refresh: false }))
     }
     moreMenu.createDiv({ cls: 'bz-sep' })
-    const menuImport = moreMenu.createEl('button', { text: '导入账单' })
+    const menuImport = moreMenu.createEl('button', { text: t('nav.import') })
     menuImport.type = 'button'
     menuImport.addEventListener('click', () => {
       moreMenu.hide()
       this.plugin.pickFile()
     })
-    const menuEntry = moreMenu.createEl('button', { text: '记一笔' })
+    const menuEntry = moreMenu.createEl('button', { text: t('nav.entry') })
     menuEntry.type = 'button'
     menuEntry.addEventListener('click', () => {
       moreMenu.hide()
       this.plugin.openEntryModal('screenshot')
     })
-    const menuSettings = moreMenu.createEl('button', { text: '设置' })
+    const menuSettings = moreMenu.createEl('button', { text: t('nav.settings') })
     menuSettings.type = 'button'
     menuSettings.addEventListener('click', () => void this.go('settings'))
 
@@ -295,7 +315,7 @@ export class ShellView extends ItemView implements ShellHost {
 
     if (this.reviewPill !== null && this.pillLabel !== null) {
       if (pending > 0) {
-        this.pillLabel.setText(`待审核 ${pending}`)
+        this.pillLabel.setText(t('nav.pending', { n: pending }))
         this.reviewPill.show()
       } else {
         this.reviewPill.hide()

@@ -5,28 +5,29 @@
  * 全程整数运算，不经过浮点数乘法。
  */
 
+import { t, type MsgKey } from '../../i18n/strings'
 import type { Entry, FlowType, SourceId } from '../model/types'
 
-const SOURCE_LABELS: Record<SourceId, string> = {
-  alipay: '支付宝',
-  wechat: '微信',
-  meituan: '美团',
-  douyin: '抖音',
-  jd: '京东',
-  taobao: '淘宝',
-  pdd: '拼多多',
-  cmb: '招商银行',
-  bank: '银行流水',
-  manual: '手工录入',
-  screenshot: '截图识别',
-  generic: '通用',
+const SOURCE_KEYS: Record<SourceId, MsgKey> = {
+  alipay: 'source.alipay',
+  wechat: 'source.wechat',
+  meituan: 'source.meituan',
+  douyin: 'source.douyin',
+  jd: 'source.jd',
+  taobao: 'source.taobao',
+  pdd: 'source.pdd',
+  cmb: 'source.cmb',
+  bank: 'source.bank',
+  manual: 'source.manual',
+  screenshot: 'source.screenshot',
+  generic: 'source.generic',
 }
 
-const FLOW_LABELS: Record<FlowType, string> = {
-  expense: '支出',
-  income: '收入',
-  refund: '退款',
-  transfer: '转账',
+const FLOW_KEYS: Record<FlowType, MsgKey> = {
+  expense: 'flow.expense',
+  income: 'flow.income',
+  refund: 'flow.refund',
+  transfer: 'flow.transfer',
 }
 
 /** 分 → "128.00"（绝对值，两位小数） */
@@ -82,7 +83,8 @@ export function entryMonth(entry: Entry): string {
 }
 
 export function sourceLabel(source: SourceId): string {
-  return SOURCE_LABELS[source] ?? source
+  const key = SOURCE_KEYS[source]
+  return key === undefined ? source : t(key)
 }
 
 export function categoryLabel(
@@ -90,7 +92,7 @@ export function categoryLabel(
   nameMap: Record<string, string> | undefined,
 ): string {
   const id = categoryId?.trim()
-  if (id === undefined || id === '') return '未分类'
+  if (id === undefined || id === '') return t('exp.uncategorized')
   return nameMap?.[id] ?? id
 }
 
@@ -99,12 +101,13 @@ export function accountLabel(
   nameMap: Record<string, string> | undefined,
 ): string {
   const id = accountId?.trim()
-  if (id === undefined || id === '') return '未知账户'
+  if (id === undefined || id === '') return t('exp.unknownAccount')
   return nameMap?.[id] ?? id
 }
 
 export function flowLabel(flowType: FlowType): string {
-  return FLOW_LABELS[flowType] ?? flowType
+  const key = FLOW_KEYS[flowType]
+  return key === undefined ? flowType : t(key)
 }
 
 /** Markdown 表格单元格：竖线必须转义，换行改成 <br>，否则表格会被拆坏 */

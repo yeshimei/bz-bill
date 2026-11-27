@@ -10,6 +10,7 @@
 
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { App, DataAdapter } from 'obsidian'
+import { t } from '../i18n/strings'
 
 const MANIFEST = 'manifest.json'
 const BACKUP_DIR = 'bz-bill-backup'
@@ -50,7 +51,7 @@ export class BackupStore {
   async create(root: string): Promise<BackupResult> {
     const adapter = this.app.vault.adapter
     const files = await walk(adapter, root)
-    if (files.length === 0) throw new Error('账本目录还是空的，没有可备份的内容')
+    if (files.length === 0) throw new Error(t('err.io.emptyStore'))
 
     const entries: Record<string, Uint8Array> = {}
     for (const file of files) {
@@ -99,7 +100,7 @@ export class BackupStore {
       if (rel.endsWith('/')) continue
       incoming.set(rel, bytes)
     }
-    if (incoming.size === 0) throw new Error('备份包里没有账本文件，已中止恢复')
+    if (incoming.size === 0) throw new Error(t('err.io.emptyBackup'))
 
     let files = 0
     for (const [rel, bytes] of incoming) {

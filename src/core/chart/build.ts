@@ -8,6 +8,7 @@
  * 换算只发生在展示边界，账本里自始至终是整数分。
  */
 
+import { t, type MsgKey } from '../../i18n/strings'
 import type { InsightSummary } from '../insight'
 import type { ChartForm, ChartKind, ChartPayload, ChartSpec } from './types'
 
@@ -32,11 +33,16 @@ const FORM: Record<ChartKind, ChartForm> = {
   flow: 'donut',
 }
 
-const DEFAULT_TITLE: Record<ChartKind, string> = {
-  categories: '支出分类',
-  merchants: '商户 Top',
-  months: '月度净支出',
-  flow: '收支构成',
+const TITLE_KEYS: Record<ChartKind, MsgKey> = {
+  categories: 'chart.title.categories',
+  merchants: 'chart.title.merchants',
+  months: 'chart.title.months',
+  flow: 'chart.title.flow',
+}
+
+/** 图上的单位，跟随界面语言 */
+function unitText(): string {
+  return t('chart.unit')
 }
 
 /** 分 → 元。只用于绘图坐标，不参与任何计算 */
@@ -63,10 +69,10 @@ function buildCategories(
   return {
     kind: 'categories',
     form: FORM.categories,
-    title: spec.title ?? DEFAULT_TITLE.categories,
+    title: spec.title ?? t(TITLE_KEYS.categories),
     labels: items.map((item) => names?.[item.categoryId] ?? item.categoryId),
     series: [items.map((item) => toYuan(item.amountCents))],
-    unit: '元',
+    unit: unitText(),
   }
 }
 
@@ -82,7 +88,9 @@ function monthLabels(months: { month: string }[]): string[] {
 
   return months.map((item) => {
     const monthPart = item.month.slice(5, 7)
-    return crossYear ? `${item.month.slice(2, 4)}-${monthPart}` : `${Number(monthPart)}月`
+    return crossYear
+      ? t('chart.crossMonth', { year: item.month.slice(2, 4), month: monthPart })
+      : t('chart.month', { n: Number(monthPart) })
   })
 }
 
@@ -93,10 +101,10 @@ function buildMonths(spec: ChartSpec, summary: InsightSummary): ChartPayload | n
   return {
     kind: 'months',
     form: FORM.months,
-    title: spec.title ?? DEFAULT_TITLE.months,
+    title: spec.title ?? t(TITLE_KEYS.months),
     labels: monthLabels(items),
     series: [items.map((item) => toYuan(item.netCents))],
-    unit: '元',
+    unit: unitText(),
   }
 }
 
@@ -111,18 +119,18 @@ function buildMerchants(spec: ChartSpec, summary: InsightSummary): ChartPayload 
   return {
     kind: 'merchants',
     form: FORM.merchants,
-    title: spec.title ?? DEFAULT_TITLE.merchants,
-    labels: items.map((item) => (item.merchant.trim() === '' ? '（无对方）' : item.merchant)),
+    title: spec.title ?? t(TITLE_KEYS.merchants),
+    labels: items.map((item) => (item.merchant.trim() === '' ? t('exp.report.noParty') : item.merchant)),
     series: [items.map((item) => toYuan(item.netCents))],
-    unit: '元',
+    unit: unitText(),
   }
 }
 
 function buildFlow(spec: ChartSpec, summary: InsightSummary): ChartPayload | null {
   const parts = [
-    { label: '支出', cents: summary.expenseCents },
-    { label: '收入', cents: summary.incomeCents },
-    { label: '退款', cents: summary.refundCents },
+    { label: t('flow.expense'), cents: summary.expenseCents },
+    { label: t('flow.income'), cents: summary.incomeCents },
+    { label: t('flow.refund'), cents: summary.refundCents },
   ].filter((part) => part.cents > 0)
 
   if (parts.length === 0) return null
@@ -130,10 +138,10 @@ function buildFlow(spec: ChartSpec, summary: InsightSummary): ChartPayload | nul
   return {
     kind: 'flow',
     form: FORM.flow,
-    title: spec.title ?? DEFAULT_TITLE.flow,
+    title: spec.title ?? t(TITLE_KEYS.flow),
     labels: parts.map((part) => part.label),
     series: [parts.map((part) => toYuan(part.cents))],
-    unit: '元',
+    unit: unitText(),
   }
 }
 

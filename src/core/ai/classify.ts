@@ -12,6 +12,7 @@
  */
 
 import { suggestionKey } from './cache'
+import { t } from '../../i18n/strings'
 import { parseClassifyResponse } from './parse'
 import { buildClassifyPrompt } from './prompt'
 
@@ -178,7 +179,7 @@ export async function aiClassifyTxns(
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        warnings.push(`第 ${index + 1} 批（${batch.length} 个商户）分类失败：${message}`)
+        warnings.push(t('err.import.batchFailed', { index: index + 1, count: batch.length, message }))
       }
 
       done += batch.length

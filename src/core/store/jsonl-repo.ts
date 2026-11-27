@@ -13,6 +13,7 @@ import type {
 } from '../model/types'
 import type { FilePort } from './file-port'
 import { matchesEntryFilter, sortEntries } from './memory-repo'
+import { t } from '../../i18n/strings'
 
 /**
  * JSONL 分片存储（生产用）。
@@ -114,7 +115,7 @@ function fingerprintOf(entry: Entry): string {
 function assertMonth(date: string, id: string): string {
   const month = monthOfDate(date)
   if (!month) {
-    throw new Error(`Entry ${id} 的 date 不是 YYYY-MM-DD：${String(date)}`)
+    throw new Error(t('err.store.badDate', { id, date: String(date) }))
   }
   return month
 }

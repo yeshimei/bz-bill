@@ -11,6 +11,7 @@
 
 import { centsToYuan, parseAmountToCents } from '../normalize/money'
 import { parseDateTime } from '../normalize/datetime'
+import { t } from '../../i18n/strings'
 
 import type { RawRecord } from '../model/types'
 
@@ -71,33 +72,33 @@ export function validateManualEntry(input: ManualEntryInput): ManualValidation {
 
   const date = input.date.trim()
   if (date === '') {
-    errors.push('请填写日期')
+    errors.push(t('err.manual.noDate'))
   } else if (!DATE_PATTERN.test(date) || parseDateTime(date) === null) {
-    errors.push('日期格式应为 YYYY-MM-DD（例如 2026-03-02）')
+    errors.push(t('err.manual.dateFormat'))
   }
 
   const time = (input.time ?? '').trim()
   if (time !== '' && !TIME_PATTERN.test(time)) {
-    errors.push('时间格式应为 HH:mm（例如 12:31）')
+    errors.push(t('err.manual.timeFormat'))
   }
 
   const merchant = input.merchant.trim()
-  if (merchant === '') errors.push('请填写商户或对方')
+  if (merchant === '') errors.push(t('err.manual.noMerchant'))
 
   const amountCents = parseAmountToCents(input.amount)
   if (amountCents === null) {
-    errors.push('金额填一个数字，例如 12.50')
+    errors.push(t('err.manual.amountFormat'))
   } else if (amountCents <= 0) {
     // 符号由「收入/支出」决定，金额本身只能是正数
-    errors.push('金额必须大于 0，收支方向请用上方选项')
+    errors.push(t('err.manual.amountPositive'))
   } else if (amountCents > MAX_AMOUNT_CENTS) {
-    errors.push('金额超过 1 亿元，请检查是否多打了几位')
+    errors.push(t('err.manual.amountTooBig'))
   }
 
   if (errors.length > 0) return { ok: false, errors }
 
   const occurredAt = parseDateTime(time === '' ? date : `${date} ${time}`)
-  if (occurredAt === null) return { ok: false, errors: ['日期与时间无法识别'] }
+  if (occurredAt === null) return { ok: false, errors: [t('err.manual.datetimeInvalid')] }
 
   const occurred = normalizeClock(occurredAt, date, time)
   return {

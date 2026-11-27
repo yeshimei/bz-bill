@@ -19,6 +19,21 @@ export interface ResolvedAccount extends Account {
   origin: 'rule' | 'source' | 'fallback'
 }
 
+/**
+ * 有固定名字的内置账户。展示名按界面语言现取（`i18n/labels.ts`），
+ * 账本里只存 id——名字不是数据。
+ */
+export const BUILTIN_ACCOUNT_IDS = [
+  'acct_external',
+  'acct_wechat_wallet',
+  'acct_alipay_wallet',
+  'acct_credit_huabei',
+  'acct_credit_baitiao',
+  'acct_alipay_yuebao',
+  'acct_wechat_lingqiantong',
+  'acct_cash',
+] as const
+
 const EXTERNAL: ResolvedAccount = {
   id: 'acct_external',
   name: '未识别',

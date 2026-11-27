@@ -9,6 +9,8 @@ import { Modal, Notice } from 'obsidian'
 
 import { centsToYuan, parseAmountToCents } from '../core/normalize/money'
 import type { Account } from '../core/model/types'
+import { accountDisplayName } from '../i18n/labels'
+import { t } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import { button } from './kit'
 
@@ -39,10 +41,13 @@ export class AccountBalanceModal extends Modal {
     const root = this.contentEl
     root.empty()
 
-    root.createDiv({ cls: 'bz-entry-title', text: `核对「${this.account.name}」` })
+    root.createDiv({
+      cls: 'bz-entry-title',
+      text: t('balance.title', { name: accountDisplayName(this.account) }),
+    })
     root.createDiv({
       cls: 'bz-set-note',
-      text: '填的是那天结束时这个账户的实际余额（银行/支付宝/微信里看到的数）。之后插件只会按流水推算，不会改账。',
+      text: t('balance.desc'),
     })
 
     const form = root.createDiv({ cls: 'bz-form bz-detail-form' })
@@ -53,13 +58,13 @@ export class AccountBalanceModal extends Modal {
       return wrap
     }
 
-    const dateInput = field('基准日期').createEl('input', {
+    const dateInput = field(t('balance.field.date')).createEl('input', {
       cls: 'bz-input',
       type: 'date',
       value: this.account.balanceAsOf ?? new Date().toISOString().slice(0, 10),
     })
 
-    const amountInput = field('当天结束余额（元）', true).createEl('input', {
+    const amountInput = field(t('balance.field.amount'), true).createEl('input', {
       cls: 'bz-input',
       type: 'text',
       value:
@@ -72,23 +77,23 @@ export class AccountBalanceModal extends Modal {
     const errors = root.createDiv({ cls: 'bz-form-errors bz-hidden' })
     const foot = root.createDiv({ cls: 'bz-entry-foot' })
     const btns = foot.createDiv({ cls: 'bz-entry-btns' })
-    button(btns, { label: '取消', onClick: () => this.close() })
+    button(btns, { label: t('common.cancel'), onClick: () => this.close() })
 
     const save = button(btns, {
-      label: '设为基准',
+      label: t('balance.btn.set'),
       variant: 'accent',
       onClick: () => {
         const amountCents = parseAmountToCents(amountInput.value)
         if (amountCents === null) {
           errors.empty()
           errors.removeClass('bz-hidden')
-          errors.createDiv({ cls: 'bz-form-error', text: '余额格式不对' })
+          errors.createDiv({ cls: 'bz-form-error', text: t('balance.err.amount') })
           return
         }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dateInput.value)) {
           errors.empty()
           errors.removeClass('bz-hidden')
-          errors.createDiv({ cls: 'bz-form-error', text: '日期格式不对' })
+          errors.createDiv({ cls: 'bz-form-error', text: t('balance.err.date') })
           return
         }
 
@@ -100,7 +105,7 @@ export class AccountBalanceModal extends Modal {
               openingBalanceCents: amountCents,
               balanceAsOf: dateInput.value,
             })
-            new Notice('已设对账基准')
+            new Notice(t('balance.notice.set'))
             this.close()
             this.onSaved()
           } catch (error) {

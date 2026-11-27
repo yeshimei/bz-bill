@@ -12,6 +12,7 @@
 
 import { barChart, lineChart, pieChart } from 'chartist'
 
+import { t } from '../i18n/strings'
 import type { ChartPayload } from '../core/chart'
 
 /** 横轴标签最多占几个全角字：再多会把左侧轴挤没 */
@@ -155,7 +156,7 @@ export function renderChart(
   } catch {
     // 画不出来就留一块说明，别让整条消息跟着炸
     plot.addClass('is-error')
-    plot.setText('图表渲染失败')
+    plot.setText(t('chart.fail'))
     return () => undefined
   }
 

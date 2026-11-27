@@ -9,6 +9,7 @@ import { Modal } from 'obsidian'
 
 import { buildTxnPatch } from '../core/entry/edit'
 import type { Txn } from '../core/model/types'
+import { t } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import { button } from './kit'
 
@@ -34,10 +35,10 @@ export class TxnEditModal extends Modal {
     const root = this.contentEl
     root.empty()
 
-    root.createDiv({ cls: 'bz-entry-title', text: '改这一笔' })
+    root.createDiv({ cls: 'bz-entry-title', text: t('txn.title') })
     root.createDiv({
       cls: 'bz-set-note',
-      text: '改完仍在审核页，确认分类后一起提交；去重指纹会自动重算。',
+      text: t('txn.desc'),
     })
 
     const form = root.createDiv({ cls: 'bz-form bz-detail-form' })
@@ -48,26 +49,26 @@ export class TxnEditModal extends Modal {
       return wrap
     }
 
-    const amountInput = field('金额（元）').createEl('input', {
+    const amountInput = field(t('detail.field.amount')).createEl('input', {
       cls: 'bz-input',
       type: 'text',
       value: (this.txn.amountCents / 100).toFixed(2),
     })
     amountInput.inputMode = 'decimal'
 
-    const dateInput = field('日期').createEl('input', {
+    const dateInput = field(t('detail.field.date')).createEl('input', {
       cls: 'bz-input',
       type: 'date',
       value: this.txn.occurredAt.slice(0, 10),
     })
 
-    const timeInput = field('时间').createEl('input', {
+    const timeInput = field(t('detail.field.time')).createEl('input', {
       cls: 'bz-input',
       type: 'time',
       value: this.txn.occurredAt.slice(11, 16),
     })
 
-    const merchantInput = field('商户 / 对方', true).createEl('input', {
+    const merchantInput = field(t('detail.field.merchant'), true).createEl('input', {
       cls: 'bz-input',
       type: 'text',
       value: this.txn.merchant,
@@ -77,10 +78,10 @@ export class TxnEditModal extends Modal {
     const foot = root.createDiv({ cls: 'bz-entry-foot' })
     const btns = foot.createDiv({ cls: 'bz-entry-btns' })
 
-    button(btns, { label: '取消', onClick: () => this.close() })
+    button(btns, { label: t('common.cancel'), onClick: () => this.close() })
 
     const save = button(btns, {
-      label: '保存修改',
+      label: t('detail.btn.save'),
       variant: 'accent',
       onClick: () => {
         const result = buildTxnPatch(this.txn, {

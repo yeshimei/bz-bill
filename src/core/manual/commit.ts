@@ -14,6 +14,7 @@ import { commitDecisions } from '../pipeline/commit'
 import { importRecords } from '../pipeline/import'
 import { rawToTxn } from '../pipeline/to-txn'
 import { buildManualRecord } from './record'
+import { t } from '../../i18n/strings'
 
 import type { Decision, Repo } from '../model/types'
 import type { CommitResult } from '../pipeline/commit'
@@ -55,7 +56,7 @@ export async function importManualEntry(
   opts: ManualImportOptions = {},
 ): Promise<ManualCommitResult> {
   const record = buildManualRecord(input)
-  if (record === null) throw new Error('表单内容不完整')
+  if (record === null) throw new Error(t('err.manual.incomplete'))
 
   // 用一次性 batchId 试归一化，只为拿 fingerprint / dedupKey，不落任何盘
   const probe = rawToTxn(record, 'manual', { batchId: 'probe' })
@@ -69,7 +70,7 @@ export async function importManualEntry(
   }
 
   const created = await importRecords(
-    { source: 'manual', fileName: `手动 ${input.date}`, records: [record] },
+    { source: 'manual', fileName: t('err.manual.fileName', { date: input.date }), records: [record] },
     repo,
     { parsers: [], ...(opts.now === undefined ? {} : { now: opts.now }) },
   )

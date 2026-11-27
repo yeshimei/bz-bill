@@ -17,23 +17,21 @@ import type { Category, Entry } from '../core/model/types'
 import type { ManualEntryInput, ManualFlow } from '../core/manual/record'
 import { validateManualEntry } from '../core/manual/record'
 import type BzBillPlugin from '../main'
+import { t, type MsgKey } from '../i18n/strings'
 import { categoryIcon } from './category-icons'
 import { button, combobox, icon, type ComboHandle, type ComboOption } from './kit'
 
 type Tab = 'screenshot' | 'manual'
 
-const FLOW_OPTIONS: readonly { value: ManualFlow; label: string }[] = [
-  { value: 'expense', label: '支出' },
-  { value: 'income', label: '收入' },
-  { value: 'refund', label: '退款' },
-  { value: 'transfer', label: '转账（不计收支）' },
+const FLOW_OPTIONS: readonly { value: ManualFlow; labelKey: MsgKey }[] = [
+  { value: 'expense', labelKey: 'entry.flow.expense' },
+  { value: 'income', labelKey: 'entry.flow.income' },
+  { value: 'refund', labelKey: 'entry.flow.refund' },
+  { value: 'transfer', labelKey: 'entry.flow.transfer' },
 ]
 
 /** 只接受这些图片类型，其他类型模型也不认 */
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
-
-/** 最近用过的商户单独成组；再多就淹没「其实常点的就那几个」 */
-const RECENT_MERCHANT_COUNT = 3
 
 interface PickedImage {
   name: string
@@ -65,14 +63,14 @@ function inferMime(file: File): string {
  */
 function categoryOptionsFor(flow: ManualFlow, categories: Category[]): ComboOption[] {
   if (flow === 'transfer') {
-    return [{ value: '', label: '不计收支', icon: 'arrow-left-right' }]
+    return [{ value: '', label: t('entry.flow.none'), icon: 'arrow-left-right' }]
   }
 
   // 退款冲的是支出，分类也应落在支出侧：给收入分类会让退款在统计里
   // 挂到「工资」这类名下，和「退款继承原消费分类」的口径正好相反。
   const kind = flow === 'income' ? 'income' : 'expense'
   const options: ComboOption[] = [
-    { value: '', label: '自动判断', hint: '规则 + 词典', icon: 'sparkles' },
+    { value: '', label: t('entry.flow.auto'), hint: t('entry.flow.autoHint'), icon: 'sparkles' },
   ]
 
   for (const top of categories) {
@@ -185,14 +183,7 @@ export class EntryModal extends Modal {
     this.merchants = [...seen.entries()]
       .sort((a, b) => b[1].last.localeCompare(a[1].last))
       .slice(0, 400)
-      .map(([name, info], index) => ({
-        value: name,
-        label: name,
-        hint: `${info.count} 笔`,
-        // 商户用首字色块，不用统一图标：拼多多和拼多多平台商户必须一眼分开
-        avatar: name,
-        group: index < RECENT_MERCHANT_COUNT ? '最近用过' : '更多商户',
-      }))
+      .map(([name, info]) => ({ value: name, label: name, hint: t('insight.merchant.count', { n: info.count }) }))
 
     this.merchantCombo?.setOptions(this.merchants)
   }
@@ -207,19 +198,19 @@ export class EntryModal extends Modal {
     const root = this.contentEl
     root.empty()
 
-    root.createDiv({ cls: 'bz-entry-title', text: '记一笔账' })
+    root.createDiv({ cls: 'bz-entry-title', text: t('entry.title') })
 
     // 截图在前：这是更常用、更省事的入口，手动输入不该抢第一屏
     const tabs = root.createDiv({ cls: 'bz-entry-tabs' })
     const shot = tabs.createEl('button', {
       cls: `bz-entry-tab${this.tab === 'screenshot' ? ' is-active' : ''}`,
-      text: '截图识别',
+      text: t('entry.tab.screenshot'),
     })
     shot.type = 'button'
     shot.addEventListener('click', () => this.switchTab('screenshot'))
     const manual = tabs.createEl('button', {
       cls: `bz-entry-tab${this.tab === 'manual' ? ' is-active' : ''}`,
-      text: '手动输入',
+      text: t('entry.tab.manual'),
     })
     manual.type = 'button'
     manual.addEventListener('click', () => this.switchTab('manual'))
@@ -253,10 +244,10 @@ export class EntryModal extends Modal {
       return wrap
     }
 
-    const dateInput = field('日期').createEl('input', { cls: 'bz-input', type: 'date' })
+    const dateInput = field(t('entry.field.date')).createEl('input', { cls: 'bz-input', type: 'date' })
     dateInput.value = todayText()
 
-    const timeInput = field('时间', '可空').createEl('input', {
+    const timeInput = field(t('entry.field.time'), t('entry.field.timeHint')).createEl('input', {
       cls: 'bz-input',
       type: 'time',
     })
@@ -264,36 +255,40 @@ export class EntryModal extends Modal {
 
     // 商户：账本里记过的名字直接挑，没记过的照常打字。
     // 下拉里带「12 笔」的提示，帮用户认出自己想选的是哪一个。
-    const merchantField = field('商户 / 对方', '从账本里选，或直接输入', true)
+    const merchantField = field(
+      t('entry.field.merchant'),
+      t('entry.field.merchantHint'),
+      true,
+    )
     this.merchantCombo = combobox(merchantField, {
       options: this.merchants,
-      placeholder: '搜一下，例如 瑞幸',
+      placeholder: t('entry.placeholder.merchant'),
       allowCustom: true,
       icon: 'store',
-      emptyText: '账本里没有这个商户，直接输入即可',
+      emptyText: t('entry.empty.merchant'),
     })
 
-    const amountWrap = field('金额（元）').createDiv({ cls: 'bz-amount-wrap' })
+    const amountWrap = field(t('entry.field.amount')).createDiv({ cls: 'bz-amount-wrap' })
     amountWrap.createSpan({ cls: 'bz-currency', text: '¥' })
     const amountInput = amountWrap.createEl('input', { cls: 'bz-input bz-amount', type: 'text' })
     amountInput.placeholder = '18.00'
     amountInput.inputMode = 'decimal'
 
-    const flowWrap = field('类型')
+    const flowWrap = field(t('entry.field.flow'))
     const flowSelect = flowWrap.createEl('select', { cls: 'bz-input' })
     for (const option of FLOW_OPTIONS) {
-      const element = flowSelect.createEl('option', { text: option.label })
+      const element = flowSelect.createEl('option', { text: t(option.labelKey) })
       element.value = option.value
     }
 
     // 分类：一级 + 缩进的二级，带 Obsidian 原生图标；输入即可过滤
-    const categoryField = field('分类', '可空，留空自动判断', true)
+    const categoryField = field(t('entry.field.category'), t('entry.field.categoryHint'), true)
     const categoryCombo = combobox(categoryField, {
       options: categoryOptionsFor('expense', this.plugin.allCategories()),
-      placeholder: '搜索分类，例如 咖啡',
+      placeholder: t('entry.placeholder.category'),
       allowCustom: false,
       icon: 'shapes',
-      emptyText: '没有匹配的分类',
+      emptyText: t('entry.empty.category'),
     })
 
     flowSelect.addEventListener('change', () => {
@@ -303,22 +298,25 @@ export class EntryModal extends Modal {
       categoryCombo.setValue('')
     })
 
-    const noteInput = field('备注', '可空，支持多行', true).createEl('textarea', {
-      cls: 'bz-input bz-textarea',
-    })
+    const noteInput = field(t('entry.field.note'), t('entry.field.noteHint'), true).createEl(
+      'textarea',
+      {
+        cls: 'bz-input bz-textarea',
+      },
+    )
     noteInput.rows = 3
-    noteInput.placeholder = '比如「和同事一起」「报销用」'
+    noteInput.placeholder = t('entry.placeholder.note')
 
     // 提示位留空：金额与存储单位是内部实现，用户不需要在录入时被教育
     const btns = this.footer(root, '')
 
     button(btns, {
-      label: '取消',
+      label: t('entry.btn.cancel'),
       onClick: () => this.close(),
     })
 
     const submit = button(btns, {
-      label: '记下来',
+      label: t('entry.btn.save'),
       variant: 'accent',
       onClick: () => write(),
     })
@@ -357,21 +355,21 @@ export class EntryModal extends Modal {
       showErrors([])
 
       submit.disabled = true
-      submit.setText('正在写入…')
+      submit.setText(t('entry.btn.saving'))
       void (async () => {
         try {
           const result = await this.plugin.importManualEntry(input)
           if (result.added === 0) {
-            new Notice('这笔账已经在账本里了，没有重复写入')
+            new Notice(t('entry.notice.duplicate'))
           } else {
-            new Notice('已记一笔')
+            new Notice(t('entry.notice.saved'))
           }
           this.close()
         } catch (error) {
           showErrors([error instanceof Error ? error.message : String(error)])
         } finally {
           submit.disabled = false
-          submit.setText('记下来')
+          submit.setText(t('entry.btn.save'))
         }
       })()
     }
@@ -396,7 +394,7 @@ export class EntryModal extends Modal {
     if (!hasKey) {
       warn.createSpan({ cls: 'bz-dot' })
       warn.createSpan({
-        text: '还没有配置 API Key。去 设置 → bz bill → AI 里填一个。',
+        text: t('entry.noKey'),
       })
     } else {
       warn.style.background = 'var(--bz-accent-soft)'
@@ -406,16 +404,16 @@ export class EntryModal extends Modal {
       warn.createSpan({
         text:
           this.images.length > 0
-            ? `这次识别会调用 ${this.images.length} 次模型，按张计费。`
-            : '粘贴（Ctrl / ⌘ + V）支付截图，可以一次放多张。',
+            ? t('entry.cost', { n: this.images.length })
+            : t('entry.paste'),
       })
     }
 
     const drop = root.createDiv({ cls: 'bz-drop' })
     const badge = drop.createDiv({ cls: 'bz-drop-icon' })
     icon(badge, 'image')
-    drop.createEl('b', { text: '拖入 / 点击选择 / 直接粘贴' })
-    drop.createSpan({ text: '支付宝、微信、银行 App 的账单截图都行' })
+    drop.createEl('b', { text: t('entry.drop.title') })
+    drop.createSpan({ text: t('entry.drop.desc') })
 
     const picker = drop.createEl('input', { type: 'file' })
     picker.accept = IMAGE_TYPES.join(',')
@@ -447,16 +445,16 @@ export class EntryModal extends Modal {
     this.renderGallery(gallery)
 
     const steps = root.createDiv({ cls: 'bz-steps' })
-    steps.createSpan({ text: '1 识别' })
-    steps.createSpan({ text: '2 审核' })
-    steps.createSpan({ text: '3 入库' })
-    steps.createSpan({ cls: 'bz-steps-end', text: '最多 6 张 · 单张 ≤ 5 MB' })
+    steps.createSpan({ text: t('entry.step.one') })
+    steps.createSpan({ text: t('entry.step.two') })
+    steps.createSpan({ text: t('entry.step.three') })
+    steps.createSpan({ cls: 'bz-steps-end', text: t('entry.limitHint') })
 
-    const btns = this.footer(root, '识别结果进入审核页，不会直接写库')
+    const btns = this.footer(root, t('entry.footer.screenshot'))
 
     if (this.images.length > 0) {
       button(btns, {
-        label: '清空',
+        label: t('entry.btn.clear'),
         onClick: () => {
           this.releaseImages()
           this.render()
@@ -465,17 +463,20 @@ export class EntryModal extends Modal {
     }
 
     button(btns, {
-      label: '取消',
+      label: t('entry.btn.cancel'),
       onClick: () => this.close(),
     })
 
     const submit = button(btns, {
-      label: this.images.length > 0 ? `识别 ${this.images.length} 张截图` : '识别截图',
+      label:
+        this.images.length > 0
+          ? t('entry.btn.recognizeN', { n: this.images.length })
+          : t('entry.btn.recognize'),
       variant: 'accent',
       disabled: this.images.length === 0 || !hasKey,
       onClick: () => {
         submit.disabled = true
-        submit.setText('识别中…')
+        submit.setText(t('entry.btn.recognizing'))
         void (async () => {
           try {
             const result = await this.plugin.importScreenshotImages(
@@ -484,21 +485,25 @@ export class EntryModal extends Modal {
                 bytes: image.bytes,
                 name: image.name,
               })),
-              (done, total) => submit.setText(`识别中… ${done}/${total}`),
+              (done, total) => submit.setText(t('entry.btn.recognizingN', { done, total })),
             )
             for (const warning of result.warnings) new Notice(warning)
             if (result.drafts === 0) {
-              new Notice('没有从截图里认出交易，换一张清楚的试试')
+              new Notice(t('entry.notice.noDrafts'))
               submit.disabled = false
-              submit.setText('重新识别')
+              submit.setText(t('entry.btn.retry'))
               return
             }
-            new Notice(`认出 ${result.drafts} 笔，去审核页确认`)
+            new Notice(t('entry.notice.drafts', { n: result.drafts }))
             this.close()
           } catch (error) {
-            new Notice(`截图识别失败：${error instanceof Error ? error.message : String(error)}`)
+            new Notice(
+              t('entry.notice.fail', {
+                reason: error instanceof Error ? error.message : String(error),
+              }),
+            )
             submit.disabled = false
-            submit.setText('重新识别')
+            submit.setText(t('entry.btn.retry'))
           }
         })()
       },
@@ -513,13 +518,13 @@ export class EntryModal extends Modal {
       const preview = card.createEl('img')
       preview.src = image.objectUrl
       preview.alt = image.name
-      preview.title = '点击放大查看'
+      preview.title = t('entry.preview.zoom')
       // 缩略图只有 72px，看不清金额和日期；点开看原图是识别前唯一的自检手段
       preview.addEventListener('click', () => this.openLightbox(image))
 
       const zoom = card.createEl('button', { cls: 'bz-thumb-zoom', text: '⤢' })
       zoom.type = 'button'
-      zoom.setAttribute('aria-label', `放大查看 ${image.name}`)
+      zoom.setAttribute('aria-label', t('entry.aria.zoom', { name: image.name }))
       zoom.addEventListener('click', (event) => {
         event.stopPropagation()
         this.openLightbox(image)
@@ -527,7 +532,7 @@ export class EntryModal extends Modal {
 
       const remove = card.createEl('button', { cls: 'bz-thumb-x', text: '×' })
       remove.type = 'button'
-      remove.setAttribute('aria-label', `移除 ${image.name}`)
+      remove.setAttribute('aria-label', t('entry.aria.remove', { name: image.name }))
       remove.addEventListener('click', (event) => {
         event.stopPropagation()
         URL.revokeObjectURL(image.objectUrl)
@@ -538,7 +543,7 @@ export class EntryModal extends Modal {
 
     const add = gallery.createEl('button', { cls: 'bz-thumb-add', text: '+' })
     add.type = 'button'
-    add.setAttribute('aria-label', '继续添加截图')
+    add.setAttribute('aria-label', t('entry.aria.add'))
     add.addEventListener('click', () => {
       const picker = gallery.parentElement?.querySelector<HTMLInputElement>('input[type="file"]')
       picker?.click()
@@ -556,7 +561,7 @@ export class EntryModal extends Modal {
 
     const close = box.createEl('button', { cls: 'bz-lightbox-close', text: '×' })
     close.type = 'button'
-    close.setAttribute('aria-label', '关闭预览')
+    close.setAttribute('aria-label', t('entry.aria.close'))
     box.createDiv({ cls: 'bz-lightbox-caption', text: image.name })
 
     const dismiss = (): void => this.closeLightbox()
@@ -588,7 +593,7 @@ export class EntryModal extends Modal {
           objectUrl: URL.createObjectURL(file),
         })
       } catch {
-        new Notice(`${file.name} 读取失败`)
+        new Notice(t('entry.notice.readFail', { name: file.name }))
       }
     }
 
@@ -596,7 +601,7 @@ export class EntryModal extends Modal {
     this.images.push(...accepted)
     // 单张图最多 6 张：再多模型也会把多图混在一起认
     if (this.images.length > 6) {
-      new Notice('一次最多识别 6 张，多余的已忽略')
+      new Notice(t('entry.notice.tooMany'))
       for (const extra of this.images.slice(6)) URL.revokeObjectURL(extra.objectUrl)
       this.images = this.images.slice(0, 6)
     }

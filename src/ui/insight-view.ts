@@ -14,6 +14,7 @@ import { detectSubscriptions } from '../core/insight/subscriptions'
 import type { SubscriptionCadence } from '../core/insight/subscriptions'
 import type { InsightRange, InsightSummary } from '../core/insight'
 import type { Entry } from '../core/model/types'
+import { t, type MsgKey } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import { renderChart } from './chart'
 import { formatCents } from './format'
@@ -22,12 +23,12 @@ import { Pane, type ShellHost } from './pane'
 
 type RangePreset = 'thisMonth' | 'lastMonth' | 'last30' | 'thisYear' | 'all' | 'custom'
 
-const PRESET_OPTIONS: readonly { value: RangePreset; label: string }[] = [
-  { value: 'thisMonth', label: '本月' },
-  { value: 'lastMonth', label: '上月' },
-  { value: 'last30', label: '近 30 天' },
-  { value: 'thisYear', label: '今年' },
-  { value: 'all', label: '全部' },
+const PRESET_OPTIONS: readonly { value: RangePreset; labelKey: MsgKey }[] = [
+  { value: 'thisMonth', labelKey: 'insight.preset.thisMonth' },
+  { value: 'lastMonth', labelKey: 'insight.preset.lastMonth' },
+  { value: 'last30', labelKey: 'insight.preset.last30' },
+  { value: 'thisYear', labelKey: 'insight.preset.thisYear' },
+  { value: 'all', labelKey: 'insight.preset.all' },
 ]
 
 function pad2(value: number): string {
@@ -68,9 +69,9 @@ function shareText(share: number): string {
 }
 
 function cadenceLabel(cadence: SubscriptionCadence): string {
-  if (cadence === 'weekly') return '每周'
-  if (cadence === 'yearly') return '每年'
-  return '每月'
+  if (cadence === 'weekly') return t('insight.cadence.weekly')
+  if (cadence === 'yearly') return t('insight.cadence.yearly')
+  return t('insight.cadence.monthly')
 }
 
 export class InsightPane extends Pane {
@@ -126,11 +127,11 @@ export class InsightPane extends Pane {
     if (all.length === 0) {
       emptyState(page, {
         icon: 'chart',
-        title: '还没有可以分析的账目',
-        desc: '先把账单导入并确认入库，这里会自动汇总。分类、商户、异常全部在本地算，不联网。',
+        title: t('insight.empty.title'),
+        desc: t('insight.empty.desc'),
         actions: (host) => {
           button(host, {
-            label: '去导入账单',
+            label: t('bills.empty.action'),
             variant: 'ink',
             onClick: () => void this.host.go('review'),
           })
@@ -150,19 +151,20 @@ export class InsightPane extends Pane {
   }
 
   private renderHead(page: HTMLElement, summary: InsightSummary): void {
-    const from = summary.range.from ?? '更早'
-    const to = summary.range.to ?? '今天'
+    const from = summary.range.from ?? t('insight.head.from')
+    const to = summary.range.to ?? t('insight.head.to')
 
     pageHead(page, {
-      eyebrow: `${from} — ${to} · ${summary.entryCount} 笔已入库`,
-      title: '钱去哪了，',
-      accent: '一眼看得见。',
+      eyebrow: t('insight.head.eyebrow', { from, to, n: summary.entryCount }),
+      title: t('insight.head.title'),
+      accent: t('insight.head.accent'),
+      lede: t('insight.head.lede'),
       actions: (host) => {
         const seg = host.createDiv({ cls: 'bz-seg' })
         for (const preset of PRESET_OPTIONS) {
           const tab = seg.createEl('button', {
             cls: preset.value === this.preset ? 'is-active' : '',
-            text: preset.label,
+            text: t(preset.labelKey),
           })
           tab.type = 'button'
           tab.addEventListener('click', () => {
@@ -188,7 +190,7 @@ export class InsightPane extends Pane {
         to.addEventListener('change', useCustom)
 
         button(host, {
-          label: '刷新',
+          label: t('insight.btn.refresh'),
           icon: 'refresh',
           onClick: () => void this.render(),
         })
@@ -207,7 +209,7 @@ export class InsightPane extends Pane {
     cardEl.createDiv({ cls: 'bz-kpi-label', text: label })
     const number = cardEl.createDiv({ cls: 'bz-kpi-value' })
     number.appendText(value)
-    number.createEl('small', { text: '元' })
+    number.createEl('small', { text: t('insight.kpi.unit') })
     cardEl.createDiv({ cls: 'bz-kpi-hint', text: hint })
   }
 
@@ -217,23 +219,33 @@ export class InsightPane extends Pane {
     const rangeText =
       summary.range.from !== undefined && summary.range.to !== undefined
         ? `${summary.range.from} — ${summary.range.to}`
-        : '全部账目'
+        : t('insight.kpi.allRange')
 
     this.kpi(
       grid,
-      '净支出',
+      t('insight.kpi.net'),
       formatCents(summary.netExpenseCents),
-      `${rangeText} · ${summary.entryCount} 笔`,
+      t('insight.kpi.netHint', { range: rangeText, n: summary.entryCount }),
       true,
     )
     this.kpi(
       grid,
-      '支出',
+      t('insight.kpi.expense'),
       formatCents(summary.expenseCents),
-      `退款冲减 ${formatCents(summary.refundCents)}`,
+      t('insight.kpi.refundHint', { amount: formatCents(summary.refundCents) }),
     )
-    this.kpi(grid, '收入', formatCents(summary.incomeCents), `${summary.activeDays} 天有支出`)
-    this.kpi(grid, '日均净支出', formatCents(summary.avgDailyCents), '按有支出的日子算')
+    this.kpi(
+      grid,
+      t('insight.kpi.income'),
+      formatCents(summary.incomeCents),
+      t('insight.kpi.activeDays', { n: summary.activeDays }),
+    )
+    this.kpi(
+      grid,
+      t('insight.kpi.avg'),
+      formatCents(summary.avgDailyCents),
+      t('insight.kpi.avgHint'),
+    )
   }
 
   // ============================================================
@@ -262,10 +274,10 @@ export class InsightPane extends Pane {
 
   private renderCategories(page: HTMLElement, summary: InsightSummary): void {
     const items = summary.categories.filter((item) => item.amountCents > 0).slice(0, 8)
-    const block = section(page, { title: '花在哪', hint: '按净额，已冲减退款' })
+    const block = section(page, { title: t('insight.cat.title'), hint: t('insight.cat.hint') })
 
     if (items.length === 0) {
-      block.createDiv({ cls: 'bz-muted', text: '这段时间没有支出' })
+      block.createDiv({ cls: 'bz-muted', text: t('insight.cat.empty') })
       return
     }
 
@@ -275,7 +287,7 @@ export class InsightPane extends Pane {
       const head = row.createDiv({ cls: 'bz-bar-top' })
       head.createDiv({
         cls: 'bz-bar-name',
-        text: this.plugin.categoryById(item.categoryId)?.name ?? '其他',
+        text: this.plugin.categoryById(item.categoryId)?.name ?? t('bills.month.other'),
       })
       head.createDiv({
         cls: 'bz-bar-val',
@@ -289,18 +301,24 @@ export class InsightPane extends Pane {
 
   private renderMerchants(page: HTMLElement, summary: InsightSummary): void {
     const items = summary.merchants.filter((item) => item.netCents > 0).slice(0, 6)
-    const block = section(page, { title: '花给谁', hint: `净额 Top ${items.length}` })
+    const block = section(page, {
+      title: t('insight.merchant.title'),
+      hint: t('insight.merchant.hint', { n: items.length }),
+    })
 
     if (items.length === 0) {
-      block.createDiv({ cls: 'bz-muted', text: '没有商户数据' })
+      block.createDiv({ cls: 'bz-muted', text: t('insight.merchant.empty') })
       return
     }
 
     items.forEach((item, index) => {
       const row = block.createDiv({ cls: 'bz-merchant' })
       row.createDiv({ cls: 'bz-merchant-rank', text: String(index + 1).padStart(2, '0') })
-      row.createDiv({ cls: 'bz-merchant-name', text: item.merchant || '（无对方）' })
-      row.createDiv({ cls: 'bz-merchant-count', text: `${item.count} 笔` })
+      row.createDiv({ cls: 'bz-merchant-name', text: item.merchant || t('home.noMerchant') })
+      row.createDiv({
+        cls: 'bz-merchant-count',
+        text: t('insight.merchant.count', { n: item.count }),
+      })
       row.createDiv({ cls: 'bz-merchant-amount', text: formatCents(item.netCents) })
     })
   }
@@ -308,12 +326,12 @@ export class InsightPane extends Pane {
   private renderSubscriptions(page: HTMLElement, entries: Entry[]): void {
     const items = detectSubscriptions(entries).slice(0, 8)
     const block = section(page, {
-      title: '自动续费与固定支出',
-      hint: '同商户、固定间隔、金额波动 ≤10%',
+      title: t('insight.sub.title'),
+      hint: t('insight.sub.hint'),
     })
 
     if (items.length === 0) {
-      block.createDiv({ cls: 'bz-muted', text: '这段时间没发现规律性扣款' })
+      block.createDiv({ cls: 'bz-muted', text: t('insight.sub.empty') })
       return
     }
 
@@ -322,19 +340,23 @@ export class InsightPane extends Pane {
       row.createDiv({ cls: 'bz-sub-name', text: item.merchant })
       row.createDiv({
         cls: 'bz-sub-meta',
-        text: `${cadenceLabel(item.cadence)} · ${formatCents(item.avgCents)} 元 · 下次 ${item.nextDate}`,
+        text: t('insight.sub.meta', {
+          cadence: cadenceLabel(item.cadence),
+          amount: formatCents(item.avgCents),
+          date: item.nextDate,
+        }),
       })
     }
   }
 
   private renderAnomalies(page: HTMLElement, summary: InsightSummary): void {
     const block = section(page, {
-      title: '值得注意',
-      hint: `${summary.anomalies.length} 条 · 按影响排序`,
+      title: t('insight.anomaly.title'),
+      hint: t('insight.anomaly.hint', { n: summary.anomalies.length }),
     })
 
     if (summary.anomalies.length === 0) {
-      block.createDiv({ cls: 'bz-muted', text: '这段时间没有发现异常' })
+      block.createDiv({ cls: 'bz-muted', text: t('insight.anomaly.empty') })
       return
     }
 
@@ -358,16 +380,17 @@ export class InsightPane extends Pane {
   private renderChatCta(page: HTMLElement): void {
     const wrap = page.createDiv({ cls: 'bz-chat-cta' })
     const left = wrap.createDiv({ cls: 'bz-chat-cta-text' })
-    left.createDiv({ cls: 'bz-sec-title', text: '想再往下问一层？' })
+    left.createDiv({ cls: 'bz-sec-title', text: t('insight.chat.title') })
     left.createDiv({
       cls: 'bz-chat-cta-desc',
-      text: this.plugin.settings.aiApiKey.trim() === ''
-        ? 'AI 对话可以解释这些数字，但要先在设置里填 API Key。'
-        : 'AI 只解释上面这些算好的数字，不会改动任何一笔账。支持流式回答与会话保存。',
+      text:
+        this.plugin.settings.aiApiKey.trim() === ''
+          ? t('insight.chat.noKey')
+          : t('insight.chat.desc'),
     })
 
     button(wrap, {
-      label: '打开 AI 对话',
+      label: t('insight.chat.btn'),
       icon: 'message',
       variant: 'ink',
       onClick: () => void this.host.go('chat'),

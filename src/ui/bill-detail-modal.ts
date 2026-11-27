@@ -18,8 +18,10 @@ import type { EntryEditDraft } from '../core/entry/edit'
 import { centsToYuan } from '../core/normalize/money'
 import type { Category, Entry } from '../core/model/types'
 import type BzBillPlugin from '../main'
+import { accountDisplayName } from '../i18n/labels'
+import { t } from '../i18n/strings'
 import { categoryIcon } from './category-icons'
-import { FLOW_NAMES, formatCents, sourceName } from './format'
+import { flowName, formatCents, sourceName } from './format'
 import { button, combobox, type ComboOption } from './kit'
 
 export class BillDetailModal extends Modal {
@@ -64,10 +66,10 @@ export class BillDetailModal extends Modal {
     amount.appendText(`¥${formatCents(entry.amountCents)}`)
     const flow = head.createSpan({
       cls: `bz-detail-flow is-${entry.flowType}`,
-      text: FLOW_NAMES[entry.flowType],
+      text: flowName(entry.flowType),
     })
-    flow.setAttribute('title', entry.direction === 'in' ? '钱进来了' : '钱出去了')
-    head.createDiv({ cls: 'bz-detail-merchant', text: entry.merchant || '（无对方）' })
+    flow.setAttribute('title', entry.direction === 'in' ? t('detail.flow.in') : t('detail.flow.out'))
+    head.createDiv({ cls: 'bz-detail-merchant', text: entry.merchant || t('home.noMerchant') })
 
     const form = root.createDiv({ cls: 'bz-form bz-detail-form' })
 
@@ -80,26 +82,26 @@ export class BillDetailModal extends Modal {
       return wrap
     }
 
-    const amountInput = field('金额（元）').createEl('input', {
+    const amountInput = field(t('detail.field.amount')).createEl('input', {
       cls: 'bz-input',
       type: 'text',
       value: centsToYuan(entry.amountCents),
     })
     amountInput.inputMode = 'decimal'
 
-    const dateInput = field('日期').createEl('input', {
+    const dateInput = field(t('detail.field.date')).createEl('input', {
       cls: 'bz-input',
       type: 'date',
       value: entry.occurredAt.slice(0, 10),
     })
 
-    const timeInput = field('时间', '可空').createEl('input', {
+    const timeInput = field(t('detail.field.time'), t('detail.field.timeHint')).createEl('input', {
       cls: 'bz-input',
       type: 'time',
       value: entry.occurredAt.slice(11, 16),
     })
 
-    const merchantInput = field('商户 / 对方', '改这里会重算去重指纹', true).createEl('input', {
+    const merchantInput = field(t('detail.field.merchant'), t('detail.field.merchantHint'), true).createEl('input', {
       cls: 'bz-input',
       type: 'text',
       value: entry.merchant,
@@ -108,29 +110,29 @@ export class BillDetailModal extends Modal {
     // 分类：一级 + 缩进的二级，可搜索；不再用系统下拉——层级在 select 里
     // 只能靠 optgroup 表达，展开一次要滚很久，也看不出图标
     let pickedCategory = entry.subCategoryId ?? entry.categoryId ?? ''
-    const categoryWrap = field('分类', '点开可搜', true)
+    const categoryWrap = field(t('settings.section.categories'), t('detail.searchCategory'), true)
     combobox(categoryWrap, {
       options: categoryChoices(
         entry.flowType === 'income' ? 'income' : 'expense',
         this.plugin.allCategories(),
       ),
       value: pickedCategory,
-      placeholder: '搜分类，比如「咖啡」',
+      placeholder: t('detail.placeholder.category'),
       allowCustom: false,
       icon: 'shapes',
-      emptyText: '没有匹配的分类',
+      emptyText: t('entry.empty.category'),
       onChange: (value) => {
         pickedCategory = value
       },
     })
 
-    const noteInput = field('备注', '可空，支持多行', true).createEl('textarea', {
+    const noteInput = field(t('detail.field.note'), t('detail.field.noteHint'), true).createEl('textarea', {
       cls: 'bz-input bz-textarea',
     })
     noteInput.rows = 2
     noteInput.value = entry.note ?? ''
 
-    const tagsInput = field('标签', '逗号或空格分隔，例如 出差 客户', true).createEl('input', {
+    const tagsInput = field(t('detail.field.tags'), t('detail.field.tagsHint'), true).createEl('input', {
       cls: 'bz-input',
       type: 'text',
       value: (entry.tags ?? []).join(' '),
@@ -138,13 +140,13 @@ export class BillDetailModal extends Modal {
 
     // 报销：三态用分段，比下拉少一次展开
     let reimbursement: 'none' | 'pending' | 'done' = entry.reimbursement ?? 'none'
-    const reimburseField = field('报销', undefined, true)
+    const reimburseField = field(t('detail.field.reimbursement'), undefined, true)
     const reimburseSeg = reimburseField.createDiv({ cls: 'bz-seg bz-reimburse' })
     const reimburseButtons: HTMLButtonElement[] = []
     for (const option of [
-      { value: 'none' as const, label: '不报销' },
-      { value: 'pending' as const, label: '待报销' },
-      { value: 'done' as const, label: '已报销' },
+      { value: 'none' as const, label: t('detail.reimb.none') },
+      { value: 'pending' as const, label: t('detail.reimb.pending') },
+      { value: 'done' as const, label: t('detail.reimb.done') },
     ]) {
       const segButton = reimburseSeg.createEl('button', {
         cls: option.value === reimbursement ? 'is-active' : '',
@@ -169,18 +171,18 @@ export class BillDetailModal extends Modal {
     const btns = foot.createDiv({ cls: 'bz-entry-btns' })
 
     button(btns, {
-      label: '删除这笔',
+      label: t('detail.btn.delete'),
       icon: 'trash',
       onClick: () => void this.remove(),
     })
 
     button(btns, {
-      label: '取消',
+      label: t('common.cancel'),
       onClick: () => this.close(),
     })
 
     const save = button(btns, {
-      label: '保存修改',
+      label: t('detail.btn.save'),
       variant: 'accent',
       onClick: () => {
         const draft: EntryEditDraft = {
@@ -214,11 +216,11 @@ export class BillDetailModal extends Modal {
         }
 
         save.disabled = true
-        save.setText('保存中…')
+        save.setText(t('detail.btn.saving'))
         void (async () => {
           try {
             await this.plugin.repo.updateEntry(entry.id, result.patch ?? {})
-            new Notice('已保存')
+            new Notice(t('detail.notice.saved'))
             this.close()
             this.onSaved()
           } catch (error) {
@@ -229,7 +231,7 @@ export class BillDetailModal extends Modal {
               text: error instanceof Error ? error.message : String(error),
             })
             save.disabled = false
-            save.setText('保存修改')
+            save.setText(t('detail.btn.save'))
           }
         })()
       },
@@ -241,7 +243,7 @@ export class BillDetailModal extends Modal {
     if (paths.length === 0) return
 
     const section = root.createDiv({ cls: 'bz-detail-attach' })
-    section.createDiv({ cls: 'bz-sec-title', text: `票据附件 ${paths.length} 张` })
+    section.createDiv({ cls: 'bz-sec-title', text: t('detail.attachments', { n: paths.length }) })
     const strip = section.createDiv({ cls: 'bz-detail-thumbs' })
 
     for (const path of paths) {
@@ -252,8 +254,8 @@ export class BillDetailModal extends Modal {
       const wrap = strip.createDiv({ cls: 'bz-detail-thumb' })
       const img = wrap.createEl('img')
       img.src = this.plugin.attachments.resourcePath(path)
-      img.alt = '票据截图'
-      img.title = '点击放大'
+      img.alt = t('detail.attachAlt')
+      img.title = t('detail.zoom')
       img.addEventListener('click', () => this.openLightbox(img.src))
     }
   }
@@ -264,26 +266,26 @@ export class BillDetailModal extends Modal {
    */
   private renderMeta(root: HTMLElement, entry: Entry): void {
     const rows: [string, string][] = [
-      ['来源', sourceName(entry.sourceRef.source)],
+      [t('detail.meta.source'), sourceName(entry.sourceRef.source)],
       [
-        '账户',
+        t('detail.meta.account'),
         this.accountName ??
-          (entry.fromAccountId === 'external' ? '未识别' : entry.fromAccountId),
+          (entry.fromAccountId === 'external' ? t('settings.account.kind.external') : entry.fromAccountId),
       ],
-      ['批次', entry.sourceRef.batchId],
-      ['原文件行号', String(entry.sourceRef.rowNo)],
+      [t('detail.meta.batch'), entry.sourceRef.batchId],
+      [t('detail.meta.row'), String(entry.sourceRef.rowNo)],
     ]
     if (entry.externalId !== null && entry.externalId !== '') {
-      rows.push(['平台单号', entry.externalId])
+      rows.push([t('detail.meta.externalId'), entry.externalId])
     }
     if (entry.refundOf !== undefined) {
-      rows.push(['冲销的原账', entry.refundOf])
+      rows.push([t('detail.meta.refundOf'), entry.refundOf])
     }
 
     const meta = root.createEl('details', { cls: 'bz-detail-meta' })
     meta.createEl('summary', {
       cls: 'bz-detail-meta-summary',
-      text: `来源、账户、批次等 ${rows.length} 项`,
+      text: t('detail.metaCount', { n: rows.length }),
     })
     const grid = meta.createEl('dl', { cls: 'bz-detail-meta-grid' })
     for (const [label, value] of rows) {
@@ -294,18 +296,20 @@ export class BillDetailModal extends Modal {
 
   private async remove(): Promise<void> {
     const ok = window.confirm(
-      `删除这一笔「${this.entry.merchant || '无对方'} ¥${formatCents(this.entry.amountCents)}」？\n\n` +
-        '删除后重新导入同一份账单可以把它补回来。',
+      t('detail.deleteConfirm', {
+        merchant: this.entry.merchant || t('detail.noMerchantPlain'),
+        amount: formatCents(this.entry.amountCents),
+      }),
     )
     if (!ok) return
 
     try {
       await this.plugin.repo.removeEntries([this.entry.id])
-      new Notice('已删除')
+      new Notice(t('detail.notice.deleted'))
       this.close()
       this.onSaved()
     } catch (error) {
-      new Notice(`删除失败：${error instanceof Error ? error.message : String(error)}`)
+      new Notice(t('detail.notice.deleteFail', { reason: error instanceof Error ? error.message : String(error) }))
     }
   }
 
@@ -314,11 +318,11 @@ export class BillDetailModal extends Modal {
     const box = document.body.createDiv({ cls: 'bz-lightbox' })
     const img = box.createEl('img')
     img.src = src
-    img.alt = '票据截图'
+    img.alt = t('detail.attachAlt')
     const close = box.createEl('button', { cls: 'bz-lightbox-close', text: '×' })
     close.type = 'button'
-    close.setAttribute('aria-label', '关闭预览')
-    box.createDiv({ cls: 'bz-lightbox-caption', text: '点击任意处关闭' })
+    close.setAttribute('aria-label', t('detail.lightboxClose'))
+    box.createDiv({ cls: 'bz-lightbox-caption', text: t('detail.lightboxHint') })
 
     const dismiss = (): void => this.closeLightbox()
     close.addEventListener('click', dismiss)
@@ -340,7 +344,7 @@ export function fillCategoryOptions(
   select: HTMLSelectElement,
   categories: Category[] = BUILTIN_CATEGORIES,
 ): void {
-  const none = select.createEl('option', { text: '（不分类）' })
+  const none = select.createEl('option', { text: t('detail.noCategory') })
   none.value = ''
 
   for (const top of categories) {
@@ -363,7 +367,7 @@ export function fillCategoryOptions(
 
 /** 详情页的分类选项：只给当前收支方向对应的那一侧 */
 function categoryChoices(kind: 'expense' | 'income', categories: Category[]): ComboOption[] {
-  const options: ComboOption[] = [{ value: '', label: '（不分类）', icon: 'circle-help' }]
+  const options: ComboOption[] = [{ value: '', label: t('detail.noCategory'), icon: 'circle-help' }]
 
   for (const top of categories) {
     if (top.parentId !== undefined || top.kind !== kind || top.hidden) continue

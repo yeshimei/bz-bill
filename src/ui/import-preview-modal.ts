@@ -12,6 +12,7 @@ import { createDefaultParsers } from '../core/ingest/index'
 import { readRowSet } from '../core/ingest/rows'
 import { sniffSource } from '../core/ingest/sniff'
 import type { SourceId } from '../core/model/types'
+import { t, type MsgKey } from '../i18n/strings'
 import { sourceName } from './format'
 import { button } from './kit'
 
@@ -38,11 +39,11 @@ interface PreviewInfo {
 }
 
 /** 允许手选的四个关键列；其余列走别名表 */
-const COLUMN_FIELDS: readonly { key: string; label: string }[] = [
-  { key: '交易时间', label: '时间列' },
-  { key: '金额(元)', label: '金额列' },
-  { key: '收/支', label: '收支列' },
-  { key: '交易对方', label: '商户列' },
+const COLUMN_FIELDS: readonly { key: string; labelKey: MsgKey }[] = [
+  { key: '交易时间', labelKey: 'preview.col.time' },
+  { key: '金额(元)', labelKey: 'preview.col.amount' },
+  { key: '收/支', labelKey: 'preview.col.flow' },
+  { key: '交易对方', labelKey: 'preview.col.merchant' },
 ]
 
 /** 平台专属解析器的表头是固定的，不提供列覆盖 */
@@ -67,8 +68,8 @@ export class ImportPreviewModal extends Modal {
   override async onOpen(): Promise<void> {
     this.modalEl.addClass('bz-detail-modal')
     this.contentEl.addClass('bz-entry', 'bz-detail')
-    this.contentEl.createDiv({ cls: 'bz-entry-title', text: '导入预览' })
-    this.contentEl.createDiv({ cls: 'bz-set-note', text: '正在识别来源与表头…' })
+    this.contentEl.createDiv({ cls: 'bz-entry-title', text: t('preview.title') })
+    this.contentEl.createDiv({ cls: 'bz-set-note', text: t('preview.loading') })
 
     this.infos = await Promise.all(this.files.map((file) => previewOf(file)))
     this.render()
@@ -78,10 +79,10 @@ export class ImportPreviewModal extends Modal {
     const root = this.contentEl
     root.empty()
 
-    root.createDiv({ cls: 'bz-entry-title', text: '导入预览' })
+    root.createDiv({ cls: 'bz-entry-title', text: t('preview.title') })
     root.createDiv({
       cls: 'bz-set-note',
-      text: '看一眼来源和前几行。认错了可以在下拉里手动指定，再确认导入。',
+      text: t('preview.desc'),
     })
 
     const list = root.createDiv({ cls: 'bz-preview-list' })
@@ -93,12 +94,12 @@ export class ImportPreviewModal extends Modal {
         cls: 'bz-preview-badge',
         text:
           info.guessed === null
-            ? '认不出来'
+            ? t('preview.unknown')
             : `${sourceName(info.guessed)} · ${Math.round(info.confidence * 100)}%`,
       })
 
       const select = card.createEl('select', { cls: 'bz-input bz-preview-source' })
-      const auto = select.createEl('option', { text: '自动识别' })
+      const auto = select.createEl('option', { text: t('preview.auto') })
       auto.value = ''
       for (const parser of createDefaultParsers()) {
         const option = select.createEl('option', { text: sourceName(parser.id) })
@@ -115,9 +116,9 @@ export class ImportPreviewModal extends Modal {
         const grid = card.createDiv({ cls: 'bz-preview-cols' })
         for (const field of COLUMN_FIELDS) {
           const wrap = grid.createDiv({ cls: 'bz-preview-col' })
-          wrap.createSpan({ cls: 'bz-preview-col-label', text: field.label })
+          wrap.createSpan({ cls: 'bz-preview-col-label', text: t(field.labelKey) })
           const columnSelect = wrap.createEl('select', { cls: 'bz-input' })
-          const autoOption = columnSelect.createEl('option', { text: '自动' })
+          const autoOption = columnSelect.createEl('option', { text: t('preview.autoShort') })
           autoOption.value = ''
           for (const header of info.headers) {
             if (header === '') continue
@@ -149,19 +150,19 @@ export class ImportPreviewModal extends Modal {
         if (info.failed > 0) {
           card.createDiv({
             cls: 'bz-preview-note is-warn',
-            text: `另有 ${info.failed} 行解析失败，导入后可在审核页查看原文`,
+            text: t('preview.failedRows', { n: info.failed }),
           })
         }
       } else {
-        card.createDiv({ cls: 'bz-preview-note is-warn', text: '没有解析出任何行，换一份文件试试' })
+        card.createDiv({ cls: 'bz-preview-note is-warn', text: t('preview.noRows') })
       }
     }
 
     const foot = root.createDiv({ cls: 'bz-entry-foot' })
     const btns = foot.createDiv({ cls: 'bz-entry-btns' })
-    button(btns, { label: '取消', onClick: () => this.close() })
+    button(btns, { label: t('common.cancel'), onClick: () => this.close() })
     button(btns, {
-      label: `确认导入 ${this.files.length} 个文件`,
+      label: t('preview.confirm', { n: this.files.length }),
       variant: 'accent',
       onClick: () => {
         this.close()
@@ -204,7 +205,7 @@ async function previewOf(file: PreviewFile): Promise<PreviewInfo> {
       headers,
       rows: [],
       failed: 0,
-      note: '自动识别失败。如果你知道这是哪家账单，在下面手动选一个来源。',
+      note: t('preview.manualNote'),
     }
   }
 
@@ -230,7 +231,9 @@ async function previewOf(file: PreviewFile): Promise<PreviewInfo> {
       headers,
       rows: [],
       failed: 0,
-      note: `解析失败：${error instanceof Error ? error.message : String(error)}`,
+      note: t('preview.parseFail', {
+        reason: error instanceof Error ? error.message : String(error),
+      }),
     }
   }
 }

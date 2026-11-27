@@ -9,6 +9,7 @@
 
 import { sha1Bytes, sha1Hex } from '../util/sha1'
 
+import { locale, t, type MsgKey } from '../../i18n/strings'
 import { classifyTransaction } from '../classify'
 import { detectChanges } from '../change/detect'
 import { resolveAccount } from '../account/resolve'
@@ -93,18 +94,22 @@ const MAX_LISTED_ROWS = 10
 // 删单理由与文案
 // ============================================================
 
-/** 用户可见的短文案，一句话 */
-const DROP_REASON_TEXT: Record<DropReason, string> = {
-  duplicate: '重复导入',
-  card_repay: '信用卡还款，非消费',
-  wealth: '理财申赎，非收支',
-  transfer: '转账，不计收支',
-  closed: '交易关闭',
-  refunded: '已退款',
-  invalid: '交易失败',
-  coupon: '优惠券抵扣',
-  reversal: '冲正记录',
-  self_transfer: '自己名下账户互转',
+/** 用户可见的短文案，一句话。值在展示时现取，切语言不用重建已出的决策 */
+const DROP_REASON_KEYS: Record<DropReason, MsgKey> = {
+  duplicate: 'reason.drop.duplicate',
+  card_repay: 'reason.drop.card_repay',
+  wealth: 'reason.drop.wealth',
+  transfer: 'reason.drop.transfer',
+  closed: 'reason.drop.closed',
+  refunded: 'reason.drop.refunded',
+  invalid: 'reason.drop.invalid',
+  coupon: 'reason.drop.coupon',
+  reversal: 'reason.drop.reversal',
+  self_transfer: 'reason.drop.self_transfer',
+}
+
+export function dropReasonText(reason: DropReason): string {
+  return t(DROP_REASON_KEYS[reason])
 }
 
 /**
@@ -171,7 +176,7 @@ function decideFor(
       confidence: 0.99,
       // 同单号但金额/方向对不上：这是「数据打架」，不是普通重复，
       // 标 conflict 进红区，用户必须看一眼变更记录再决定
-      reasonText: conflicted ? '同一单号但金额或方向变了，先看变更记录' : DROP_REASON_TEXT.duplicate,
+      reasonText: conflicted ? t('reason.conflicted') : dropReasonText('duplicate'),
     }
   }
 
@@ -183,7 +188,7 @@ function decideFor(
       action: 'drop',
       dropReason,
       confidence: 0.95,
-      reasonText: DROP_REASON_TEXT[dropReason],
+      reasonText: dropReasonText(dropReason),
     }
   }
 
@@ -200,7 +205,7 @@ function decideFor(
         action: 'drop',
         dropReason: statusReason,
         confidence: 0.9,
-        reasonText: DROP_REASON_TEXT[statusReason],
+        reasonText: dropReasonText(statusReason),
       }
     }
   }
@@ -218,7 +223,7 @@ function decideFor(
       confidence,
       issueGroup: 'dup_suspect',
       candidates: match.candidates.map((candidate) => candidate.entryId),
-      reasonText: '疑似重复，待确认',
+      reasonText: t('reason.suspectDup'),
     }
   }
 
@@ -226,7 +231,7 @@ function decideFor(
   const decision: Decision = { ...base, action: 'accept', confidence: classified.confidence }
   if (classified.confidence < MIN_CLASSIFY_CONFIDENCE) {
     decision.issueGroup = 'merchant_unknown'
-    decision.reasonText = '商户未识别，分类待确认'
+    decision.reasonText = t('reason.unknownMerchant')
   }
   return decision
 }
@@ -287,7 +292,7 @@ function reconcilePairedRefunds(txns: Txn[], decisions: Decision[]): void {
       ...decision,
       action: 'accept',
       confidence: 0.9,
-      reasonText: '已退款，同批有退款入账，保留以冲平',
+      reasonText: t('reason.refundKept'),
     }
     delete next.dropReason
     decisions[index] = next
@@ -509,9 +514,13 @@ export async function importRecords(
   }
 
   if (unnormalized.length > 0) {
-    const listed = unnormalized.slice(0, MAX_LISTED_ROWS).join('、')
-    const more = unnormalized.length > MAX_LISTED_ROWS ? `（共 ${unnormalized.length} 行）` : ''
-    warnings.push(`第 ${listed} 行无法归一化（时间或金额解析失败），已跳过${more}`)
+    const sep = locale() === 'zh' ? '、' : ', '
+    const listed = unnormalized.slice(0, MAX_LISTED_ROWS).join(sep)
+    const more =
+      unnormalized.length > MAX_LISTED_ROWS
+        ? t('err.import.unnormalizedMore', { n: unnormalized.length })
+        : ''
+    warnings.push(t('err.import.unnormalized', { row: listed, more }))
   }
 
   // 支付方式归档成账户，供筛选、统计与详情页显示。重复写入无妨，读取按 id 去重。
@@ -628,8 +637,10 @@ export async function importBytes(
   const parser = sniffed.parser
   if (parser === null) {
     throw new Error(
-      `无法识别账单来源：${input.fileName}（最高嗅探置信度 ${sniffed.confidence}）。` +
-        '支持支付宝/微信导出、常见 App 导出的 csv/xlsx，以及银行流水。',
+      t('err.import.unknownSource', {
+        file: input.fileName,
+        confidence: sniffed.confidence,
+      }),
     )
   }
 

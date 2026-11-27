@@ -5,9 +5,10 @@
  * 这个月花了多少、花在哪、哪几笔值得注意。
  *
  * 所有数字来自 `summarizeEntries`——和「分析」页同一套确定性统计，
- * 不重新发明一遍加总逻辑。
+ * 不重新发明一遍加总逻辑。文字跟随界面语言。
  */
 
+import { t } from '../../i18n/strings'
 import { summarizeEntries } from '../insight'
 import { centsToYuan } from '../normalize/money'
 
@@ -32,7 +33,7 @@ function endOfMonth(month: string): string {
 }
 
 function amountText(cents: number): string {
-  return `${centsToYuan(cents)} 元`
+  return t('common.amountYuan', { amount: centsToYuan(cents) })
 }
 
 export function toMonthlyReport(
@@ -50,33 +51,39 @@ export function toMonthlyReport(
     ...(opts.generatedAt === undefined ? {} : { now: opts.generatedAt }),
   })
 
+  const categoryName = (id: string | undefined): string => {
+    if (id === undefined || id === '') return t('exp.uncategorized')
+    return categoryNames?.[id] ?? id
+  }
+  const party = (merchant: string): string => merchant || t('exp.report.noParty')
+
   const lines: string[] = []
   lines.push('---')
   lines.push('type: bz-bill-monthly')
   lines.push(`month: ${month}`)
   lines.push('---', '')
-  lines.push(`# ${month} 账单报告`, '')
+  lines.push(`# ${t('exp.report.title', { month })}`, '')
   lines.push(
-    `> 由 bz bill 生成：${summary.entryCount} 笔，${summary.activeDays} 天有支出。数字来自账本，可在「分析」页复核。`,
+    t('exp.report.intro', { count: summary.entryCount, days: summary.activeDays }),
     '',
   )
 
-  lines.push('## 收支', '')
-  lines.push('| 项目 | 金额 |')
+  lines.push(`## ${t('exp.col.flow')}`, '')
+  lines.push(`| ${t('exp.report.item')} | ${t('exp.col.amount')} |`)
   lines.push('| --- | --- |')
-  lines.push(`| 支出 | ${amountText(summary.expenseCents)} |`)
-  lines.push(`| 退款冲减 | ${amountText(summary.refundCents)} |`)
-  lines.push(`| 净支出 | ${amountText(summary.netExpenseCents)} |`)
-  lines.push(`| 收入 | ${amountText(summary.incomeCents)} |`)
-  lines.push(`| 日均净支出 | ${amountText(summary.avgDailyCents)} |`)
+  lines.push(`| ${t('flow.expense')} | ${amountText(summary.expenseCents)} |`)
+  lines.push(`| ${t('exp.report.refundDeduct')} | ${amountText(summary.refundCents)} |`)
+  lines.push(`| ${t('exp.col.netTotal')} | ${amountText(summary.netExpenseCents)} |`)
+  lines.push(`| ${t('flow.income')} | ${amountText(summary.incomeCents)} |`)
+  lines.push(`| ${t('exp.report.avgDaily')} | ${amountText(summary.avgDailyCents)} |`)
   lines.push('')
 
-  lines.push('## 花在哪', '')
+  lines.push(`## ${t('exp.report.where')}`, '')
   const categories = summary.categories.filter((item) => item.amountCents > 0).slice(0, 10)
   if (categories.length === 0) {
-    lines.push('这个月没有支出。', '')
+    lines.push(t('exp.report.noExpense'), '')
   } else {
-    lines.push('| 分类 | 金额 | 占比 |')
+    lines.push(`| ${t('exp.col.category')} | ${t('exp.col.amount')} | ${t('exp.report.share')} |`)
     lines.push('| --- | --- | --- |')
     for (const item of categories) {
       const name = categoryNames?.[item.categoryId] ?? item.categoryId
@@ -89,16 +96,18 @@ export function toMonthlyReport(
     lines.push('')
   }
 
-  lines.push('## 花给谁', '')
+  lines.push(`## ${t('exp.report.who')}`, '')
   const merchants = summary.merchants.filter((item) => item.netCents > 0).slice(0, 10)
   if (merchants.length === 0) {
-    lines.push('没有商户数据。', '')
+    lines.push(t('exp.report.noMerchant'), '')
   } else {
-    lines.push('| 商户 | 笔数 | 净额 |')
+    lines.push(
+      `| ${t('exp.col.merchant')} | ${t('exp.col.count')} | ${t('exp.col.net')} |`,
+    )
     lines.push('| --- | --- | --- |')
     for (const item of merchants) {
       lines.push(
-        `| ${escapeMarkdownCell(item.merchant || '（无对方）')} | ${item.count} | ${amountText(
+        `| ${escapeMarkdownCell(party(item.merchant))} | ${item.count} | ${amountText(
           item.netCents,
         )} |`,
       )
@@ -106,9 +115,9 @@ export function toMonthlyReport(
     lines.push('')
   }
 
-  lines.push('## 值得注意', '')
+  lines.push(`## ${t('exp.report.notice')}`, '')
   if (summary.anomalies.length === 0) {
-    lines.push('这个月没有发现异常。', '')
+    lines.push(t('exp.report.noAnomaly'), '')
   } else {
     for (const anomaly of summary.anomalies) lines.push(`- ${anomaly.text}`)
     lines.push('')
@@ -119,21 +128,22 @@ export function toMonthlyReport(
     const inMonth = entries
       .filter((entry) => entry.date >= from && entry.date <= to)
       .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-    lines.push('## 明细', '')
-    lines.push(`| 日期 | 商户 | 分类 | 金额 |`)
+    lines.push(`## ${t('exp.report.detail')}`, '')
+    lines.push(
+      `| ${t('exp.col.date')} | ${t('exp.col.merchant')} | ${t('exp.col.category')} | ${t('exp.col.amount')} |`,
+    )
     lines.push('| --- | --- | --- | --- |')
     for (const entry of inMonth.slice(0, detailLimit)) {
-      const categoryId = entry.subCategoryId ?? entry.categoryId
-      const name = categoryId === undefined ? '未分类' : categoryNames?.[categoryId] ?? categoryId
+      const name = categoryName(entry.subCategoryId ?? entry.categoryId)
       const sign = entry.flowType === 'income' || entry.flowType === 'refund' ? '+' : '-'
       lines.push(
-        `| ${entry.date} | ${escapeMarkdownCell(entry.merchant || '（无对方）')} | ${escapeMarkdownCell(
+        `| ${entry.date} | ${escapeMarkdownCell(party(entry.merchant))} | ${escapeMarkdownCell(
           name,
         )} | ${sign}${amountText(entry.amountCents)} |`,
       )
     }
     if (inMonth.length > detailLimit) {
-      lines.push('', `> 只列了最近 ${detailLimit} 笔，共 ${inMonth.length} 笔。`)
+      lines.push('', `> ${t('exp.report.detailLimit', { n: detailLimit, total: inMonth.length })}`)
     }
     lines.push('')
   }

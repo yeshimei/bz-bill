@@ -5,6 +5,8 @@
  * 所以损坏的 JSON、缺字段的旧记录都能单独测。
  */
 
+import { t } from '../../i18n/strings'
+
 export interface ChatMessageRecord {
   role: 'user' | 'assistant'
   content: string
@@ -31,16 +33,16 @@ const ROLES: ReadonlySet<string> = new Set(['user', 'assistant'])
 /** 从消息里取第一条用户提问当标题 */
 export function sessionTitle(messages: readonly ChatMessageRecord[]): string {
   const first = messages.find((message) => message.role === 'user')
-  if (first === undefined) return '新对话'
+  if (first === undefined) return t('chat.newTitle')
 
   // 压掉换行和连续空白：标题栏只有一行，带 \n 会撑出两行
   const flat = first.content.replace(/\s+/g, ' ').trim()
-  if (flat === '') return '新对话'
+  if (flat === '') return t('chat.newTitle')
   return flat.length <= MAX_TITLE ? flat : `${flat.slice(0, MAX_TITLE)}…`
 }
 
 export function createChatSession(id: string, at: string): ChatSession {
-  return { id, title: '新对话', createdAt: at, updatedAt: at, messages: [] }
+  return { id, title: t('chat.newTitle'), createdAt: at, updatedAt: at, messages: [] }
 }
 
 function isMessage(value: unknown): value is ChatMessageRecord {

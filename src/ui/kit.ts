@@ -10,6 +10,7 @@
 
 import { getIconIds, setIcon } from 'obsidian'
 
+import { t } from '../i18n/strings'
 import { avatarColor, initialOf } from './avatar'
 import { highlightRanges } from './highlight'
 
@@ -397,13 +398,13 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
           )
 
     if (visible.length === 0) {
-      menu.createDiv({ cls: 'bz-combo-empty', text: spec.emptyText ?? '没有匹配项' })
+      menu.createDiv({ cls: 'bz-combo-empty', text: spec.emptyText ?? t('kit.combo.empty') })
       if (spec.allowCustom === true && needle !== '') {
         // 空结果时把「新建」做成能点的按钮：只给一句提示，用户还得再回输入框按回车
         const custom = menu.createEl('button', { cls: 'bz-combo-custom' })
         custom.type = 'button'
         const raw = input.value.trim()
-        custom.setText(`＋ 新建「${raw}」`)
+        custom.setText(t('kit.combo.custom', { text: raw }))
         // mousedown 而不是 click：click 之前 input 已经 blur，菜单会被先关掉
         custom.addEventListener('mousedown', (event) => {
           event.preventDefault()

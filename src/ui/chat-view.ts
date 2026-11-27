@@ -21,7 +21,7 @@ import {
   type ChatMessageRecord,
   type ChatSession,
 } from '../core/chat/session'
-import { BUILTIN_CATEGORIES } from '../core/classify/index'
+import { t } from '../i18n/strings'
 import { summarizeEntries } from '../core/insight'
 import type { InsightSummary } from '../core/insight'
 import type BzBillPlugin from '../main'
@@ -30,23 +30,23 @@ import { button, icon, type IconName } from './kit'
 import { Pane, type ShellHost } from './pane'
 
 const SUGGESTIONS = [
-  '这个月钱主要花在哪了？',
-  '有哪些固定支出或订阅可以砍掉？',
-  '和上个月比，哪一类涨得最多？',
-  '哪几笔最值得回头看一眼？',
+  t('chat.suggest.spend'),
+  t('chat.suggest.subs'),
+  t('chat.suggest.compare'),
+  t('chat.suggest.review'),
 ]
 
 /** 历史浮层的分组：不按自然周，按「离现在多久」分，跨周也不会出现空组 */
 function historyGroupOf(iso: string): string {
   const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '更早'
+  if (Number.isNaN(date.getTime())) return t('insight.head.from')
 
   const now = new Date()
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const gap = startOfToday - date.getTime()
-  if (gap <= 0) return '今天'
-  if (gap < 7 * 24 * 60 * 60 * 1000) return '最近 7 天'
-  return '更早'
+  if (gap <= 0) return t('insight.head.to')
+  if (gap < 7 * 24 * 60 * 60 * 1000) return t('chat.recent7')
+  return t('insight.head.from')
 }
 
 function nowIso(): string {
@@ -187,8 +187,8 @@ export class ChatPane extends Pane {
     this.topEl = header
 
     const left = header.createDiv({ cls: 'bz-chat-id' })
-    left.createDiv({ cls: 'bz-eyebrow', text: 'AI 对话' })
-    this.headTitle = left.createDiv({ cls: 'bz-chat-title', text: this.current?.title ?? '新对话' })
+    left.createDiv({ cls: 'bz-eyebrow', text: t('chat.eyebrow') })
+    this.headTitle = left.createDiv({ cls: 'bz-chat-title', text: this.current?.title ?? t('chat.newTitle') })
     this.headMeta = left.createDiv({ cls: 'bz-chat-meta' })
 
     // 三个动作装进一条胶囊里，白色滑块跟着鼠标走——这是「动画框」的全部秘密
@@ -196,10 +196,10 @@ export class ChatPane extends Pane {
     // 滑块必须排在按钮前面：它靠 left / width 贴着按钮走，层级要压在按钮下面
     this.pipEl = actions.createSpan({ cls: 'bz-chat-pip' })
 
-    const newBtn = this.actionButton(actions, 'plus', '新对话')
+    const newBtn = this.actionButton(actions, 'plus', t('chat.newTitle'))
     newBtn.addEventListener('click', () => void this.newSession())
 
-    const historyBtn = this.actionButton(actions, 'clock', '历史')
+    const historyBtn = this.actionButton(actions, 'clock', t('chat.history.label'))
     this.historyBtn = historyBtn
     historyBtn.setAttribute('aria-expanded', 'false')
     this.historyCountEl = historyBtn.createSpan({ cls: 'bz-chat-act-count' })
@@ -210,7 +210,7 @@ export class ChatPane extends Pane {
 
     const moreBtn = actions.createEl('button', { cls: 'bz-chat-act is-icon' })
     moreBtn.type = 'button'
-    moreBtn.setAttribute('aria-label', '更多')
+    moreBtn.setAttribute('aria-label', t('nav.more'))
     icon(moreBtn, 'more')
     moreBtn.addEventListener('click', (event) => {
       event.stopPropagation()
@@ -254,8 +254,8 @@ export class ChatPane extends Pane {
       const keyed = this.plugin.settings.aiApiKey.trim() !== ''
       this.headMeta.setText(
         keyed
-          ? `${model} · ${count} 条消息 · 自动保存`
-          : '未配置 API Key，去 设置 → bz bill → AI 里填一个',
+          ? t('chat.metaLine', { model, n: count })
+          : t('chat.noKey'),
       )
       this.headMeta.toggleClass('is-warn', !keyed)
     }
@@ -282,13 +282,13 @@ export class ChatPane extends Pane {
     this.historyEl = panel
 
     const head = panel.createDiv({ cls: 'bz-chat-history-head' })
-    head.createSpan({ text: '历史会话' })
-    head.createSpan({ cls: 'bz-chat-history-hint', text: '自动保存' })
+    head.createSpan({ text: t('chat.history.title') })
+    head.createSpan({ cls: 'bz-chat-history-hint', text: t('chat.history.autosave') })
 
     const search = panel.createDiv({ cls: 'bz-chat-history-search' })
     icon(search, 'search')
     const input = search.createEl('input', { type: 'text' })
-    input.placeholder = '搜对话内容'
+    input.placeholder = t('chat.history.search')
     input.value = this.historyKeyword
     this.historySearchEl = input
     input.addEventListener('input', () => {
@@ -304,8 +304,8 @@ export class ChatPane extends Pane {
     this.historyListEl = panel.createDiv({ cls: 'bz-chat-history-list' })
 
     const foot = panel.createDiv({ cls: 'bz-chat-history-foot' })
-    foot.createSpan({ text: `共 ${this.sessions.length} 段对话` })
-    const fresh = foot.createEl('button', { text: '＋ 新建' })
+    foot.createSpan({ text: t('chat.history.count', { n: this.sessions.length }) })
+    const fresh = foot.createEl('button', { text: t('chat.history.new') })
     fresh.type = 'button'
     fresh.addEventListener('click', (event) => {
       event.stopPropagation()
@@ -329,7 +329,7 @@ export class ChatPane extends Pane {
     if (sessions.length === 0) {
       list.createDiv({
         cls: 'bz-chat-history-note',
-        text: keyword === '' ? '还没有对话' : '没有匹配的对话',
+        text: keyword === '' ? t('chat.history.empty') : t('chat.history.noMatch'),
       })
       return
     }
@@ -349,7 +349,7 @@ export class ChatPane extends Pane {
       item.createSpan({ cls: 'bz-chat-history-title', text: session.title })
       item.createSpan({ cls: 'bz-chat-history-time', text: dateText(session.updatedAt) })
       const filled = session.messages.filter((message) => message.content !== '').length
-      item.createSpan({ cls: 'bz-chat-history-meta', text: `${filled} 条消息` })
+      item.createSpan({ cls: 'bz-chat-history-meta', text: t('chat.history.messages', { n: filled }) })
       item.addEventListener('click', () => this.switchSession(session))
     }
   }
@@ -374,14 +374,14 @@ export class ChatPane extends Pane {
     const menu = header.createDiv({ cls: 'bz-chat-more bz-hidden' })
     this.moreMenuEl = menu
 
-    const clear = menu.createEl('button', { text: '清空当前对话' })
+    const clear = menu.createEl('button', { text: t('chat.more.clear') })
     clear.type = 'button'
     clear.addEventListener('click', () => {
       this.toggleMore(false)
       void this.clearSession()
     })
 
-    const copy = menu.createEl('button', { text: '复制最后一条回答' })
+    const copy = menu.createEl('button', { text: t('chat.more.copyLast') })
     copy.type = 'button'
     copy.addEventListener('click', () => {
       this.toggleMore(false)
@@ -403,7 +403,7 @@ export class ChatPane extends Pane {
    */
   private switchSession(session: ChatSession): void {
     if (this.busy) {
-      new Notice('正在回答，先等这一段说完')
+      new Notice(t('chat.busy'))
       return
     }
 
@@ -420,13 +420,13 @@ export class ChatPane extends Pane {
       .reverse()
       .find((message) => message.role === 'assistant' && message.content.trim() !== '')
     if (last === undefined) {
-      new Notice('还没有可复制的回答')
+      new Notice(t('chat.more.noAnswer'))
       return
     }
 
     await navigator.clipboard.writeText(last.content).then(
-      () => new Notice('已复制'),
-      () => new Notice('复制失败，请手动选择文本'),
+      () => new Notice(t('chat.copied')),
+      () => new Notice(t('chat.copyFail')),
     )
   }
 
@@ -484,10 +484,10 @@ export class ChatPane extends Pane {
     const badge = box.createDiv({ cls: 'bz-chat-hello-icon' })
     icon(badge, 'message')
 
-    box.createDiv({ cls: 'bz-chat-hello-title', text: '问账本' })
+    box.createDiv({ cls: 'bz-chat-hello-title', text: t('chat.hello.title') })
     box.createDiv({
       cls: 'bz-chat-hello-desc',
-      text: '数字由本地代码先算好再交给模型，回答只解释、不改账。会话会自动保存，随时可以翻回来。',
+      text: t('chat.hello.desc'),
     })
 
     const chips = box.createDiv({ cls: 'bz-chat-hello-chips' })
@@ -503,7 +503,7 @@ export class ChatPane extends Pane {
 
     box.createDiv({
       cls: 'bz-chat-hello-foot',
-      text: 'Enter 发送 · Shift + Enter 换行 · 回答基于当前账本的汇总数字',
+      text: t('chat.composeHint'),
     })
   }
 
@@ -547,12 +547,12 @@ export class ChatPane extends Pane {
     const foot = content.createDiv({ cls: 'bz-msg-foot' })
     foot.createSpan({ cls: 'bz-msg-time', text: clockText(message.at) })
     if (message.content !== '') {
-      const copy = foot.createEl('button', { cls: 'bz-msg-tool', text: '复制' })
+      const copy = foot.createEl('button', { cls: 'bz-msg-tool', text: t('chat.copy') })
       copy.type = 'button'
       copy.addEventListener('click', () => {
         void navigator.clipboard.writeText(message.content).then(
-          () => new Notice('已复制'),
-          () => new Notice('复制失败，请手动选择文本'),
+          () => new Notice(t('chat.copied')),
+          () => new Notice(t('chat.copyFail')),
         )
       })
     }
@@ -588,17 +588,17 @@ export class ChatPane extends Pane {
     const input = box.createEl('textarea', { cls: 'bz-chat-input' })
     // 默认三行：一句话的提问不用先点一下才看得见输入区，长问题也有地方写
     input.rows = 3
-    input.placeholder = '问点什么，比如「这个月哪几笔最该省」'
+    input.placeholder = t('chat.placeholder')
     this.inputEl = input
     this.autosize(input)
 
     input.addEventListener('input', () => this.autosize(input))
 
     const tools = box.createDiv({ cls: 'bz-chat-tools' })
-    tools.createDiv({ cls: 'bz-chat-compose-hint', text: '统计由本地算，回答不联网写库' })
+    tools.createDiv({ cls: 'bz-chat-compose-hint', text: t('chat.localOnly') })
 
     this.stopBtn = button(tools, {
-      label: '停止',
+      label: t('chat.btn.stop'),
       icon: 'stop',
       variant: 'quiet',
       cls: 'bz-chat-stop bz-hidden',
@@ -606,7 +606,7 @@ export class ChatPane extends Pane {
     })
 
     this.sendBtn = button(tools, {
-      label: '发送',
+      label: t('chat.btn.send'),
       icon: 'send',
       variant: 'accent',
       onClick: () => this.submit(),
@@ -695,9 +695,9 @@ export class ChatPane extends Pane {
       placeholder.content = this.stopped ? this.streamText : result.answer
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      placeholder.content = `没能回答：${message}`
+      placeholder.content = t('chat.fail.noAnswer', { reason: message })
       this.streamEl?.addClass('is-error')
-      new Notice(`AI 回答失败：${message}`)
+      new Notice(t('chat.fail.error', { reason: message }))
     } finally {
       this.busy = false
       this.stopped = false
@@ -733,19 +733,19 @@ export class ChatPane extends Pane {
       // 模型没点图就替它点一张：问「钱花哪了」只回一段文字，是最常见的失望
       if (!hadChart) this.appendFallbackChart(el, question)
     } else {
-      el.setText('（没有内容）')
+      el.setText(t('chat.emptyAnswer'))
     }
 
     const contentEl = el.parentElement?.parentElement
     if (contentEl !== null && contentEl !== undefined) {
       const foot = contentEl.querySelector('.bz-msg-foot')
       if (foot !== null) {
-        const copy = foot.createEl('button', { cls: 'bz-msg-tool', text: '复制' })
+        const copy = foot.createEl('button', { cls: 'bz-msg-tool', text: t('chat.copy') })
         copy.type = 'button'
         copy.addEventListener('click', () => {
           void navigator.clipboard.writeText(record.content).then(
-            () => new Notice('已复制'),
-            () => new Notice('复制失败，请手动选择文本'),
+            () => new Notice(t('chat.copied')),
+            () => new Notice(t('chat.copyFail')),
           )
         })
       }
@@ -759,7 +759,7 @@ export class ChatPane extends Pane {
     this.stopped = true
     this.stopBtn?.addClass('bz-hidden')
     this.sendBtn?.removeClass('bz-hidden')
-    new Notice('已停止，已收到的部分会保留')
+    new Notice(t('chat.stopped'))
   }
 
   private setBusy(busy: boolean): void {
@@ -780,7 +780,7 @@ export class ChatPane extends Pane {
 
   private categoryNames(): Record<string, string> {
     const names: Record<string, string> = {}
-    for (const category of BUILTIN_CATEGORIES) names[category.id] = category.name
+    for (const category of this.plugin.allCategories()) names[category.id] = category.name
     return names
   }
 
@@ -853,7 +853,7 @@ export class ChatPane extends Pane {
 
   private async newSession(): Promise<void> {
     if (this.busy) {
-      new Notice('正在回答，先等这一段说完')
+      new Notice(t('chat.busy'))
       return
     }
     // 当前会话还是空的就别再开一个，否则点两下会堆出一串空会话
@@ -868,17 +868,17 @@ export class ChatPane extends Pane {
 
   private async clearSession(): Promise<void> {
     if (this.busy) {
-      new Notice('正在回答，先等这一段说完')
+      new Notice(t('chat.busy'))
       return
     }
     if (this.current === null || this.current.messages.length === 0) return
 
     this.current.messages = []
-    this.current.title = '新对话'
+    this.current.title = t('chat.newTitle')
     this.current.updatedAt = nowIso()
     this.sessions = upsertChatSession(this.sessions, this.current)
     await this.plugin.saveChatSessions(this.sessions)
     this.render()
-    new Notice('已清空当前对话')
+    new Notice(t('chat.cleared'))
   }
 }

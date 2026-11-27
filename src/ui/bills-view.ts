@@ -30,6 +30,7 @@ import {
   setAllCollapsed,
   toggleMonth,
 } from './fold'
+import { t, type MsgKey } from '../i18n/strings'
 import { formatCents, formatShortTime, formatSigned, sourceName } from './format'
 import { button, createPage, emptyState, icon, pageHead } from './kit'
 import type { IconName } from './kit'
@@ -38,27 +39,35 @@ import { Pane, type ShellHost } from './pane'
 type FlowFilter = 'all' | 'expense' | 'income' | 'other' | 'reimburse'
 
 const FILTERS: readonly { value: FlowFilter; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: 'expense', label: '支出' },
-  { value: 'income', label: '收入' },
-  { value: 'other', label: '不计收支' },
-  { value: 'reimburse', label: '待报销' },
+  { value: 'all', label: t('bills.filter.all') },
+  { value: 'expense', label: t('settings.categories.kind.expense') },
+  { value: 'income', label: t('settings.categories.kind.income') },
+  { value: 'other', label: t('bills.filter.other') },
+  { value: 'reimburse', label: t('detail.reimb.pending') },
 ]
 
-const DIMS: readonly { value: PeriodDim; label: string }[] = [
-  { value: 'day', label: '日' },
-  { value: 'month', label: '月' },
-  { value: 'year', label: '年' },
+const DIMS: readonly { value: PeriodDim; labelKey: MsgKey }[] = [
+  { value: 'day', labelKey: 'bills.dim.day' },
+  { value: 'month', labelKey: 'bills.dim.month' },
+  { value: 'year', labelKey: 'bills.dim.year' },
 ]
 
 const FLOW_LABEL: Record<FlowType, string> = {
-  expense: '支出',
-  income: '收入',
-  refund: '退款',
-  transfer: '转账',
+  expense: t('settings.categories.kind.expense'),
+  income: t('settings.categories.kind.income'),
+  refund: t('flow.refund'),
+  transfer: t('settings.categories.kind.transfer'),
 }
 
-const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const WEEK_NAMES = [
+  t('bills.weekday.sun'),
+  t('bills.weekday.mon'),
+  t('bills.weekday.tue'),
+  t('bills.weekday.wed'),
+  t('bills.weekday.thu'),
+  t('bills.weekday.fri'),
+  t('bills.weekday.sat'),
+]
 
 /** 折叠是界面状态，不进账本、不跟仓库同步 */
 const FOLD_STORAGE_KEY = 'bz-bill:year-fold'
@@ -70,7 +79,7 @@ function signedCents(cents: number): string {
 
 function dayNameOf(date: string): string {
   const [, month, day] = date.split('-')
-  return `${Number(month)}月${Number(day)}日`
+  return t('bills.dateLabel', { month: Number(month), day: Number(day) })
 }
 
 function weekNameOf(date: string): string {
@@ -135,11 +144,11 @@ export class BillsPane extends Pane {
       this.renderHead(page, null)
       emptyState(page, {
         icon: 'wallet',
-        title: '还没有账目',
-        desc: '先在审核页导入账单并确认入库。导进来的每一笔都可以在这里按日、按月、按年翻。',
+        title: t('bills.empty.title'),
+        desc: t('bills.head.emptyDesc2'),
         actions: (host) => {
           button(host, {
-            label: '去导入账单',
+            label: t('bills.empty.action'),
             variant: 'ink',
             onClick: () => void this.host.go('review'),
           })
@@ -170,10 +179,10 @@ export class BillsPane extends Pane {
   private renderHead(page: HTMLElement, periodEntries: Entry[] | null, total = 0): void {
     if (periodEntries === null) {
       pageHead(page, {
-        eyebrow: '账单',
-        title: '账本还是空的。',
+        eyebrow: t('nav.bills'),
+        title: t('bills.head.emptyTitle'),
         accent: '',
-        lede: '导入一次账单之后，这里按日、按月、按年都能翻，收入、支出、退款各自归位。',
+        lede: t('bills.head.emptyLede2'),
       })
       return
     }
@@ -182,16 +191,20 @@ export class BillsPane extends Pane {
     const activeDays = Math.max(1, totals.activeDays)
     const avg = Math.round(totals.netExpenseCents / activeDays)
     const title =
-      this.dim === 'day' ? '这一天，' : this.dim === 'year' ? '这一年，' : '这个月，'
+      this.dim === 'day'
+        ? t('bills.head.titleDay')
+        : this.dim === 'year'
+          ? t('bills.head.titleYear')
+          : t('bills.head.titleMonth')
 
     pageHead(page, {
-      eyebrow: `全部账本 ${total} 笔 · ${periodLabel(this.dim, this.anchor)}`,
+      eyebrow: t('bills.dim.allLabel', { n: total, period: periodLabel(this.dim, this.anchor) }),
       title,
-      accent: `花了 ${formatCents(totals.netExpenseCents)}。`,
+      accent: t('bills.head.spentAccent', { amount: formatCents(totals.netExpenseCents) }),
       lede: `按有支出的日子算日均 ${formatCents(avg)} 元；收入 ${formatCents(
         totals.incomeCents,
       )} 元，结余 ${signedCents(totals.balanceCents)} 元。${
-        this.dim === 'year' ? '下面按月看，点月份进月视图。' : '下面按日分组，可搜索、可点开改。'
+        this.dim === 'year' ? t('bills.head.ledeMonth') : t('bills.head.ledeDay')
       }`,
     })
   }
@@ -209,7 +222,7 @@ export class BillsPane extends Pane {
     for (const item of DIMS) {
       const tab = seg.createEl('button', {
         cls: item.value === this.dim ? 'is-active' : '',
-        text: item.label,
+        text: t(item.labelKey),
       })
       tab.type = 'button'
       tab.addEventListener('click', () => {
@@ -227,7 +240,7 @@ export class BillsPane extends Pane {
 
     const prev = nav.createEl('button', { cls: 'bz-period-arrow', text: '‹' })
     prev.type = 'button'
-    prev.setAttribute('aria-label', '上一段')
+    prev.setAttribute('aria-label', t('bills.dim.prev'))
     prev.addEventListener('click', () => this.step(-1))
 
     const label = nav.createEl('button', {
@@ -239,7 +252,7 @@ export class BillsPane extends Pane {
 
     const next = nav.createEl('button', { cls: 'bz-period-arrow', text: '›' })
     next.type = 'button'
-    next.setAttribute('aria-label', '下一段')
+    next.setAttribute('aria-label', t('bills.dim.next'))
     next.addEventListener('click', () => this.step(1))
 
     this.renderPeriodActions(bar)
@@ -268,14 +281,14 @@ export class BillsPane extends Pane {
       element.setAttribute('aria-label', text)
       element.setAttribute('title', text)
     }
-    action('导出', 'download', () => void this.exportAll())
-    action('月报', 'receipt', () => void this.exportReport())
-    action('分析', 'chart', () => void this.host.go('insight'), true)
+    action(t('bills.btn.export'), 'download', () => void this.exportAll())
+    action(t('bills.btn.report'), 'receipt', () => void this.exportReport())
+    action(t('nav.insight'), 'chart', () => void this.host.go('insight'), true)
 
     const more = bar.createDiv({ cls: 'bz-period-more' })
     const toggle = more.createEl('button', { cls: 'bz-period-more-btn', text: '⋯' })
     toggle.type = 'button'
-    toggle.setAttribute('aria-label', '更多操作')
+    toggle.setAttribute('aria-label', t('detail.moreActions'))
 
     const menu = more.createDiv({ cls: 'bz-period-more-menu' })
     const close = (event: MouseEvent): void => {
@@ -293,9 +306,9 @@ export class BillsPane extends Pane {
         run()
       })
     }
-    item('导出', 'download', () => void this.exportAll())
-    item('月报', 'receipt', () => void this.exportReport())
-    item('分析', 'chart', () => void this.host.go('insight'))
+    item(t('bills.btn.export'), 'download', () => void this.exportAll())
+    item(t('bills.btn.report'), 'receipt', () => void this.exportReport())
+    item(t('nav.insight'), 'chart', () => void this.host.go('insight'))
 
     toggle.addEventListener('click', (event) => {
       event.stopPropagation()
@@ -367,7 +380,7 @@ export class BillsPane extends Pane {
       this.renderMonthPicker(pop, entries)
     })
 
-    yearRow.createSpan({ cls: 'bz-period-year-label', text: `${this.pickerYear} 年` })
+    yearRow.createSpan({ cls: 'bz-period-year-label', text: t('bills.yearLabel', { year: this.pickerYear }) })
 
     const next = yearRow.createEl('button', { cls: 'bz-period-year-arrow', text: '›' })
     next.type = 'button'
@@ -383,7 +396,7 @@ export class BillsPane extends Pane {
       const active = month === this.anchor.month && this.pickerYear === this.anchor.year
       const button = grid.createEl('button', {
         cls: active ? 'is-active' : '',
-        text: `${month} 月`,
+        text: t('bills.monthLabel', { month }),
       })
       button.type = 'button'
       button.addEventListener('click', () => {
@@ -404,8 +417,8 @@ export class BillsPane extends Pane {
         cls: year === this.anchor.year ? 'is-active' : '',
       })
       button.type = 'button'
-      button.createSpan({ text: `${year} 年` })
-      button.createSpan({ cls: 'bz-period-year-hint', text: `${count} 笔` })
+      button.createSpan({ text: t('bills.yearLabel', { year }) })
+      button.createSpan({ cls: 'bz-period-year-hint', text: t('bills.countLabel', { n: count }) })
       button.addEventListener('click', () => {
         this.anchor = { year, month: this.anchor.month, day: 1 }
         this.categoryFilter = null
@@ -434,7 +447,7 @@ export class BillsPane extends Pane {
 
     head.createSpan({
       cls: 'bz-period-year-label',
-      text: `${this.anchor.year} 年 ${this.anchor.month} 月`,
+      text: t('bills.anchorLabel', { year: this.anchor.year, month: this.anchor.month }),
     })
 
     const nextButton = head.createEl('button', { cls: 'bz-period-year-arrow', text: '›' })
@@ -442,7 +455,15 @@ export class BillsPane extends Pane {
     nextButton.addEventListener('click', () => shiftMonth(1))
 
     const weekHead = pop.createDiv({ cls: 'bz-period-week' })
-    for (const name of ['一', '二', '三', '四', '五', '六', '日']) {
+    for (const name of [
+    t('bills.axis.mon'),
+    t('bills.axis.tue'),
+    t('bills.axis.wed'),
+    t('bills.axis.thu'),
+    t('bills.axis.fri'),
+    t('bills.axis.sat'),
+    t('bills.axis.sun'),
+  ]) {
       weekHead.createSpan({ text: name })
     }
 
@@ -479,15 +500,15 @@ export class BillsPane extends Pane {
 
     const items = buckets.expense.map((bucket) => ({
       id: bucket.categoryId,
-      label: this.plugin.categoryById(bucket.categoryId)?.name ?? '其他',
+      label: this.plugin.categoryById(bucket.categoryId)?.name ?? t('bills.month.other'),
       cents: bucket.amountCents,
     }))
     if (buckets.incomeCents > 0) {
-      items.push({ id: 'income', label: '收入', cents: buckets.incomeCents })
+      items.push({ id: 'income', label: t('settings.categories.kind.income'), cents: buckets.incomeCents })
     }
 
     if (items.length === 0) {
-      wrap.createSpan({ cls: 'bz-muted', text: '这一段没有支出' })
+      wrap.createSpan({ cls: 'bz-muted', text: t('bills.cat.noExpense') })
       return
     }
 
@@ -512,7 +533,7 @@ export class BillsPane extends Pane {
     if (items.length > 4) {
       const more = wrap.createEl('button', { cls: 'bz-chip bz-chip-more' })
       more.type = 'button'
-      more.textContent = this.chipsExpanded ? '收起' : `更多 ${items.length - 4} 类`
+      more.textContent = this.chipsExpanded ? t('bills.cat.collapse') : t('bills.cat.more', { n: items.length - 4 })
       more.addEventListener('click', () => {
         this.chipsExpanded = !this.chipsExpanded
         void this.render()
@@ -527,15 +548,15 @@ export class BillsPane extends Pane {
     const rows = this.currentRows(periodEntries)
     const label =
       this.categoryFilter === 'income'
-        ? '收入'
-        : this.plugin.categoryById(this.categoryFilter)?.name ?? '其他'
+        ? t('settings.categories.kind.income')
+        : this.plugin.categoryById(this.categoryFilter)?.name ?? t('bills.month.other')
     bar.createSpan({
       cls: 'bz-filter-text',
-      text: `只看 ${periodLabel(this.dim, this.anchor)} · ${label} · ${rows.length} 笔`,
+      text: t('bills.filter.only', { period: periodLabel(this.dim, this.anchor), label, n: rows.length }),
     })
 
     button(bar, {
-      label: '清除',
+      label: t('bills.filter.clear'),
       size: 'sm',
       variant: 'quiet',
       onClick: () => {
@@ -552,7 +573,7 @@ export class BillsPane extends Pane {
     const search = toolbar.createEl('label', { cls: 'bz-search' })
     icon(search, 'search')
     const input = search.createEl('input', { type: 'text' })
-    input.placeholder = '搜索商户、备注、金额'
+    input.placeholder = t('bills.search.placeholder')
     input.value = this.keyword
     input.addEventListener('input', () => {
       this.keyword = input.value
@@ -573,7 +594,7 @@ export class BillsPane extends Pane {
     }
 
     button(toolbar, {
-      label: this.selectMode ? '退出批量' : '批量改分类',
+      label: this.selectMode ? t('bills.batch.exit') : t('bills.batch.enter'),
       size: 'sm',
       variant: 'quiet',
       onClick: () => {
@@ -620,11 +641,11 @@ export class BillsPane extends Pane {
     if (rows.length === 0) {
       emptyState(container, {
         icon: 'search',
-        title: this.categoryFilter !== null ? '这一类在这段里没有记录' : '这一段没有账目',
+        title: this.categoryFilter !== null ? t('bills.empty.categoryTitle') : t('bills.empty.periodTitle'),
         desc:
           this.categoryFilter !== null
-            ? '点上面的「清除」，或者换个期间再看看。'
-            : '换个期间、换个关键词，或者把筛选切回「全部」。',
+            ? t('bills.empty.categoryDesc')
+            : t('bills.empty.periodDesc'),
       })
       return
     }
@@ -656,7 +677,9 @@ export class BillsPane extends Pane {
     const net = totals.netExpenseCents
     head.createSpan({
       cls: 'bz-day-total',
-      text: net !== 0 ? `支出 ${formatCents(net)}` : `收入 ${formatCents(totals.incomeCents)}`,
+      text: net !== 0
+        ? t('bills.dayNet', { amount: formatCents(net) })
+        : t('bills.dayIncome', { amount: formatCents(totals.incomeCents) }),
     })
 
     for (const entry of entries) this.renderBill(section, entry)
@@ -689,7 +712,7 @@ export class BillsPane extends Pane {
 
     const main = row.createDiv({ cls: 'bz-bill-main' })
     const name = main.createDiv({ cls: 'bz-bill-name' })
-    name.createSpan({ text: entry.merchant || '（无对方）' })
+    name.createSpan({ text: entry.merchant || t('home.noMerchant') })
     name.createSpan({ cls: 'bz-src', text: sourceName(entry.sourceRef.source) })
 
     const sub = main.createDiv({ cls: 'bz-bill-sub' })
@@ -697,7 +720,7 @@ export class BillsPane extends Pane {
     sub.createSpan({ cls: 'bz-sep' })
     const categoryId = entry.subCategoryId ?? entry.categoryId
     sub.createSpan({
-      text: categoryId ? (this.plugin.categoryById(categoryId)?.name ?? '未分类') : '未分类',
+      text: categoryId ? (this.plugin.categoryById(categoryId)?.name ?? t('home.uncategorized')) : t('home.uncategorized'),
     })
 
     // 标签与报销：出差垫付这类账不改变收支，但需要一眼看出「还没报」
@@ -705,9 +728,9 @@ export class BillsPane extends Pane {
       sub.createSpan({ cls: 'bz-bill-tag', text: `#${tag}` })
     }
     if (entry.reimbursement === 'pending') {
-      sub.createSpan({ cls: 'bz-bill-tag is-warn', text: '待报销' })
+      sub.createSpan({ cls: 'bz-bill-tag is-warn', text: t('detail.reimb.pending') })
     } else if (entry.reimbursement === 'done') {
-      sub.createSpan({ cls: 'bz-bill-tag is-done', text: '已报销' })
+      sub.createSpan({ cls: 'bz-bill-tag is-done', text: t('detail.reimb.done') })
     }
 
     const amount = row.createDiv({
@@ -734,14 +757,14 @@ export class BillsPane extends Pane {
 
     const chart = container.createDiv({ cls: 'bz-year-chart' })
     const chartHead = chart.createDiv({ cls: 'bz-year-chart-head' })
-    chartHead.createSpan({ cls: 'bz-year-chart-title', text: '每月支出' })
-    chartHead.createSpan({ cls: 'bz-year-chart-hint', text: '点柱子进那个月' })
+    chartHead.createSpan({ cls: 'bz-year-chart-title', text: t('bills.chart.monthTitle') })
+    chartHead.createSpan({ cls: 'bz-year-chart-hint', text: t('bills.chart.monthHint') })
 
     const bars = chart.createDiv({ cls: 'bz-year-bars' })
     for (const bucket of buckets) {
       const button = bars.createEl('button', { cls: 'bz-year-bar' })
       button.type = 'button'
-      button.title = `${bucket.month} 月 · 支出 ${formatCents(bucket.expenseCents)}`
+      button.title = t('bills.monthRow', { month: bucket.month, amount: formatCents(bucket.expenseCents) })
       const fill = button.createEl('i')
       fill.style.height =
         bucket.expenseCents > 0
@@ -763,15 +786,15 @@ export class BillsPane extends Pane {
     if (ranked.length > 0) {
       const section = container.createDiv({ cls: 'bz-year-rank' })
       const head = section.createDiv({ cls: 'bz-year-chart-head' })
-      head.createSpan({ cls: 'bz-year-chart-title', text: '花在哪' })
-      head.createSpan({ cls: 'bz-year-chart-hint', text: '按净额，已冲减退款' })
+      head.createSpan({ cls: 'bz-year-chart-title', text: t('insight.cat.title') })
+      head.createSpan({ cls: 'bz-year-chart-hint', text: t('insight.cat.hint') })
 
       const top = ranked[0]?.amountCents ?? 1
       for (const item of ranked) {
         const row = section.createDiv({ cls: 'bz-rank-row' })
         row.createSpan({
           cls: 'bz-rank-name',
-          text: this.plugin.categoryById(item.categoryId)?.name ?? '其他',
+          text: this.plugin.categoryById(item.categoryId)?.name ?? t('bills.month.other'),
         })
         const track = row.createDiv({ cls: 'bz-rank-track' })
         const fill = track.createDiv({ cls: 'bz-rank-fill' })
@@ -783,18 +806,18 @@ export class BillsPane extends Pane {
     // 月份行：点整行展开这个月的明细，右侧箭头进月视图
     const table = container.createDiv({ cls: 'bz-year-months' })
     const head = table.createDiv({ cls: 'bz-year-chart-head' })
-    head.createSpan({ cls: 'bz-year-chart-title', text: '按月' })
+    head.createSpan({ cls: 'bz-year-chart-title', text: t('bills.dim.byMonth') })
 
     const actions = head.createDiv({ cls: 'bz-year-month-actions' })
     const expandAll = button(actions, {
-      label: '全部展开',
+      label: t('bills.month.expandAll'),
       size: 'sm',
       variant: 'quiet',
       cls: 'bz-fold-btn',
       onClick: () => this.setAllFolded(false),
     })
     const collapseAll = button(actions, {
-      label: '全部收起',
+      label: t('bills.month.collapseAll'),
       size: 'sm',
       variant: 'quiet',
       cls: 'bz-fold-btn',
@@ -838,12 +861,12 @@ export class BillsPane extends Pane {
 
     const caret = row.createSpan({ cls: 'bz-year-month-caret' })
     icon(caret, 'chevron-down')
-    row.createSpan({ cls: 'bz-year-month-name', text: `${bucket.month} 月` })
+    row.createSpan({ cls: 'bz-year-month-name', text: t('bills.monthLabel', { month: bucket.month }) })
     row.createSpan({
       cls: 'bz-year-month-meta',
       text:
-        `${bucket.count} 笔` +
-        (bucket.incomeCents > 0 ? ` · 收入 ${formatCents(bucket.incomeCents)}` : ''),
+        t('bills.countLabel', { n: bucket.count }) +
+        (bucket.incomeCents > 0 ? t('bills.monthRowIncome', { amount: formatCents(bucket.incomeCents) }) : ''),
     })
     row.createSpan({
       cls: 'bz-year-month-amount',
@@ -852,8 +875,8 @@ export class BillsPane extends Pane {
 
     const enter = row.createEl('button', { cls: 'bz-year-month-enter', text: '→' })
     enter.type = 'button'
-    enter.setAttribute('aria-label', `进入 ${bucket.month} 月`)
-    enter.title = `只看 ${bucket.month} 月`
+    enter.setAttribute('aria-label', t('bills.dim.enter', { month: bucket.month }))
+    enter.title = t('bills.dim.onlyMonth', { month: bucket.month })
     enter.addEventListener('click', (event) => {
       event.stopPropagation()
       this.openMonth(year, bucket.month)
@@ -872,7 +895,7 @@ export class BillsPane extends Pane {
     const monthText = String(bucket.month).padStart(2, '0')
     const monthEntries = rows.filter((entry) => entry.date.slice(5, 7) === monthText)
     if (monthEntries.length === 0) {
-      inner.createDiv({ cls: 'bz-muted', text: '这个月没有记录' })
+      inner.createDiv({ cls: 'bz-muted', text: t('bills.month.empty') })
     } else {
       for (const entry of monthEntries) this.renderBill(inner, entry)
     }
@@ -963,31 +986,31 @@ export class BillsPane extends Pane {
 
     const rows = this.currentRows(periodEntries)
     const bar = page.createDiv({ cls: 'bz-batch-ops' })
-    const count = bar.createSpan({ cls: 'bz-batch-count', text: `已选 ${this.selected.size} 笔` })
+    const count = bar.createSpan({ cls: 'bz-batch-count', text: t('bills.batch.selected', { n: this.selected.size }) })
 
     const select = bar.createEl('select', { cls: 'bz-input bz-batch-cat' })
     fillCategoryOptions(select, this.plugin.allCategories())
 
     button(bar, {
-      label: '全选当前列表',
+      label: t('bills.batch.selectAll'),
       size: 'sm',
       variant: 'quiet',
       onClick: () => {
         for (const entry of rows) this.selected.add(entry.id)
-        count.setText(`已选 ${this.selected.size} 笔`)
+        count.setText(t('bills.batch.selected', { n: this.selected.size }))
         void this.render()
       },
     })
 
     button(bar, {
-      label: '应用到选中',
+      label: t('bills.batch.apply'),
       size: 'sm',
       variant: 'ink',
       disabled: this.selected.size === 0,
       onClick: () => {
         const picked = this.plugin.categoryById(select.value)
         if (picked === undefined) {
-          new Notice('先选一个分类')
+          new Notice(t('bills.batch.noCategory'))
           return
         }
         const patch = picked.parentId
@@ -999,7 +1022,7 @@ export class BillsPane extends Pane {
           await this.plugin.repo.updateEntries(
             [...this.selected].map((id) => ({ id, patch })),
           )
-          new Notice(`已把 ${this.selected.size} 笔改为「${picked.name}」`)
+          new Notice(t('bills.batch.renamed', { n: this.selected.size, name: picked.name }))
           this.selected.clear()
           this.selectMode = false
           await this.render()
@@ -1018,7 +1041,7 @@ export class BillsPane extends Pane {
   private async exportReport(): Promise<void> {
     const all = await this.plugin.repo.listEntries()
     if (all.length === 0) {
-      new Notice('还没有可以写报告的数据')
+      new Notice(t('bills.notice.noReport'))
       return
     }
 
@@ -1033,17 +1056,17 @@ export class BillsPane extends Pane {
     try {
       const markdown = toMonthlyReport(all, month, { categoryNameMap, detailLimit: 200 })
       const folder = '账单/报告'
-      if (!(await this.app.vault.adapter.exists('账单'))) {
-        await this.app.vault.adapter.mkdir('账单')
+      if (!(await this.app.vault.adapter.exists(t('nav.bills')))) {
+        await this.app.vault.adapter.mkdir(t('nav.bills'))
       }
       if (!(await this.app.vault.adapter.exists(folder))) {
         await this.app.vault.adapter.mkdir(folder)
       }
       const path = `${folder}/${month}.md`
       await this.app.vault.adapter.write(path, markdown)
-      new Notice(`月报已写入 ${path}`)
+      new Notice(t('bills.notice.reportWritten', { path }))
     } catch (error) {
-      new Notice(`月报生成失败：${error instanceof Error ? error.message : String(error)}`)
+      new Notice(t('bills.notice.reportFail2', { reason: error instanceof Error ? error.message : String(error) }))
     }
   }
 
@@ -1058,7 +1081,7 @@ export class BillsPane extends Pane {
         : all
 
     if (scoped.length === 0) {
-      new Notice('当前筛选没有可导出的账目')
+      new Notice(t('bills.notice.noExport'))
       return
     }
     try {
@@ -1066,7 +1089,7 @@ export class BillsPane extends Pane {
       for (const category of this.plugin.allCategories()) categoryNameMap[category.id] = category.name
       // 账户名要从库里读：只映射 external 会让导出文件里出现 acct_wechat_wallet
       // 这类内部 ID，用户拿到 md / csv 根本看不懂
-      const accountNameMap: Record<string, string> = { external: '未识别' }
+      const accountNameMap: Record<string, string> = { external: t('settings.account.kind.external') }
       for (const account of await this.plugin.repo.listAccounts()) {
         accountNameMap[account.id] = account.name
       }
@@ -1101,9 +1124,9 @@ export class BillsPane extends Pane {
         await this.app.vault.adapter.write(path, content)
       }
 
-      new Notice(`已导出 ${scoped.length} 笔、${files.size} 个文件到 账单/`)
+      new Notice(t('bills.notice.exported2', { n: scoped.length, files: files.size, folder: '账单' }))
     } catch (error) {
-      new Notice(`导出失败：${error instanceof Error ? error.message : String(error)}`)
+      new Notice(t('bills.notice.exportFail2', { reason: error instanceof Error ? error.message : String(error) }))
     }
   }
 }

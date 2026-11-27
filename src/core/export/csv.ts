@@ -5,6 +5,7 @@
  * 字段里的逗号、双引号、换行按 RFC 4180 转义。
  */
 
+import { t } from '../../i18n/strings'
 import type { Entry } from '../model/types'
 import {
   accountLabel,
@@ -23,12 +24,24 @@ export interface CsvExportOptions {
   accountNameMap?: Record<string, string>
 }
 
-const HEADER = ['日期', '金额', '收支', '分类', '商户', '账户', '来源', '备注']
+/** 表头跟随界面语言：英文用户拿去求和，列名得看得懂 */
+function headerRow(): string[] {
+  return [
+    t('exp.col.date'),
+    t('exp.col.amount'),
+    t('exp.col.flow'),
+    t('exp.col.category'),
+    t('exp.col.merchant'),
+    t('exp.col.account'),
+    t('exp.col.source'),
+    t('exp.col.note'),
+  ]
+}
 
 export function toCsv(entries: Entry[], opts: CsvExportOptions = {}): string {
   const { categoryNameMap, accountNameMap } = opts
 
-  const lines: string[] = [HEADER.join(',')]
+  const lines: string[] = [headerRow().join(',')]
 
   for (const entry of entries) {
     lines.push(

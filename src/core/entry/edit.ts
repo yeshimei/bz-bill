@@ -12,6 +12,7 @@ import { parseDateTime } from '../normalize/datetime'
 import { buildFingerprint } from '../normalize/fingerprint'
 import { normalizeMerchant } from '../normalize/merchant'
 import { parseAmountToCents } from '../normalize/money'
+import { t } from '../../i18n/strings'
 
 import type { Entry, Txn } from '../model/types'
 
@@ -56,25 +57,25 @@ export function buildEntryPatch(entry: Entry, draft: EntryEditDraft): EntryEditR
 
   const amountCents = parseAmountToCents(draft.amount)
   if (amountCents === null) {
-    errors.push('金额格式不对')
+    errors.push(t('err.amountFormat'))
   } else if (amountCents <= 0) {
-    errors.push('金额要大于 0')
+    errors.push(t('err.amountPositive'))
   }
 
   const date = (draft.date ?? '').trim()
   if (!DATE_RE.test(date)) {
-    errors.push('日期格式不对')
+    errors.push(t('err.dateFormat'))
   }
 
   const time = (draft.time ?? '').trim()
   if (time !== '' && !TIME_RE.test(time)) {
-    errors.push('时间格式不对')
+    errors.push(t('err.timeFormat'))
   }
 
   const categoryId = (draft.categoryId ?? '').trim()
   const subCategoryId = (draft.subCategoryId ?? '').trim()
   if (subCategoryId !== '' && categoryId === '') {
-    errors.push('二级分类缺少父级')
+    errors.push(t('err.subNoParent'))
   }
 
   if (errors.length > 0) return { ok: false, errors }
@@ -82,7 +83,7 @@ export function buildEntryPatch(entry: Entry, draft: EntryEditDraft): EntryEditR
   const normalizedTime = time === '' ? '00:00' : time
   const occurredAt = parseDateTime(`${date}T${normalizedTime}`)
   if (occurredAt === null) {
-    return { ok: false, errors: ['日期或时间不存在'] }
+    return { ok: false, errors: [t('err.datetimeInvalid')] }
   }
 
   const merchant = (draft.merchant ?? '').trim()
@@ -147,18 +148,18 @@ export interface TxnEditResult {
 export function buildTxnPatch(txn: Txn, draft: TxnEditDraft): TxnEditResult {
   const amountCents = parseAmountToCents(draft.amount)
   const errors: string[] = []
-  if (amountCents === null) errors.push('金额格式不对')
-  else if (amountCents <= 0) errors.push('金额要大于 0')
+  if (amountCents === null) errors.push(t('err.amountFormat'))
+  else if (amountCents <= 0) errors.push(t('err.amountPositive'))
 
   const date = (draft.date ?? '').trim()
-  if (!DATE_RE.test(date)) errors.push('日期格式不对')
+  if (!DATE_RE.test(date)) errors.push(t('err.dateFormat'))
 
   const time = (draft.time ?? '').trim()
-  if (time !== '' && !TIME_RE.test(time)) errors.push('时间格式不对')
+  if (time !== '' && !TIME_RE.test(time)) errors.push(t('err.timeFormat'))
   if (errors.length > 0) return { ok: false, errors }
 
   const occurredAt = parseDateTime(`${date}T${time === '' ? '00:00' : time}`)
-  if (occurredAt === null) return { ok: false, errors: ['日期或时间不存在'] }
+  if (occurredAt === null) return { ok: false, errors: [t('err.datetimeInvalid')] }
 
   const merchant = (draft.merchant ?? '').trim()
   const merchantKey = normalizeMerchant(merchant)

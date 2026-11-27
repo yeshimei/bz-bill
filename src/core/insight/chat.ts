@@ -6,6 +6,7 @@
  * 所以 prompt 里反复强调「只能引用给定统计」。
  */
 
+import { locale, t } from '../../i18n/strings'
 import { centsToYuan } from '../normalize/money'
 import { summarizeEntries } from './summary'
 
@@ -143,7 +144,16 @@ export function buildLedgerDigest(
   return text.length <= MAX_DIGEST_CHARS ? text : `${text.slice(0, MAX_DIGEST_CHARS)}…`
 }
 
-const SYSTEM_PROMPT = [
+/**
+ * 系统提示词。
+ *
+ * 指令本身保持中文：账单是中文的，中文指令对中文商户名的识别最稳。
+ * 只有「回答用哪种语言」「金额怎么写」跟着界面语言走——否则英文用户
+ * 用英文问，模型还是回中文。
+ */
+function systemPrompt(): string {
+  const zh = locale() === 'zh'
+  const lines = [
   '你是用户的私人记账助手，名字叫 bz。',
   '',
   '## 铁律',
@@ -171,11 +181,15 @@ const SYSTEM_PROMPT = [
   '- 拿不准要不要图时，不要图。',
   '',
   '## 回答风格',
-  '- 中文，先给结论，再给两三条依据。',
-  '- 金额一律写成「12.34 元」，保留两位小数。',
+  zh ? '- 中文，先给结论，再给两三条依据。' : '- 用英文回答，先给结论，再给两三条依据。',
+  zh
+    ? '- 金额一律写成「12.34 元」，保留两位小数。'
+    : '- Write amounts as "12.34" with the unit CNY, two decimals.',
   '- 不要复述整份统计，只挑和问题相关的部分。',
   '- 全文控制在 400 字以内；需要列举时用短横线列表。',
-].join('\n')
+  ]
+  return lines.join('\n')
+}
 
 /** 摘要 + 历史 + 问题 → 一次请求的消息数组 */
 export function buildAskMessages(
@@ -192,7 +206,7 @@ export function buildAskMessages(
   const history = (options.history ?? []).slice(-limit)
 
   const messages: ChatMessage[] = [
-    { role: 'system', content: `${SYSTEM_PROMPT}\n\n# 账本统计\n${digest}` },
+    { role: 'system', content: `${systemPrompt()}\n\n# 账本统计\n${digest}` },
   ]
 
   for (const turn of history) {
@@ -256,11 +270,11 @@ export async function askLedger(
  */
 export function suggestQuestions(summary: InsightSummary): string[] {
   const questions: string[] = []
-  if (summary.anomalies.length > 0) questions.push('这几笔异常值得看一下吗？')
-  questions.push('这段时间钱主要花在哪了？')
+  if (summary.anomalies.length > 0) questions.push(t('insight.ask.anomaly'))
+  questions.push(t('chat.suggest.spend'))
   if (summary.momRatio !== undefined) {
-    questions.push('和上个月比，哪一类涨得最多？')
+    questions.push(t('chat.suggest.compare'))
   }
-  questions.push('有哪些固定支出或订阅可以砍掉？')
+  questions.push(t('chat.suggest.subs'))
   return questions.slice(0, 4)
 }
