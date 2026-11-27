@@ -336,7 +336,18 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
   const open = (): void => {
     if (closeOpenCombo !== null && closeOpenCombo !== close) closeOpenCombo()
     closeOpenCombo = close
-    render(input.value)
+    // 输入框里正好是当前选中项的名字时，点开应该看全部选项。
+    // 否则已有值的分类下拉点开只剩自己那一项，等于没法换。
+    const filter =
+      spec.allowCustom === true
+        ? input.value
+        : input.value === labelOf(chosen)
+          ? ''
+          : input.value
+    render(filter)
+    wrap.dataset.comboFilter = filter === '' ? 'all' : filter
+    wrap.dataset.comboChosen = chosen
+    wrap.dataset.comboLabel = labelOf(chosen)
     menu.removeClass('bz-hidden')
     wrap.addClass('is-open')
   }

@@ -4105,37 +4105,41 @@ button.bz-chip {
   margin-left: auto;
 }
 
-.bz-period-arrow {
+/* 这些是自绘按钮：Obsidian 主题给 button 的底色/圆角特异性比单类高，
+   不加前缀就会被刷成一块白底 */
+.bz-period .bz-period-arrow {
   width: 28px;
   height: 28px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
+  box-shadow: none;
   color: var(--bz-faint);
   font-size: 15px;
   line-height: 1;
 }
 
-.bz-period-arrow:hover {
+.bz-period .bz-period-arrow:hover {
   background: var(--bz-surface);
   border-color: var(--bz-line);
   color: var(--bz-ink);
 }
 
-.bz-period-label {
+.bz-period .bz-period-label {
   height: 32px;
   padding: 0 12px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
+  box-shadow: none;
   color: var(--bz-ink);
   font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.bz-period-label:hover {
+.bz-period .bz-period-label:hover {
   background: var(--bz-surface);
   border-color: var(--bz-line);
 }
@@ -4166,18 +4170,19 @@ button.bz-chip {
   font-variant-numeric: tabular-nums;
 }
 
-.bz-period-year-arrow {
+.bz-period-pop .bz-period-year-arrow {
   width: 24px;
   height: 24px;
   padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
+  box-shadow: none;
   color: var(--bz-muted);
   font-size: 13px;
 }
 
-.bz-period-year-arrow:hover {
+.bz-period-pop .bz-period-year-arrow:hover {
   background: var(--bz-surface-soft);
 }
 
@@ -4187,27 +4192,28 @@ button.bz-chip {
   gap: 3px;
 }
 
-.bz-period-months button {
+.bz-period-pop .bz-period-months button {
   height: 30px;
   border: 0;
   border-radius: 7px;
   background: transparent;
+  box-shadow: none;
   color: var(--bz-ink-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
-.bz-period-months button:hover {
+.bz-period-pop .bz-period-months button:hover {
   background: var(--bz-surface-soft);
 }
 
-.bz-period-months button.is-active {
+.bz-period-pop .bz-period-months button.is-active {
   background: var(--bz-ink);
   color: var(--bz-paper);
   font-weight: 600;
 }
 
-.theme-dark .bz-period-months button.is-active {
+.theme-dark .bz-period-pop .bz-period-months button.is-active {
   background: var(--bz-accent);
   color: var(--bz-accent-ink);
 }
@@ -4218,7 +4224,7 @@ button.bz-chip {
   gap: 2px;
 }
 
-.bz-period-years button {
+.bz-period-pop .bz-period-years button {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -4227,16 +4233,17 @@ button.bz-chip {
   border: 0;
   border-radius: 7px;
   background: transparent;
+  box-shadow: none;
   color: var(--bz-ink-2);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 
-.bz-period-years button:hover {
+.bz-period-pop .bz-period-years button:hover {
   background: var(--bz-surface-soft);
 }
 
-.bz-period-years button.is-active {
+.bz-period-pop .bz-period-years button.is-active {
   background: var(--bz-accent-soft);
   color: var(--bz-accent-deep);
   font-weight: 600;
@@ -4262,61 +4269,62 @@ button.bz-chip {
   gap: 2px;
 }
 
-.bz-period-cal button {
+.bz-period-pop .bz-period-cal button {
   aspect-ratio: 1;
   border: 0;
   border-radius: 6px;
   background: transparent;
+  box-shadow: none;
   color: var(--bz-ink-2);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
-.bz-period-cal button:hover {
+.bz-period-pop .bz-period-cal button:hover {
   background: var(--bz-surface-soft);
 }
 
-.bz-period-cal button.is-active {
+.bz-period-pop .bz-period-cal button.is-active {
   background: var(--bz-ink);
   color: var(--bz-paper);
 }
 
-.theme-dark .bz-period-cal button.is-active {
+.theme-dark .bz-period-pop .bz-period-cal button.is-active {
   background: var(--bz-accent);
   color: var(--bz-accent-ink);
 }
 
-.bz-period-cal button.is-empty {
+.bz-period-pop .bz-period-cal button.is-empty {
   opacity: 0;
   pointer-events: none;
 }
 
 /* 分类 chip：从「只能看」变成「能点」 */
-.bz-chip-btn {
+.bz-cat-strip .bz-chip-btn {
   cursor: pointer;
   font-family: inherit;
   transition: border-color 0.13s ease, background 0.13s ease, opacity 0.13s ease;
 }
 
-.bz-chip-btn:hover {
+.bz-cat-strip .bz-chip-btn:hover {
   border-color: var(--bz-faint);
 }
 
-.bz-chip-btn.is-active {
+.bz-cat-strip .bz-chip-btn.is-active {
   background: var(--bz-ink);
   border-color: var(--bz-ink);
   color: var(--bz-paper);
 }
 
-.bz-chip-btn.is-active .bz-dot {
+.bz-cat-strip .bz-chip-btn.is-active .bz-dot {
   background: var(--bz-paper);
 }
 
-.bz-chip-btn.is-muted {
+.bz-cat-strip .bz-chip-btn.is-muted {
   opacity: 0.4;
 }
 
-.bz-chip-more {
+.bz-cat-strip .bz-chip-more {
   cursor: pointer;
   border-style: dashed;
   color: var(--bz-muted);
@@ -4402,7 +4410,7 @@ button.bz-chip {
   border-bottom: 1px solid var(--bz-line-soft);
 }
 
-.bz-year-bar {
+.bz-year-bars .bz-year-bar {
   flex: 1;
   height: 100%;
   display: flex;
@@ -4412,10 +4420,11 @@ button.bz-chip {
   border: 0;
   border-radius: 4px 4px 0 0;
   background: transparent;
+  box-shadow: none;
   cursor: pointer;
 }
 
-.bz-year-bar i {
+.bz-year-bars .bz-year-bar i {
   display: block;
   width: 100%;
   max-width: 28px;
@@ -4425,7 +4434,7 @@ button.bz-chip {
   transition: background 0.12s ease;
 }
 
-.bz-year-bar:hover i {
+.bz-year-bars .bz-year-bar:hover i {
   background: var(--bz-ink);
 }
 
