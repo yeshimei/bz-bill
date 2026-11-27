@@ -8,8 +8,6 @@
  * 这是刻意的：AI 是增强，不是前置条件。
  */
 
-import { ItemView, type WorkspaceLeaf } from 'obsidian'
-
 import { buildChartPayload } from '../core/chart'
 import { BUILTIN_CATEGORIES } from '../core/classify/index'
 import { summarizeEntries } from '../core/insight'
@@ -18,8 +16,7 @@ import type BzBillPlugin from '../main'
 import { renderChart } from './chart'
 import { formatCents } from './format'
 import { button, createPage, emptyState, pageHead, section } from './kit'
-
-export const INSIGHT_VIEW_TYPE = 'bz-bill-insight'
+import { Pane, type ShellHost } from './pane'
 
 type RangePreset = 'thisMonth' | 'lastMonth' | 'last30' | 'thisYear' | 'all'
 
@@ -72,35 +69,21 @@ function shareText(share: number): string {
   return `${Math.round(share * 100)}%`
 }
 
-export class InsightView extends ItemView {
-  private readonly plugin: BzBillPlugin
+export class InsightPane extends Pane {
   private preset: RangePreset = 'thisMonth'
   private renderToken = 0
   /** 上一轮画过的图表清理函数：重绘前必须跑完，否则 Chartist 的尺寸监听会漏 */
   private disposeCharts: (() => void)[] = []
 
-  constructor(leaf: WorkspaceLeaf, plugin: BzBillPlugin) {
-    super(leaf)
-    this.plugin = plugin
-  }
-
-  override getViewType(): string {
-    return INSIGHT_VIEW_TYPE
-  }
-
-  override getDisplayText(): string {
-    return '账单分析'
-  }
-
-  override getIcon(): string {
-    return 'bar-chart-2'
+  constructor(plugin: BzBillPlugin, host: ShellHost, contentEl: HTMLElement) {
+    super(plugin, host, contentEl)
   }
 
   override async onOpen(): Promise<void> {
     await this.render()
   }
 
-  async refresh(): Promise<void> {
+  override async refresh(): Promise<void> {
     await this.render()
   }
 
@@ -136,7 +119,7 @@ export class InsightView extends ItemView {
           button(host, {
             label: '去导入账单',
             variant: 'ink',
-            onClick: () => void this.plugin.openReview(),
+            onClick: () => void this.host.go('review'),
           })
         },
       })
@@ -333,7 +316,7 @@ export class InsightView extends ItemView {
       label: '打开 AI 对话',
       icon: 'message',
       variant: 'ink',
-      onClick: () => void this.plugin.openChat(),
+      onClick: () => void this.host.go('chat'),
     })
   }
 }

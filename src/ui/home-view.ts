@@ -9,15 +9,12 @@
  * 所有入口都从这里出发，其余视图只负责各自的细节。
  */
 
-import { ItemView, type WorkspaceLeaf } from 'obsidian'
-
 import { getCategoryById } from '../core/classify/index'
 import type { Entry } from '../core/model/types'
 import type BzBillPlugin from '../main'
 import { formatCents, formatSigned } from './format'
 import { button, createPage, emptyState, icon, obsidianIcon, pageHead } from './kit'
-
-export const HOME_VIEW_TYPE = 'bz-bill-home'
+import { Pane, type ShellHost } from './pane'
 
 function pad2(value: number): string {
   return String(value).padStart(2, '0')
@@ -46,25 +43,11 @@ interface ActionSpec {
   onClick: () => void
 }
 
-export class HomeView extends ItemView {
-  private readonly plugin: BzBillPlugin
+export class HomePane extends Pane {
   private renderToken = 0
 
-  constructor(leaf: WorkspaceLeaf, plugin: BzBillPlugin) {
-    super(leaf)
-    this.plugin = plugin
-  }
-
-  override getViewType(): string {
-    return HOME_VIEW_TYPE
-  }
-
-  override getDisplayText(): string {
-    return 'bz bill'
-  }
-
-  override getIcon(): string {
-    return 'layout-dashboard'
+  constructor(plugin: BzBillPlugin, host: ShellHost, contentEl: HTMLElement) {
+    super(plugin, host, contentEl)
   }
 
   override async onOpen(): Promise<void> {
@@ -72,7 +55,7 @@ export class HomeView extends ItemView {
     await this.render()
   }
 
-  async refresh(): Promise<void> {
+  override async refresh(): Promise<void> {
     await this.render()
   }
 
@@ -126,13 +109,13 @@ export class HomeView extends ItemView {
         button(host, {
           label: '账单',
           icon: 'wallet',
-          onClick: () => void this.plugin.openBills(),
+          onClick: () => void this.host.go('bills'),
         })
         button(host, {
           label: '分析',
           icon: 'chart',
           variant: 'ink',
-          onClick: () => void this.plugin.openInsight(),
+          onClick: () => void this.host.go('insight'),
         })
       },
     })
@@ -163,7 +146,7 @@ export class HomeView extends ItemView {
         icon: 'message-square',
         title: '问 AI',
         desc: '基于本月统计回答问题',
-        onClick: () => void this.plugin.openChat(),
+        onClick: () => void this.host.go('chat'),
       },
     ]
 
@@ -253,11 +236,11 @@ export class HomeView extends ItemView {
         text: formatSigned(entry.amountCents, entry.flowType),
       })
 
-      row.addEventListener('click', () => void this.plugin.openBills())
+      row.addEventListener('click', () => void this.host.go('bills'))
     }
 
     const more = section.createEl('button', { cls: 'bz-home-more', text: '查看全部账单 →' })
     more.type = 'button'
-    more.addEventListener('click', () => void this.plugin.openBills())
+    more.addEventListener('click', () => void this.host.go('bills'))
   }
 }

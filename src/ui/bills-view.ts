@@ -1,4 +1,4 @@
-import { ItemView, Notice, type WorkspaceLeaf } from 'obsidian'
+import { Notice } from 'obsidian'
 
 import { BUILTIN_CATEGORIES, getCategoryById } from '../core/classify/index'
 import { toCsv, toJson, toMarkdown } from '../core/export/index'
@@ -6,8 +6,7 @@ import type { Entry, FlowType } from '../core/model/types'
 import type BzBillPlugin from '../main'
 import { formatCents, formatShortTime, formatSigned, sourceName } from './format'
 import { button, chip, createPage, emptyState, icon, pageHead } from './kit'
-
-export const BILLS_VIEW_TYPE = 'bz-bill-bills'
+import { Pane, type ShellHost } from './pane'
 
 type FlowFilter = 'all' | 'expense' | 'income' | 'other'
 
@@ -30,28 +29,14 @@ function signedCents(cents: number): string {
   return cents < 0 ? `-${formatCents(cents)}` : formatCents(cents)
 }
 
-export class BillsView extends ItemView {
-  private plugin: BzBillPlugin
+export class BillsPane extends Pane {
   private keyword = ''
   private filter: FlowFilter = 'all'
   /** 渲染序号，挡住 refresh() 与 onOpen() 的并发重绘 */
   private renderToken = 0
 
-  constructor(leaf: WorkspaceLeaf, plugin: BzBillPlugin) {
-    super(leaf)
-    this.plugin = plugin
-  }
-
-  override getViewType(): string {
-    return BILLS_VIEW_TYPE
-  }
-
-  override getDisplayText(): string {
-    return '账单'
-  }
-
-  override getIcon(): string {
-    return 'wallet'
+  constructor(plugin: BzBillPlugin, host: ShellHost, contentEl: HTMLElement) {
+    super(plugin, host, contentEl)
   }
 
   override async onOpen(): Promise<void> {
@@ -59,7 +44,7 @@ export class BillsView extends ItemView {
   }
 
   /** 提交入库或清空之后，已有的账单视图需要重新拉一遍数据 */
-  async refresh(): Promise<void> {
+  override async refresh(): Promise<void> {
     await this.render()
   }
 
@@ -84,7 +69,7 @@ export class BillsView extends ItemView {
           button(host, {
             label: '去导入账单',
             variant: 'ink',
-            onClick: () => void this.plugin.openReview(),
+            onClick: () => void this.host.go('review'),
           })
         },
       })
@@ -175,7 +160,7 @@ export class BillsView extends ItemView {
           label: '分析',
           icon: 'chart',
           variant: 'ink',
-          onClick: () => void this.plugin.openInsight(),
+          onClick: () => void this.host.go('insight'),
         })
       },
     })

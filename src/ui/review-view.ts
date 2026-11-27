@@ -1,4 +1,4 @@
-import { ItemView, Notice, type WorkspaceLeaf } from 'obsidian'
+import { Notice } from 'obsidian'
 
 import { getCategoryById, getChildCategories } from '../core/classify/index'
 import { BUILTIN_CATEGORIES } from '../core/classify/index'
@@ -24,8 +24,7 @@ import {
   stat,
   type ChipSpec,
 } from './kit'
-
-export const REVIEW_VIEW_TYPE = 'bz-bill-review'
+import { Pane, type ShellHost } from './pane'
 
 /**
  * 规则 ID 的稳定后缀。
@@ -62,8 +61,7 @@ const ACTION_LABEL: Record<Decision['action'], string> = {
   unknown: '待定',
 }
 
-export class ReviewView extends ItemView {
-  private plugin: BzBillPlugin
+export class ReviewPane extends Pane {
   private decisions: Decision[] = []
   private decisionByTxnId = new Map<string, Decision>()
   private txns = new Map<string, Txn>()
@@ -75,21 +73,8 @@ export class ReviewView extends ItemView {
   /** 上一轮 AI 的结果摘要，常驻在 AI 栏里——Notice 两秒就消失，用户回头看不到 */
   private aiSummary: string | null = null
 
-  constructor(leaf: WorkspaceLeaf, plugin: BzBillPlugin) {
-    super(leaf)
-    this.plugin = plugin
-  }
-
-  override getViewType(): string {
-    return REVIEW_VIEW_TYPE
-  }
-
-  override getDisplayText(): string {
-    return '账单审核'
-  }
-
-  override getIcon(): string {
-    return 'receipt'
+  constructor(plugin: BzBillPlugin, host: ShellHost, contentEl: HTMLElement) {
+    super(plugin, host, contentEl)
   }
 
   override async onOpen(): Promise<void> {
@@ -155,7 +140,7 @@ export class ReviewView extends ItemView {
             this.plugin.lastImport = null
             this.renderedFor = null
             this.decisions = []
-            void this.plugin.openBills()
+            void this.host.go('bills')
           },
         })
       },
@@ -850,7 +835,7 @@ export class ReviewView extends ItemView {
       await this.plugin.refreshViews()
       // 入库后直接跳到账单列表：审核页的任务已经结束了，
       // 用户下一步一定是核对「刚才那批账有没有进来」
-      await this.plugin.openBills()
+      await this.host.go('bills')
     } catch (error) {
       new Notice(`入库失败：${error instanceof Error ? error.message : String(error)}`)
       if (submitButton instanceof HTMLButtonElement) submitButton.disabled = false

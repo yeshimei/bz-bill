@@ -11,7 +11,7 @@
  * 这里只负责把过程和结果画出来。
  */
 
-import { ItemView, MarkdownRenderer, Notice, type WorkspaceLeaf } from 'obsidian'
+import { MarkdownRenderer, Notice } from 'obsidian'
 
 import { buildChartPayload, guessChartKind, parseChartSpec } from '../core/chart'
 import {
@@ -27,8 +27,7 @@ import type { InsightSummary } from '../core/insight'
 import type BzBillPlugin from '../main'
 import { renderChart } from './chart'
 import { button, icon } from './kit'
-
-export const CHAT_VIEW_TYPE = 'bz-bill-chat'
+import { Pane, type ShellHost } from './pane'
 
 const SUGGESTIONS = [
   '这个月钱主要花在哪了？',
@@ -59,9 +58,7 @@ function dateText(iso: string): string {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clockText(iso)}`
 }
 
-export class ChatView extends ItemView {
-  private readonly plugin: BzBillPlugin
-
+export class ChatPane extends Pane {
   private sessions: ChatSession[] = []
   private current: ChatSession | null = null
 
@@ -82,21 +79,8 @@ export class ChatView extends ItemView {
   private headTitle: HTMLElement | null = null
   private headMeta: HTMLElement | null = null
 
-  constructor(leaf: WorkspaceLeaf, plugin: BzBillPlugin) {
-    super(leaf)
-    this.plugin = plugin
-  }
-
-  override getViewType(): string {
-    return CHAT_VIEW_TYPE
-  }
-
-  override getDisplayText(): string {
-    return 'AI 对话'
-  }
-
-  override getIcon(): string {
-    return 'message-square'
+  constructor(plugin: BzBillPlugin, host: ShellHost, contentEl: HTMLElement) {
+    super(plugin, host, contentEl)
   }
 
   override async onOpen(): Promise<void> {
@@ -108,7 +92,7 @@ export class ChatView extends ItemView {
     await this.reload()
   }
 
-  async refresh(): Promise<void> {
+  override async refresh(): Promise<void> {
     await this.reload()
   }
 

@@ -73,6 +73,11 @@ function draw(payload: ChartPayload, plot: HTMLElement): ChartInstance {
     )
   }
 
+  // 刻度密度按实际宽度定：手机 320px 的绘图区只放得下 2-3 个刻度，
+  // 固定 110px 会挤成只剩一个「0」
+  const plotWidth = plot.clientWidth || 600
+  const tickGap = plotWidth < 420 ? 64 : 110
+
   return barChart(
     plot,
     { labels: payload.labels.map((label) => truncate(label)), series: payload.series },
@@ -82,8 +87,7 @@ function draw(payload: ChartPayload, plot: HTMLElement): ChartInstance {
       reverseData: true,
       chartPadding: { top: 4, right: 40, bottom: 4, left: 0 },
       axisY: { offset: 84 },
-      // 刻度别太密：720px 宽下 64px 一格会挤出十来个标签，读起来像刻度尺
-      axisX: { scaleMinSpace: 110 },
+      axisX: { scaleMinSpace: tickGap },
     },
   )
 }

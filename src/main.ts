@@ -32,13 +32,10 @@ import type { VisionImage } from './core/ai/index'
 import { createObsidianChatPort } from './platform/obsidian-chat-port'
 import { ObsidianFilePort } from './platform/obsidian-file-port'
 import { ObsidianInbox } from './platform/obsidian-inbox'
-import { BillsView, BILLS_VIEW_TYPE } from './ui/bills-view'
-import { ChatView, CHAT_VIEW_TYPE } from './ui/chat-view'
 import { EntryModal } from './ui/entry-modal'
-import { HomeView, HOME_VIEW_TYPE } from './ui/home-view'
-import { InsightView, INSIGHT_VIEW_TYPE } from './ui/insight-view'
-import { ReviewView, REVIEW_VIEW_TYPE } from './ui/review-view'
-import { BzBillSettingTab, DEFAULT_SETTINGS, type BzBillSettings } from './ui/settings-tab'
+import type { PaneId } from './ui/pane'
+import { DEFAULT_SETTINGS, type BzBillSettings } from './ui/settings-tab'
+import { SHELL_VIEW_TYPE, ShellView } from './ui/shell-view'
 
 /** 多文件合并导入时，每个文件占用的行号号段 */
 const ROW_BLOCK = 10_000
@@ -73,25 +70,16 @@ export default class BzBillPlugin extends Plugin {
 
     this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
 
-    this.registerView(HOME_VIEW_TYPE, (leaf: WorkspaceLeaf) => new HomeView(leaf, this))
-    this.registerView(REVIEW_VIEW_TYPE, (leaf: WorkspaceLeaf) => new ReviewView(leaf, this))
-    this.registerView(BILLS_VIEW_TYPE, (leaf: WorkspaceLeaf) => new BillsView(leaf, this))
-    this.registerView(INSIGHT_VIEW_TYPE, (leaf: WorkspaceLeaf) => new InsightView(leaf, this))
-    this.registerView(CHAT_VIEW_TYPE, (leaf: WorkspaceLeaf) => new ChatView(leaf, this))
+    this.registerView(SHELL_VIEW_TYPE, (leaf: WorkspaceLeaf) => new ShellView(leaf, this))
 
-    // 主面板排在侧边栏第一个：只有一个入口，别的视图都从这里进
-    this.addRibbonIcon('layout-dashboard', 'bz bill · 主面板', () => {
-      void this.openHome()
-    })
-    this.addRibbonIcon('receipt', 'bz bill · 审核账单', () => {
-      void this.openReview()
+    // 侧边栏只留两个：进主面板、记一笔。页面切换在面板自己的顶栏里，
+    // 不必在 Obsidian 的图标栏上再摆一遍。
+    this.addRibbonIcon('layout-dashboard', 'bz bill', () => {
+      void this.openPane('home')
     })
     this.addRibbonIcon('plus-circle', 'bz bill · 记一笔', () => {
       // 记一笔默认落在截图识别，手动输入是次要入口
       this.openEntryModal('screenshot')
-    })
-    this.addRibbonIcon('bar-chart-2', 'bz bill · 账单分析', () => {
-      void this.openInsight()
     })
 
     this.addCommand({
@@ -134,9 +122,8 @@ export default class BzBillPlugin extends Plugin {
       name: '截图录入账单',
       callback: () => this.openEntryModal('screenshot'),
     })
-
-    this.addSettingTab(new BzBillSettingTab(this.app, this))
-
+    // 设置不再是 Obsidian 原生设置里的一个页签：它搬进了主界面，
+    // 改完一个开关切回账单就能看见效果，不用在两个窗口之间来回跳。
     this.restartInbox()
   }
 
@@ -399,92 +386,57 @@ export default class BzBillPlugin extends Plugin {
   // 视图
   // ============================================================
 
-  async openHome(): Promise<void> {
-    const existing = this.app.workspace.getLeavesOfType(HOME_VIEW_TYPE)
+  /**
+   * 打开面板并切到某一页。
+   *
+   * 整个插件只有一个视图：以前 openBills 会新开一个标签页，现在只是把
+   * 已经开着的外壳切到账单页；没开就先开外壳。
+   */
+  async openPane(pane: PaneId, opts: { refresh?: boolean } = {}): Promise<void> {
+    const existing = this.app.workspace.getLeavesOfType(SHELL_VIEW_TYPE)
     const first = existing[0]
     if (first) {
       this.app.workspace.setActiveLeaf(first, { focus: true })
       const view = first.view
-      if (view instanceof HomeView) await view.refresh()
+      if (view instanceof ShellView) await view.go(pane, opts)
       return
     }
     const leaf = this.app.workspace.getLeaf('tab')
-    await leaf.setViewState({ type: HOME_VIEW_TYPE, active: true })
+    await leaf.setViewState({ type: SHELL_VIEW_TYPE, active: true })
     this.app.workspace.revealLeaf(leaf)
+    const view = leaf.view
+    if (view instanceof ShellView) await view.go(pane, opts)
+  }
+
+  async openHome(): Promise<void> {
+    await this.openPane('home')
   }
 
   async openReview(): Promise<void> {
-    const existing = this.app.workspace.getLeavesOfType(REVIEW_VIEW_TYPE)
-    const first = existing[0]
-    if (first) {
-      this.app.workspace.setActiveLeaf(first, { focus: true })
-      // 审核页已经开着时可能还停在空状态：导入完成后必须重绘一次，
-      // 否则用户导完账单看到的还是「还没有导入账单」
-      const view = first.view
-      if (view instanceof ReviewView) view.render()
-      return
-    }
-    const leaf = this.app.workspace.getLeaf('tab')
-    await leaf.setViewState({ type: REVIEW_VIEW_TYPE, active: true })
-    this.app.workspace.revealLeaf(leaf)
+    await this.openPane('review')
   }
 
   async openBills(): Promise<void> {
-    const existing = this.app.workspace.getLeavesOfType(BILLS_VIEW_TYPE)
-    const first = existing[0]
-    if (first) {
-      this.app.workspace.setActiveLeaf(first, { focus: true })
-      // 已提交入库或清空之后，旧视图里的数据是陈的，必须重新拉一遍
-      const view = first.view
-      if (view instanceof BillsView) await view.refresh()
-      return
-    }
-    const leaf = this.app.workspace.getLeaf('tab')
-    await leaf.setViewState({ type: BILLS_VIEW_TYPE, active: true })
-    this.app.workspace.revealLeaf(leaf)
+    await this.openPane('bills')
   }
 
   async openInsight(): Promise<void> {
-    const existing = this.app.workspace.getLeavesOfType(INSIGHT_VIEW_TYPE)
-    const first = existing[0]
-    if (first) {
-      this.app.workspace.setActiveLeaf(first, { focus: true })
-      const view = first.view
-      if (view instanceof InsightView) await view.refresh()
-      return
-    }
-    const leaf = this.app.workspace.getLeaf('tab')
-    await leaf.setViewState({ type: INSIGHT_VIEW_TYPE, active: true })
-    this.app.workspace.revealLeaf(leaf)
+    await this.openPane('insight')
   }
 
   async openChat(): Promise<void> {
-    const existing = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)
-    const first = existing[0]
-    if (first) {
-      this.app.workspace.setActiveLeaf(first, { focus: true })
-      const view = first.view
-      if (view instanceof ChatView) await view.refresh()
-      return
-    }
-    const leaf = this.app.workspace.getLeaf('tab')
-    await leaf.setViewState({ type: CHAT_VIEW_TYPE, active: true })
-    this.app.workspace.revealLeaf(leaf)
+    await this.openPane('chat')
   }
 
-  /** 入库/清空后刷新已经开着的账单页与分析页 */
+  async openSettingsPane(): Promise<void> {
+    await this.openPane('settings')
+  }
+
+  /** 入库/清空后刷新正在看的那一页 */
   async refreshViews(): Promise<void> {
-    for (const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW_TYPE)) {
+    for (const leaf of this.app.workspace.getLeavesOfType(SHELL_VIEW_TYPE)) {
       const view = leaf.view
-      if (view instanceof HomeView) await view.refresh()
-    }
-    for (const leaf of this.app.workspace.getLeavesOfType(BILLS_VIEW_TYPE)) {
-      const view = leaf.view
-      if (view instanceof BillsView) await view.refresh()
-    }
-    for (const leaf of this.app.workspace.getLeavesOfType(INSIGHT_VIEW_TYPE)) {
-      const view = leaf.view
-      if (view instanceof InsightView) await view.refresh()
+      if (view instanceof ShellView) await view.refreshAll()
     }
   }
 

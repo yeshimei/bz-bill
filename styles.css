@@ -9,7 +9,8 @@
    再各写一份硬编码颜色。强调色是品牌色，只有它按明暗切换。 */
 .bz-page,
 .bz-entry,
-.bz-settings {
+.bz-settings,
+.bz-shell {
   --bz-paper: var(--background-primary);
   --bz-paper-deep: var(--background-secondary);
   --bz-surface: var(--background-primary-alt, var(--background-primary));
@@ -59,7 +60,8 @@
 
 .theme-dark .bz-page,
 .theme-dark .bz-entry,
-.theme-dark .bz-settings {
+.theme-dark .bz-settings,
+.theme-dark .bz-shell {
   /* 深墨绿在暗色底上看不清，换浅薄荷；其余颜色跟随主题，这里不重复定义 */
   --bz-accent: #7cc4aa;
   --bz-accent-deep: #a7dbc7;
@@ -80,6 +82,393 @@
   padding: 0;
   overflow-y: auto;
   background: var(--background-primary);
+}
+
+/* --------------------------------------------------------------------------
+   单页外壳：一个视图装下全部副界面
+   -------------------------------------------------------------------------- */
+
+/* 外壳自己画顶栏，宿主的 view-header 就是重复的一行标题，藏掉。
+   只藏标题栏，不藏 tab 栏：插件仍是一个普通标签页，可以被用户拖到侧边栏。 */
+.workspace-leaf-content[data-type='bz-bill-shell'] .view-header {
+  display: none;
+}
+
+.view-content.bz-shell {
+  padding: 0;
+  overflow: hidden;
+  background: var(--background-primary);
+  /* 顶栏 sticky 与 panes 的滚动都在这个盒子里算，必须是个定高容器 */
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  /* 手机端的「⋯」是 absolute 定位，外壳不做参照物它会跑到视口顶上被状态栏盖住 */
+  position: relative;
+}
+
+/* 手机端 Obsidian 会给 view-content 补一段 margin 给隐藏的 view-header 让位，
+   这里只留出刘海的安全区，剩下的交给顶栏自己 */
+body.is-mobile .workspace-leaf-content[data-type='bz-bill-shell'] .view-content {
+  margin-top: var(--safe-area-inset-top, 0px);
+}
+
+.bz-topbar {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  min-height: 56px;
+  padding: 0 clamp(14px, 3vw, 32px);
+  border-bottom: 1px solid var(--bz-line-soft);
+  background: var(--bz-paper);
+}
+
+button.bz-app-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--bz-ink);
+  font-size: 15px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+}
+
+button.bz-app-brand:hover {
+  background: transparent;
+  color: var(--bz-ink);
+}
+
+.bz-app-brand i {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--bz-ink);
+  color: var(--bz-paper);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.bz-nav-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  margin-left: 14px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bz-nav-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+button.bz-nav-tab {
+  position: relative;
+  height: auto;
+  padding: 17px 12px 15px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--bz-muted);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: nowrap;
+  transition: color 0.14s ease;
+}
+
+button.bz-nav-tab:hover {
+  background: transparent;
+  box-shadow: none;
+  color: var(--bz-ink-2);
+}
+
+button.bz-nav-tab.is-active {
+  color: var(--bz-ink);
+  font-weight: 600;
+}
+
+.bz-nav-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--bz-accent);
+}
+
+.bz-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--bz-warn-soft);
+  color: var(--bz-warn);
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
+.bz-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+button.bz-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--bz-muted);
+}
+
+button.bz-icon-btn:hover {
+  background: var(--bz-surface);
+  border-color: var(--bz-line);
+  box-shadow: none;
+  color: var(--bz-ink);
+}
+
+.bz-icon-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+button.bz-review-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--bz-warn) 26%, transparent);
+  border-radius: 999px;
+  background: var(--bz-warn-soft);
+  box-shadow: none;
+  color: var(--bz-warn);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+button.bz-review-pill:hover {
+  background: var(--bz-warn-soft);
+  box-shadow: none;
+}
+
+.bz-review-pill .bz-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* 桌面端不显示；必须带 button 前缀，否则会被 button:not(.clickable-icon)
+   的 display:grid 盖掉，顶栏底下会多冒出一排三个点 */
+button.bz-more-btn {
+  display: none;
+}
+
+.bz-more-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.bz-more-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.bz-more-menu {
+  position: absolute;
+  top: 52px;
+  right: 14px;
+  z-index: 40;
+  width: max-content;
+  min-width: 200px;
+  max-width: calc(100vw - 28px);
+  padding: 6px;
+  border: 1px solid var(--bz-line);
+  border-radius: 12px;
+  background: var(--bz-surface);
+  box-shadow: var(--bz-shadow-md);
+}
+
+.bz-shell .bz-more-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--bz-ink-2);
+  font-size: 13px;
+  text-align: left;
+}
+
+.bz-shell .bz-more-menu button:hover {
+  background: var(--bz-surface-soft);
+  box-shadow: none;
+  color: var(--bz-ink);
+}
+
+.bz-more-menu .bz-sep {
+  height: 1px;
+  margin: 5px 6px;
+  background: var(--bz-line-soft);
+}
+
+/* 页面容器：每个 pane 自己滚，顶栏不动 */
+.bz-panes {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.bz-pane {
+  display: none;
+  height: 100%;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.bz-pane.is-active {
+  display: block;
+}
+
+/* 对话页自己管滚动（消息区滚、输入框贴底），外壳只负责给它高度 */
+.bz-pane.bz-chat-view {
+  overflow: hidden;
+}
+
+.bz-pane.bz-chat-view.is-active {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 设置页用 Obsidian 原生 Setting 行，内边距与原生设置面板对齐 */
+.bz-pane.bz-settings-pane {
+  padding: 30px clamp(18px, 3.2vw, 44px) 48px;
+}
+
+/* --------------------------------------------------------------------------
+   响应式：窄屏把 tab 与动作全收进右上角三个点
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 860px) {
+  .bz-nav-tabs {
+    display: none;
+  }
+
+  .bz-topbar {
+    justify-content: space-between;
+    padding-right: 52px;
+  }
+
+  .bz-app-brand span {
+    display: none;
+  }
+
+  /* 顶栏是 flex 的定高行，⋯ 挂在它右边，不用 fixed 也能贴住右上角 */
+  button.bz-more-btn {
+    display: grid;
+    position: absolute;
+    top: 11px;
+    right: 12px;
+    z-index: 36;
+  }
+
+  .bz-more-menu {
+    position: absolute;
+    top: 54px;
+    right: 12px;
+    z-index: 39;
+  }
+
+  /* 手机上只留一个 ⋯：导入、记一笔、设置都进菜单 */
+  .bz-top-actions {
+    display: none;
+  }
+
+  .bz-shell .bz-more-menu button {
+    height: 40px;
+  }
+}
+
+@media (max-width: 520px) {
+  .bz-page {
+    padding-left: 14px;
+    padding-right: 14px;
+    /* 手机底部是 Obsidian 的浮动导航条，内容压到它底下就点不到了 */
+    padding-bottom: 96px;
+  }
+
+  .bz-settings-pane {
+    padding-bottom: 96px;
+  }
+
+  /* 窄屏的设置行改成上下两段：名称和描述整行铺开，控件再占一行。
+     并排的话描述会被压成三四个字一行，输入框也被截断。 */
+  .bz-settings .setting-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .bz-settings .setting-item-info {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .bz-settings .setting-item-control {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .bz-settings .setting-item-control input,
+  .bz-settings .setting-item-control select,
+  .bz-settings .setting-item-control .dropdown {
+    width: 100%;
+    max-width: none;
+  }
 }
 
 /* 对话视图自己管滚动：整页不滚，消息区滚，输入框永远贴着底 */
@@ -3064,8 +3453,8 @@ button.bz-chip {
   display: grid;
   gap: 4px;
   margin-top: 10px;
-  /* 别撑满整行：面板宽 800px 时，金额会被推到天边，眼睛要横跳 */
-  max-width: 340px;
+  /* 别撑满整行：面板宽 800px 时，百分比会被推到天边，眼睛要横跳 */
+  max-width: 270px;
 }
 
 /* 横条的每个条都是同一个色，画色点只会让人以为颜色有含义 */
@@ -3078,10 +3467,9 @@ button.bz-chip {
 }
 
 .bz-chart-legend-row {
-  display: grid;
-  grid-template-columns: 9px minmax(0, 1fr) auto auto;
+  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-size: 12.5px;
   line-height: 1.35;
 }
@@ -3107,18 +3495,23 @@ button.bz-chip {
 }
 
 .bz-chart-legend-label {
+  flex: 0 1 auto;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--bz-ink, var(--text-normal));
 }
 
+/* 金额紧跟名字，不推到行尾：手机 390px 上「名字 … 三百像素 … 金额」没法读 */
 .bz-chart-legend-value {
+  flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
   color: var(--bz-ink, var(--text-normal));
 }
 
+/* 占比推到行尾，各行百分比对齐成一列 */
 .bz-chart-legend-share {
+  margin-left: auto;
   min-width: 32px;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -3162,4 +3555,27 @@ button.bz-chip {
   .bz-chart[data-form='donut'] .bz-chart-plot {
     flex: 0 0 auto;
   }
+}
+/* --------------------------------------------------------------------------
+   外壳收尾覆盖：放在最后，保证 pane 的显隐只由 is-active 决定。
+   .bz-chat-view 自带 display:flex，那条规则写在文件后半段，
+   会盖掉前面的 .bz-pane{display:none}——不激活的对话页会漏在屏幕上。
+   -------------------------------------------------------------------------- */
+
+.bz-pane.bz-chat-view {
+  display: none;
+  padding: 0;
+  min-height: 0;
+}
+
+.bz-pane.bz-chat-view.is-active {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 设置页的标题用原生层级，但别继承 Obsidian 设置页那种超大上边距 */
+.bz-settings-pane h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 680;
 }
