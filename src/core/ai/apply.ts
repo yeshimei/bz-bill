@@ -1,0 +1,99 @@
+/**
+ * 把 AI 建议落到内存里的 txn / decision 上。
+ *
+ * 为什么只改内存、不写库：`Txn` 是「待审核草稿」，用户点确认才变成 `Entry`。
+ * 建议在草稿上生效，用户看得见、能改、能撤销；直接写库就等于 AI 替用户做了决定，
+ * 违反「AI 只产出建议，写库永远走确定性代码」。
+ *
+ * 三条硬规则：
+ * - 只碰 `accept` + `merchant_unknown` + 未锁定的行。删除、合并、疑似重复都不归它管。
+ * - AI 弃权（`categoryId === null`）时不动分类，只把理由写清楚，好让用户知道问过了。
+ * - 分类 ID 必须在分类树里存在。模型编造 ID 的代价太隐蔽了（会静默落进「其他」）。
+ */
+
+import { getCategoryById } from '../classify'
+
+import type { Decision, Txn } from '../model/types'
+import type { AiSuggestion, ApplyResult } from './types'
+import { suggestionKey } from './cache'
+
+/**
+ * AI 给分类时的置信度。
+ *
+ * 0.8 是**刻意**卡在这个位置：`tierOf` 的绿区门槛是 0.9，所以 AI 分类的结果
+ * 仍然留在黄区，用户必须扫一眼。理由：金额错了用户一眼能看见，分类错了看不见。
+ */
+const AI_CONFIDENCE = 0.8
+
+/** 弃权文案：说清楚「问过了，模型也不知道」，而不是笼统的「未识别」 */
+const ABSTAIN_TEXT = 'AI 认不出这个商户，请手动指定分类'
+
+/** 分类的展示文本：二级带父级路径（`居住>装修建材`） */
+function categoryLabelOf(categoryId: string, subCategoryId?: string): string | null {
+  const target = subCategoryId ?? categoryId
+  const category = getCategoryById(target)
+  if (category === undefined) return null
+
+  if (subCategoryId !== undefined) {
+    const parent = getCategoryById(categoryId)
+    return parent === undefined ? category.name : `${parent.name}>${category.name}`
+  }
+  return category.name
+}
+
+export function applySuggestions(
+  txns: Txn[],
+  decisions: Decision[],
+  suggestions: AiSuggestion[],
+): ApplyResult {
+  const byKey = new Map<string, AiSuggestion>()
+  for (const item of suggestions) {
+    byKey.set(suggestionKey(item.flowType, item.merchantKey), item)
+  }
+
+  const txnById = new Map<string, Txn>()
+  for (const txn of txns) txnById.set(txn.id, txn)
+
+  const nextTxns = new Map<string, Txn>()
+  const nextDecisions: Decision[] = decisions.map((decision) => {
+    const eligible =
+      decision.action === 'accept' &&
+      !decision.locked &&
+      decision.issueGroup === 'merchant_unknown'
+    if (!eligible) return decision
+
+    const txn = txnById.get(decision.txnId)
+    if (txn === undefined) return decision
+
+    const suggestion = byKey.get(suggestionKey(txn.flowType, txn.merchantKey))
+    if (suggestion === undefined) return decision
+
+    // 弃权：分类保持原样，只把理由换成「问过了，认不出」
+    if (suggestion.categoryId === null) {
+      return { ...decision, reasonText: ABSTAIN_TEXT }
+    }
+
+    const label = categoryLabelOf(suggestion.categoryId, suggestion.subCategoryId)
+    // 分类树里没有这个 ID：模型编的，当作弃权，绝不落地
+    if (label === null) {
+      return { ...decision, reasonText: ABSTAIN_TEXT }
+    }
+
+    const patched: Txn = { ...txn, categoryId: suggestion.categoryId }
+    if (suggestion.subCategoryId === undefined) delete patched.subCategoryId
+    else patched.subCategoryId = suggestion.subCategoryId
+    nextTxns.set(txn.id, patched)
+
+    return {
+      ...decision,
+      origin: 'ai',
+      confidence: AI_CONFIDENCE,
+      reasonText: `AI 建议：${label}`,
+    }
+  })
+
+  return {
+    txns: txns.map((txn) => nextTxns.get(txn.id) ?? txn),
+    decisions: nextDecisions,
+  }
+}

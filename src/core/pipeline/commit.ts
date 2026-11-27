@@ -1,0 +1,116 @@
+import type { Decision, Entry, Repo, Txn } from '../model/types'
+
+export interface CommitResult {
+  added: number
+  skipped: number
+  /**
+   * 非致命问题（例如指纹索引写入失败）。
+   *
+   * 账已经写进 entries 了，索引可以从 entries 重建，所以不能把整体判为失败；
+   * 调用方可以提示用户，但不应该回滚。
+   */
+  warnings?: string[]
+}
+
+/** 指纹索引更新失败时的提示文案 */
+function fingerprintWarning(error: unknown): string {
+  const detail = error instanceof Error ? error.message : String(error)
+  return `账目已写入，但指纹索引更新失败（下次启动会从账目重建）：${detail}`
+}
+
+/**
+ * 把已确认的决策提交入库。
+ *
+ * 只有 `action === 'accept'` 且 `state === 'confirmed'` 的条目才会写入。
+ * drop / merge / unknown 不产生新条目（M0 没有合并落库能力）。
+ *
+ * 写库前逐条复核 `dedupKey`：同一个强 ID 在库里已经存在时跳过，
+ * 避免「同一批确认两次 / 双击提交」写出两条一模一样的账。
+ *
+ * 写入顺序：先 appendEntries，再 addFingerprints。
+ * 索引更新失败只记 warning，不让调用方以为整批失败——账已经写了、索引可重建。
+ */
+export async function commitDecisions(
+  txns: Txn[],
+  decisions: Decision[],
+  repo: Repo,
+  now: () => string = () => new Date().toISOString(),
+): Promise<CommitResult> {
+  const byId = new Map<string, Txn>()
+  for (const txn of txns) byId.set(txn.id, txn)
+
+  const entries: Entry[] = []
+  const warnings: string[] = []
+  /** 本次待写入集合里已占用的 dedupKey，防止批内重复写两条 */
+  const pendingKeys = new Set<string>()
+  let skipped = 0
+
+  for (const decision of decisions) {
+    const txn = byId.get(decision.txnId)
+    if (!txn) {
+      skipped += 1
+      continue
+    }
+    if (decision.action !== 'accept' || decision.state !== 'confirmed') {
+      skipped += 1
+      continue
+    }
+
+    const dedupKey = typeof txn.dedupKey === 'string' ? txn.dedupKey.trim() : ''
+    // 空 dedupKey（无单号）不能当唯一键——库里所有无单号条目会共用空串
+    if (dedupKey !== '') {
+      const existing = await repo.findByDedupKey(dedupKey)
+      if (existing !== null || pendingKeys.has(dedupKey)) {
+        skipped += 1
+        continue
+      }
+      pendingKeys.add(dedupKey)
+    }
+
+    const timestamp = now()
+    const entry: Entry = {
+      id: `e_${txn.id}`,
+      txnId: txn.id,
+      batchId: txn.batchId,
+      date: txn.date,
+      occurredAt: txn.occurredAt,
+      amountCents: txn.amountCents,
+      direction: txn.direction,
+      flowType: txn.flowType,
+      merchant: txn.merchant,
+      merchantKey: txn.merchantKey,
+      tags: txn.tags ?? [],
+      fromAccountId: 'external',
+      accountOrigin: 'fallback',
+      sourceRef: txn.sourceRef,
+      externalId: txn.externalId,
+      fingerprint: txn.fingerprint,
+      dedupKey: txn.dedupKey,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }
+
+    if (txn.categoryId) entry.categoryId = txn.categoryId
+    if (txn.subCategoryId) entry.subCategoryId = txn.subCategoryId
+    if (txn.description) entry.description = txn.description
+    if (txn.payMethod) entry.payMethod = txn.payMethod
+    if (txn.note) entry.note = txn.note
+    if (txn.sourceStatus) entry.sourceStatus = txn.sourceStatus
+    if (txn.tradeType) entry.tradeType = txn.tradeType
+
+    entries.push(entry)
+  }
+
+  if (entries.length > 0) {
+    await repo.appendEntries(entries)
+    try {
+      await repo.addFingerprints(entries.map((entry) => entry.fingerprint))
+    } catch (error) {
+      warnings.push(fingerprintWarning(error))
+    }
+  }
+
+  const result: CommitResult = { added: entries.length, skipped }
+  if (warnings.length > 0) result.warnings = warnings
+  return result
+}

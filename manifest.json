@@ -1,0 +1,9 @@
+{
+  "id": "bz-bill",
+  "name": "bz bill",
+  "version": "0.0.1",
+  "minAppVersion": "1.5.0",
+  "description": "导入支付宝与微信账单，自动查重、分类、清洗后入库",
+  "author": "bz",
+  "isDesktopOnly": false
+}

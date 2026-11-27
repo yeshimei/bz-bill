@@ -1,0 +1,561 @@
+import type {
+  Category,
+  Entry,
+  EntryFilter,
+  ImportBatch,
+  RawRecord,
+  Repo,
+  Rule,
+  Txn,
+} from '../model/types'
+import type { FilePort } from './file-port'
+import { matchesEntryFilter, sortEntries } from './memory-repo'
+
+/**
+ * JSONL 分片存储（生产用）。
+ *
+ * 目录约定见 docs/design.md 第 4 节：
+ *
+ * ```
+ * <root>/txns/YYYY-MM.jsonl      一行一个 Entry
+ * <root>/batches.jsonl           一行一个 ImportBatch
+ * <root>/raw/<batchId>.jsonl     该批次的 RawRecord
+ * <root>/index/fingerprints.txt  一行一个指纹
+ * <root>/pending/<batchId>.jsonl 该批次的待审核 Txn
+ * <root>/rules.jsonl             规则（追加，读取时按 id 去重）
+ * <root>/categories.jsonl        分类（追加，读取时按 id 去重）
+ * ```
+ *
+ * 除 `removeEntries` / `updateEntry` 需要重写受影响的月份分片外，一律追加写。
+ * 内存里的 id → 分片、dedupKey → id、指纹集合都是索引，启动时从 JSONL 重建，
+ * 不构成唯一真相。
+ */
+
+const TXNS_DIR = 'txns'
+const RAW_DIR = 'raw'
+const PENDING_DIR = 'pending'
+const INDEX_DIR = 'index'
+const BATCHES_FILE = 'batches.jsonl'
+const RULES_FILE = 'rules.jsonl'
+const CATEGORIES_FILE = 'categories.jsonl'
+const FINGERPRINTS_FILE = 'fingerprints.txt'
+
+const SHARD_RE = /^\d{4}-\d{2}\.jsonl$/
+const MONTH_RE = /^\d{4}-\d{2}$/
+
+function normalizeRoot(rootPath: string): string {
+  const trimmed = rootPath.replace(/[\\/]+$/, '')
+  if (trimmed === '') return rootPath
+  // 盘符根 C:\ 不能退化成 C:（会变成盘符相对路径）
+  return /^[A-Za-z]:$/.test(trimmed) ? `${trimmed}\\` : trimmed
+}
+
+/** 兼容 Windows 反斜杠与 POSIX 斜杠的路径拼接，core 不依赖 node:path */
+function joinPath(base: string, ...parts: string[]): string {
+  let out = base
+  for (const part of parts) {
+    const segment = part.replace(/^[\\/]+/, '')
+    if (segment === '') continue
+    out = out.endsWith('/') || out.endsWith('\\') ? out + segment : `${out}/${segment}`
+  }
+  return out
+}
+
+function parseLines(text: string | null): string[] {
+  if (!text) return []
+  const lines: string[] = []
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (line !== '') lines.push(line)
+  }
+  return lines
+}
+
+/** 逐行解析，坏行直接跳过，不整批抛错 */
+function parseJsonLines<T>(text: string | null): T[] {
+  const out: T[] = []
+  for (const line of parseLines(text)) {
+    let value: unknown
+    try {
+      value = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (value === null || typeof value !== 'object') continue
+    out.push(value as T)
+  }
+  return out
+}
+
+function toJsonLine(value: unknown): string {
+  return `${JSON.stringify(value)}\n`
+}
+
+function monthOfDate(date: string): string | null {
+  const month = date.slice(0, 7)
+  return MONTH_RE.test(month) ? month : null
+}
+
+/** 防御性取指纹：老数据可能缺失或不是字符串 */
+function fingerprintOf(entry: Entry): string {
+  return typeof entry.fingerprint === 'string' ? entry.fingerprint.trim() : ''
+}
+
+function assertMonth(date: string, id: string): string {
+  const month = monthOfDate(date)
+  if (!month) {
+    throw new Error(`Entry ${id} 的 date 不是 YYYY-MM-DD：${String(date)}`)
+  }
+  return month
+}
+
+export class JsonlRepo implements Repo {
+  private readonly root: string
+  private readonly port: FilePort
+
+  /** id → 月份分片文件名，懒加载自 JSONL */
+  private readonly idToShard = new Map<string, string>()
+  /** dedupKey → id，懒加载自 JSONL */
+  private readonly dedupToId = new Map<string, string>()
+  private indexPromise: Promise<void> | null = null
+
+  /**
+   * 指纹集合。真相源是 entries（txns 分片），`index/fingerprints.txt` 只是缓存：
+   * 启动时扫描分片重建，再与文件取并集。文件丢了也不会导致去重失效。
+   */
+  private readonly fingerprints = new Set<string>()
+  /** 已经写进 `index/fingerprints.txt` 的指纹，避免 addFingerprints 重复追加 */
+  private readonly persistedFingerprints = new Set<string>()
+  /** fingerprint → 仍在使用它的 entry id 集合，删除条目时精确清理 */
+  private readonly fingerprintEntries = new Map<string, Set<string>>()
+
+  constructor(rootPath: string, port: FilePort) {
+    this.root = normalizeRoot(rootPath)
+    this.port = port
+  }
+
+  // -------- 路径 --------
+
+  private txnsDir(): string {
+    return joinPath(this.root, TXNS_DIR)
+  }
+
+  private shardPath(shard: string): string {
+    return joinPath(this.txnsDir(), shard)
+  }
+
+  private batchesPath(): string {
+    return joinPath(this.root, BATCHES_FILE)
+  }
+
+  private rawPath(batchId: string): string {
+    return joinPath(this.root, RAW_DIR, `${batchId}.jsonl`)
+  }
+
+  private pendingPath(batchId: string): string {
+    return joinPath(this.root, PENDING_DIR, `${batchId}.jsonl`)
+  }
+
+  private rulesPath(): string {
+    return joinPath(this.root, RULES_FILE)
+  }
+
+  private categoriesPath(): string {
+    return joinPath(this.root, CATEGORIES_FILE)
+  }
+
+  private fingerprintsPath(): string {
+    return joinPath(this.root, INDEX_DIR, FINGERPRINTS_FILE)
+  }
+
+  // -------- 分片读取 --------
+
+  private async listShardNames(): Promise<string[]> {
+    const names = await this.port.listDir(this.txnsDir())
+    return names.filter((name) => SHARD_RE.test(name)).sort()
+  }
+
+  private async readShard(shard: string): Promise<Entry[]> {
+    return parseJsonLines<Entry>(await this.port.readText(this.shardPath(shard)))
+  }
+
+  private async writeShard(shard: string, entries: Entry[]): Promise<void> {
+    const path = this.shardPath(shard)
+    if (entries.length === 0) {
+      await this.port.remove(path)
+      return
+    }
+    await this.port.mkdirp(this.txnsDir())
+    await this.port.writeText(path, entries.map((entry) => toJsonLine(entry)).join(''))
+  }
+
+  /** 按 filter.from / filter.to 的月份裁剪要读的分片，不做全库扫描 */
+  private async shardsForFilter(filter?: EntryFilter): Promise<string[]> {
+    const all = await this.listShardNames()
+    const fromMonth = filter?.from ? monthOfDate(filter.from) : null
+    const toMonth = filter?.to ? monthOfDate(filter.to) : null
+    return all.filter((shard) => {
+      const month = shard.slice(0, 7)
+      if (fromMonth && month < fromMonth) return false
+      if (toMonth && month > toMonth) return false
+      return true
+    })
+  }
+
+  // -------- 内存索引（懒加载，可重建） --------
+
+  private ensureIndex(): Promise<void> {
+    if (!this.indexPromise) this.indexPromise = this.buildIndex()
+    return this.indexPromise
+  }
+
+  /**
+   * 从磁盘重建全部索引。
+   *
+   * 指纹的真相源是 entries：先把 `index/fingerprints.txt` 读进集合（它可能含有
+   * entries 之外的历史指纹），再扫所有 txns 分片把 entries 的 fingerprint /
+   * dedupKey 灌进去。文件丢失或写失败都不影响去重。
+   */
+  private async buildIndex(): Promise<void> {
+    for (const line of parseLines(await this.port.readText(this.fingerprintsPath()))) {
+      if (line === '') continue
+      this.fingerprints.add(line)
+      this.persistedFingerprints.add(line)
+    }
+    for (const shard of await this.listShardNames()) {
+      for (const entry of await this.readShard(shard)) {
+        this.rememberEntry(entry, shard)
+      }
+    }
+  }
+
+  /** 把一条 entry 登记进内存索引（不写盘） */
+  private rememberEntry(entry: Entry, shard: string): void {
+    this.idToShard.set(entry.id, shard)
+    if (typeof entry.dedupKey === 'string' && entry.dedupKey !== '') {
+      this.dedupToId.set(entry.dedupKey, entry.id)
+    }
+    this.linkFingerprint(entry.id, fingerprintOf(entry))
+  }
+
+  /** 从内存索引里注销一条 entry（不写盘） */
+  private forgetEntry(entry: Entry, shard: string): void {
+    if (this.idToShard.get(entry.id) === shard) this.idToShard.delete(entry.id)
+    if (this.dedupToId.get(entry.dedupKey) === entry.id) {
+      this.dedupToId.delete(entry.dedupKey)
+    }
+    this.unlinkFingerprint(entry.id, fingerprintOf(entry))
+  }
+
+  private linkFingerprint(entryId: string, fingerprint: string): void {
+    if (fingerprint === '') return
+    this.fingerprints.add(fingerprint)
+    const owners = this.fingerprintEntries.get(fingerprint)
+    if (owners) owners.add(entryId)
+    else this.fingerprintEntries.set(fingerprint, new Set([entryId]))
+  }
+
+  private unlinkFingerprint(entryId: string, fingerprint: string): void {
+    if (fingerprint === '') return
+    const owners = this.fingerprintEntries.get(fingerprint)
+    if (!owners) return
+    owners.delete(entryId)
+    if (owners.size > 0) return
+    // 没有条目再引用它了：从指纹集合里移除，否则删掉的账目重导会被判重复
+    this.fingerprintEntries.delete(fingerprint)
+    this.fingerprints.delete(fingerprint)
+  }
+
+  /** 把内存里的指纹集合整体写回 `index/fingerprints.txt`（覆盖写） */
+  private async writeFingerprintFile(): Promise<void> {
+    const path = this.fingerprintsPath()
+    this.persistedFingerprints.clear()
+    if (this.fingerprints.size === 0) {
+      await this.port.remove(path)
+      return
+    }
+    const lines = [...this.fingerprints].sort()
+    for (const line of lines) this.persistedFingerprints.add(line)
+    await this.port.mkdirp(joinPath(this.root, INDEX_DIR))
+    await this.port.writeText(path, `${lines.join('\n')}\n`)
+  }
+
+  // -------- 批次 --------
+
+  async putBatch(batch: ImportBatch): Promise<void> {
+    await this.port.mkdirp(this.root)
+    await this.port.appendText(this.batchesPath(), toJsonLine(batch))
+  }
+
+  async listBatches(): Promise<ImportBatch[]> {
+    const byId = new Map<string, ImportBatch>()
+    for (const batch of parseJsonLines<ImportBatch>(
+      await this.port.readText(this.batchesPath()),
+    )) {
+      byId.set(batch.id, batch)
+    }
+    return [...byId.values()]
+  }
+
+  async hasFileHash(hash: string): Promise<boolean> {
+    return (await this.listBatches()).some((batch) => batch.fileHash === hash)
+  }
+
+  // -------- 原始记录 --------
+
+  async putRawRecords(records: RawRecord[]): Promise<void> {
+    if (records.length === 0) return
+    const byBatch = new Map<string, RawRecord[]>()
+    for (const record of records) {
+      const list = byBatch.get(record.batchId)
+      if (list) list.push(record)
+      else byBatch.set(record.batchId, [record])
+    }
+    await this.port.mkdirp(joinPath(this.root, RAW_DIR))
+    for (const [batchId, list] of byBatch) {
+      await this.port.appendText(
+        this.rawPath(batchId),
+        list.map((record) => toJsonLine(record)).join(''),
+      )
+    }
+  }
+
+  async getRawRecords(batchId: string): Promise<RawRecord[]> {
+    return parseJsonLines<RawRecord>(await this.port.readText(this.rawPath(batchId)))
+  }
+
+  // -------- 待审核交易 --------
+
+  async putTxns(txns: Txn[]): Promise<void> {
+    if (txns.length === 0) return
+    const byBatch = new Map<string, Txn[]>()
+    for (const txn of txns) {
+      const list = byBatch.get(txn.batchId)
+      if (list) list.push(txn)
+      else byBatch.set(txn.batchId, [txn])
+    }
+    await this.port.mkdirp(joinPath(this.root, PENDING_DIR))
+    for (const [batchId, list] of byBatch) {
+      await this.port.appendText(
+        this.pendingPath(batchId),
+        list.map((txn) => toJsonLine(txn)).join(''),
+      )
+    }
+  }
+
+  async listTxns(batchId: string): Promise<Txn[]> {
+    return parseJsonLines<Txn>(await this.port.readText(this.pendingPath(batchId)))
+  }
+
+  // -------- 入库条目 --------
+
+  async appendEntries(entries: Entry[]): Promise<void> {
+    if (entries.length === 0) return
+
+    const byShard = new Map<string, Entry[]>()
+    for (const entry of entries) {
+      const shard = `${assertMonth(entry.date, entry.id)}.jsonl`
+      const list = byShard.get(shard)
+      if (list) list.push(entry)
+      else byShard.set(shard, [entry])
+    }
+
+    await this.port.mkdirp(this.txnsDir())
+    for (const [shard, list] of byShard) {
+      await this.port.appendText(
+        this.shardPath(shard),
+        list.map((entry) => toJsonLine(entry)).join(''),
+      )
+      for (const entry of list) {
+        this.rememberEntry(entry, shard)
+      }
+    }
+  }
+
+  async listEntries(filter?: EntryFilter): Promise<Entry[]> {
+    const byId = new Map<string, Entry>()
+    for (const shard of await this.shardsForFilter(filter)) {
+      for (const entry of await this.readShard(shard)) {
+        byId.set(entry.id, entry)
+      }
+    }
+
+    const matched: Entry[] = []
+    for (const entry of byId.values()) {
+      if (matchesEntryFilter(entry, filter)) matched.push(entry)
+    }
+    return sortEntries(matched)
+  }
+
+  async getEntry(id: string): Promise<Entry | null> {
+    await this.ensureIndex()
+    const shard = this.idToShard.get(id)
+    if (shard === undefined) return null
+
+    const entries = await this.readShard(shard)
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const entry = entries[i]
+      if (entry && entry.id === id) return entry
+    }
+    return null
+  }
+
+  async updateEntry(id: string, patch: Partial<Entry>): Promise<void> {
+    await this.ensureIndex()
+    const shard = this.idToShard.get(id)
+    if (shard === undefined) return
+
+    const entries = await this.readShard(shard)
+    // 取同 id 最后一条，与 getEntry 的倒序查找保持一致
+    let index = -1
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      if (entries[i]?.id === id) {
+        index = i
+        break
+      }
+    }
+    if (index < 0) return
+    const current = entries[index]
+    if (!current) return
+
+    const next: Entry = {
+      ...current,
+      ...patch,
+      updatedAt: patch.updatedAt ?? new Date().toISOString(),
+    }
+
+    const nextShard = `${assertMonth(next.date, id)}.jsonl`
+    if (nextShard === shard) {
+      entries[index] = next
+      await this.writeShard(shard, entries)
+    } else {
+      // 改了 date 就迁到新月份分片，否则按月份读取会漏掉
+      entries.splice(index, 1)
+      await this.writeShard(shard, entries)
+      await this.port.mkdirp(this.txnsDir())
+      await this.port.appendText(this.shardPath(nextShard), toJsonLine(next))
+      this.idToShard.set(id, nextShard)
+    }
+
+    if (current.dedupKey !== next.dedupKey) {
+      if (this.dedupToId.get(current.dedupKey) === id) {
+        this.dedupToId.delete(current.dedupKey)
+      }
+      if (typeof next.dedupKey === 'string' && next.dedupKey !== '') {
+        this.dedupToId.set(next.dedupKey, id)
+      }
+    }
+
+    // 指纹也参与去重，改了就要同步索引，否则重导会漏判 / 误判
+    const beforeFingerprint = fingerprintOf(current)
+    const afterFingerprint = fingerprintOf(next)
+    if (beforeFingerprint !== afterFingerprint) {
+      this.unlinkFingerprint(id, beforeFingerprint)
+      this.linkFingerprint(id, afterFingerprint)
+      await this.writeFingerprintFile()
+    }
+  }
+
+  async removeEntries(ids: string[]): Promise<void> {
+    if (ids.length === 0) return
+    await this.ensureIndex()
+
+    const targets = new Set(ids)
+    const affected = new Set<string>()
+    for (const id of ids) {
+      const shard = this.idToShard.get(id)
+      if (shard !== undefined) affected.add(shard)
+    }
+
+    let removedAny = false
+    for (const shard of affected) {
+      const entries = await this.readShard(shard)
+      const kept: Entry[] = []
+      const removed: Entry[] = []
+      for (const entry of entries) {
+        if (targets.has(entry.id)) removed.push(entry)
+        else kept.push(entry)
+      }
+      if (removed.length === 0) continue
+
+      await this.writeShard(shard, kept)
+      for (const entry of removed) {
+        this.forgetEntry(entry, shard)
+        removedAny = true
+      }
+    }
+
+    // 指纹索引必须跟着删：否则删掉的账目重导时仍判重复，永远补不回来。
+    if (removedAny) await this.writeFingerprintFile()
+  }
+
+  // -------- 去重索引 --------
+
+  async hasFingerprint(fp: string): Promise<boolean> {
+    // 指纹索引懒加载时从 entries 重建，不依赖 index/fingerprints.txt 是否完好
+    await this.ensureIndex()
+    const key = typeof fp === 'string' ? fp.trim() : ''
+    return key !== '' && this.fingerprints.has(key)
+  }
+
+  async addFingerprints(fps: string[]): Promise<void> {
+    if (fps.length === 0) return
+
+    await this.ensureIndex()
+    const fresh: string[] = []
+    for (const fp of fps) {
+      const value = typeof fp === 'string' ? fp.trim() : ''
+      // 只按「是否已落盘」去重：entries 里已有的指纹也要补写进文件，
+      // 否则索引文件可能一直是空的。
+      if (value === '' || this.persistedFingerprints.has(value)) continue
+      this.fingerprints.add(value)
+      this.persistedFingerprints.add(value)
+      fresh.push(value)
+    }
+    if (fresh.length === 0) return
+
+    await this.port.mkdirp(joinPath(this.root, INDEX_DIR))
+    await this.port.appendText(this.fingerprintsPath(), `${fresh.join('\n')}\n`)
+  }
+
+  async findByDedupKey(key: string): Promise<Entry | null> {
+    await this.ensureIndex()
+    const id = this.dedupToId.get(key)
+    if (id === undefined) return null
+    return this.getEntry(id)
+  }
+
+  // -------- 配置 --------
+
+  async listRules(): Promise<Rule[]> {
+    const byId = new Map<string, Rule>()
+    for (const rule of parseJsonLines<Rule>(await this.port.readText(this.rulesPath()))) {
+      byId.set(rule.id, rule)
+    }
+    return [...byId.values()]
+  }
+
+  async putRule(rule: Rule): Promise<void> {
+    await this.port.mkdirp(this.root)
+    await this.port.appendText(this.rulesPath(), toJsonLine(rule))
+  }
+
+  async listCategories(): Promise<Category[]> {
+    const byId = new Map<string, Category>()
+    for (const category of parseJsonLines<Category>(
+      await this.port.readText(this.categoriesPath()),
+    )) {
+      byId.set(category.id, category)
+    }
+    return [...byId.values()]
+  }
+
+  async putCategories(cats: Category[]): Promise<void> {
+    if (cats.length === 0) return
+    await this.port.mkdirp(this.root)
+    await this.port.appendText(
+      this.categoriesPath(),
+      cats.map((category) => toJsonLine(category)).join(''),
+    )
+  }
+}

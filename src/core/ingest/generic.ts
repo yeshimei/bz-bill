@@ -1,0 +1,249 @@
+/**
+ * 通用 App 账单解析器（美团 / 京东 / 淘宝 / 拼多多 / 抖音 ……）。
+ *
+ * 这些平台没有统一的导出格式，但「一行一笔、有时间和金额」是所有导出共同点。
+ * 本解析器不绑定任何具体平台：按别名表找列，认得的列越多置信度越高。
+ *
+ * 与支付宝/微信解析器的分工：
+ * - 它们有平台专属标记（说明行、固定表头），置信度 0.8–0.95
+ * - 这里最高只给 0.68，永远排在它们后面，只接「它们都不认」的文件
+ *
+ * 来源识别：文件内容/文件名里出现平台名就落成对应 `SourceId`（美团的账
+ * 记成美团，不再混进 generic），识不出才是 generic。这不影响去重——
+ * `dedupKey` 带 source，换平台识别结果会改变 key，所以只依赖强烈标记，
+ * 不用「商户名像美团」这种猜测。
+ */
+
+import { findHeader, APP_ALIASES } from './columns'
+import { excelSerialToText, readRowSet } from './rows'
+
+import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
+
+/** 通用解析器的嗅探 id（实际来源见 `ParseResult.source`） */
+const PARSER_ID: SourceId = 'generic'
+
+/** 置信度上限：必须低于支付宝/微信的 0.8 与 0.9 */
+const MAX_CONFIDENCE = 0.68
+
+/** 平台标记 → SourceId。顺序即优先级 */
+const APP_MARKERS: readonly { source: SourceId; keywords: readonly string[] }[] = [
+  { source: 'meituan', keywords: ['美团', '美团外卖', '小象超市'] },
+  { source: 'jd', keywords: ['京东', '京东支付', '京东商城'] },
+  { source: 'taobao', keywords: ['淘宝', '天猫'] },
+  { source: 'pdd', keywords: ['拼多多'] },
+  { source: 'douyin', keywords: ['抖音', '抖店'] },
+]
+
+/** 这些平台有自己的解析器，通用解析器不抢单 */
+const OTHER_PARSER_MARKERS: readonly string[] = ['支付宝', '微信支付', '微信账单']
+
+/**
+ * 收支词 → 归一化写法。
+ *
+ * 只输出 `收入` / `支出` / 空串：`to-txn` 的 `resolveFlowType` 只认这两个
+ * 中文词，其他写法必须在解析器里收敛掉。
+ */
+const FLOW_WORDS: readonly { flow: string; words: readonly string[] }[] = [
+  {
+    flow: '收入',
+    words: ['收入', '收', '入', '收款', '转入', '贷', '贷方', '存入', '退款'],
+  },
+  {
+    flow: '支出',
+    words: ['支出', '支', '出', '付款', '消费', '转出', '借', '借方', '支取', '扣款', '入账支出'],
+  },
+]
+
+/** 按词表归一化收支；认不出返回空串 */
+export function normalizeFlowWord(raw: string): string {
+  const text = raw.trim()
+  if (text === '') return ''
+  for (const rule of FLOW_WORDS) {
+    if (rule.words.includes(text)) return rule.flow
+  }
+  // 「收入/支出」这类带斜杠的组合串：取第一个命中的
+  for (const rule of FLOW_WORDS) {
+    if (rule.words.some((word) => word.length >= 2 && text.includes(word))) return rule.flow
+  }
+  return ''
+}
+
+/**
+ * 在文件前几行里认平台。
+ *
+ * 只看前 6 行：更靠后的通常是数据行，商户名里出现「美团」不该改变来源——
+ * 那会让同一份文件在不同时间被判成不同 source，`dedupKey` 跟着变。
+ */
+export function detectAppSource(fileName: string, rows: string[][]): SourceId {
+  const head = rows
+    .slice(0, 6)
+    .map((row) => row.join(' '))
+    .join(' ')
+  const haystack = `${fileName} ${head}`
+
+  for (const marker of APP_MARKERS) {
+    if (marker.keywords.some((keyword) => haystack.includes(keyword))) return marker.source
+  }
+  return 'generic'
+}
+
+function hasOtherParserMarker(text: string): boolean {
+  return OTHER_PARSER_MARKERS.some((marker) => text.includes(marker))
+}
+
+function isBlankRow(row: string[]): boolean {
+  for (const cell of row) {
+    if (cell.trim() !== '') return false
+  }
+  return true
+}
+
+function headerOf(rows: string[][]): ReturnType<typeof findHeader> {
+  return findHeader(rows, APP_ALIASES, ['交易时间', '金额(元)'])
+}
+
+/** 只有时间和金额两列也可能误判，要求至少命中 3 列 */
+function confidenceOf(rows: string[][]): number {
+  const head = rows
+    .slice(0, 15)
+    .map((row) => row.join(' '))
+    .join(' ')
+  if (hasOtherParserMarker(head)) return 0
+
+  const header = headerOf(rows)
+  if (header === null) return 0
+  const matched = header.columns.size
+  if (matched < 3) return 0
+  return Math.min(MAX_CONFIDENCE, 0.5 + matched * 0.02)
+}
+
+/** 金额文本可能带负号：负号代表支出，不能交给 `to-txn`（它会当坏行丢掉） */
+function splitSign(amountText: string): { text: string; negative: boolean } {
+  const trimmed = amountText.trim()
+  if (trimmed.startsWith('-')) return { text: trimmed.slice(1), negative: true }
+  if (trimmed.startsWith('－')) return { text: trimmed.slice(1), negative: true }
+  return { text: trimmed, negative: false }
+}
+
+export class GenericParser implements Parser {
+  readonly id: SourceId = PARSER_ID
+
+  sniff(input: ParseInput): number {
+    try {
+      return confidenceOf(readRowSet(input).rows)
+    } catch {
+      return 0
+    }
+  }
+
+  async parse(input: ParseInput, batchId: string): Promise<ParseResult> {
+    const { kind, rows, warnings: rowWarnings } = readRowSet(input)
+    const warnings = [...rowWarnings]
+    const confidence = confidenceOf(rows)
+    const source = detectAppSource(input.fileName, rows)
+
+    const records: RawRecord[] = []
+    const failedRows: number[] = []
+
+    const header = headerOf(rows)
+    if (header === null) {
+      warnings.push(
+        '没有找到同时包含「时间」和「金额」的表头行（支持 csv / xlsx / zip），未识别到任何数据行',
+      )
+      return { source, confidence, records, warnings, failedRows }
+    }
+
+    const { headerIndex, columns, headers } = header
+    if (headerIndex > 0) {
+      warnings.push(`表头位于第 ${headerIndex + 1} 行，已跳过前 ${headerIndex} 行说明文字`)
+    }
+
+    const timeColumn = columns.get('交易时间')
+
+    let serialProblems = 0
+    let amountProblems = 0
+
+    for (let index = headerIndex + 1; index < rows.length; index += 1) {
+      const cells = rows[index] ?? []
+      const rowNo = index + 1
+
+      if (isBlankRow(cells)) {
+        failedRows.push(rowNo)
+        continue
+      }
+
+      const fields: Record<string, string> = {}
+      for (const [name, column] of columns) {
+        if (cells[column] === undefined) continue
+        fields[name] = (cells[column] ?? '').trim()
+      }
+
+      // 时间列缺失：整行对不上（导出里常见「合计」行）
+      const timeText = fields['交易时间']
+      if (timeText === undefined || timeText === '') {
+        failedRows.push(rowNo)
+        continue
+      }
+      // 「合计」「小计」这类文本会占住时间列，必须先挡掉，
+      // 否则它会带着整行金额装成一笔交易
+      if (!/\d/.test(timeText) || !/[/\-:年月日]/.test(timeText)) {
+        failedRows.push(rowNo)
+        continue
+      }
+      if (fields['金额(元)'] === undefined || fields['金额(元)'] === '') {
+        failedRows.push(rowNo)
+        continue
+      }
+
+      // xlsx 的时间可能是序列号
+      if (kind === 'xlsx' && timeColumn !== undefined) {
+        const rawTime = fields['交易时间'] ?? ''
+        const converted = excelSerialToText(rawTime)
+        if (converted !== null) {
+          fields['交易时间'] = converted
+        } else if (/^\d+(?:\.\d+)?$/.test(rawTime)) {
+          failedRows.push(rowNo)
+          serialProblems += 1
+          if (serialProblems <= 5) {
+            warnings.push(`第 ${rowNo} 行时间「${rawTime}」超出 Excel 日期序列号范围，已跳过`)
+          }
+          continue
+        }
+      }
+
+      const signed = splitSign(fields['金额(元)'] ?? '')
+      fields['金额(元)'] = signed.text
+      if (signed.text === '') {
+        failedRows.push(rowNo)
+        amountProblems += 1
+        if (amountProblems <= 5) warnings.push(`第 ${rowNo} 行金额为空，已跳过`)
+        continue
+      }
+
+      const flow = normalizeFlowWord(fields['收/支'] ?? '')
+      const mergedFlow = flow !== '' ? flow : signed.negative ? '支出' : ''
+      if (mergedFlow !== '') {
+        fields['收/支'] = mergedFlow
+      } else {
+        // 没有收支列、也没有负号：交给 to-txn 判成 transfer（安全兜底），
+        // 但把原因写进备注，用户能在审核页看到
+        fields['备注'] = [fields['备注'], '导出未标注收支'].filter(Boolean).join('；')
+      }
+
+      records.push({
+        batchId,
+        rowNo,
+        fields,
+        rawText: cells.join(',').slice(0, 500),
+      })
+    }
+
+    if (records.length === 0 && failedRows.length > 0) {
+      warnings.push(`表头之后 ${failedRows.length} 行都无法识别（时间或金额为空）`)
+    }
+
+    if (headers.length === 0) warnings.push('表头为空')
+
+    return { source, confidence, records, warnings, failedRows }
+  }
+}

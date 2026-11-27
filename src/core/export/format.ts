@@ -1,0 +1,167 @@
+/**
+ * 导出层的内部格式化工具。
+ *
+ * 纯函数，无 IO。所有面向用户的金额都在这里从「分」转成「元」的两位小数字符串，
+ * 全程整数运算，不经过浮点数乘法。
+ */
+
+import type { Entry, FlowType, SourceId } from '../model/types'
+
+const SOURCE_LABELS: Record<SourceId, string> = {
+  alipay: '支付宝',
+  wechat: '微信',
+  meituan: '美团',
+  douyin: '抖音',
+  jd: '京东',
+  taobao: '淘宝',
+  pdd: '拼多多',
+  cmb: '招商银行',
+  bank: '银行流水',
+  manual: '手工录入',
+  screenshot: '截图识别',
+  generic: '通用',
+}
+
+const FLOW_LABELS: Record<FlowType, string> = {
+  expense: '支出',
+  income: '收入',
+  refund: '退款',
+  transfer: '转账',
+}
+
+/** 分 → "128.00"（绝对值，两位小数） */
+export function formatCents(cents: number): string {
+  if (!Number.isFinite(cents)) return '0.00'
+  const abs = Math.abs(Math.trunc(cents))
+  const yuan = Math.floor(abs / 100)
+  const fen = abs % 100
+  return `${yuan}.${fen.toString().padStart(2, '0')}`
+}
+
+/** 净支出：负数表示退款大于支出，保留负号 */
+export function formatNetCents(cents: number): string {
+  return cents < 0 ? `-${formatCents(cents)}` : formatCents(cents)
+}
+
+/**
+ * Markdown 里的金额：支出带 `-`，收入/退款带 `+`，转账不带符号。
+ * 金额为 0 时不加符号（避免 `-0.00`）。
+ */
+export function entryAmount(entry: Entry): string {
+  const amount = formatCents(entry.amountCents)
+  if (entry.amountCents === 0) return amount
+
+  switch (entry.flowType) {
+    case 'expense':
+      return `-${amount}`
+    case 'income':
+    case 'refund':
+      return `+${amount}`
+    case 'transfer':
+      return amount
+    default:
+      return amount
+  }
+}
+
+/** 记账日期；缺失时退回 occurredAt 的日期部分 */
+export function entryDate(entry: Entry): string {
+  const date = typeof entry.date === 'string' ? entry.date.trim() : ''
+  if (date !== '') return date
+  const occurredAt = typeof entry.occurredAt === 'string' ? entry.occurredAt.trim() : ''
+  return occurredAt.slice(0, 10)
+}
+
+/** 月份键 YYYY-MM；日期不可解析时归到「未知」 */
+export function entryMonth(entry: Entry): string {
+  const match = /^(\d{4})-(\d{2})/.exec(entryDate(entry))
+  if (match && match[1] !== undefined && match[2] !== undefined) {
+    return `${match[1]}-${match[2]}`
+  }
+  return '未知'
+}
+
+export function sourceLabel(source: SourceId): string {
+  return SOURCE_LABELS[source] ?? source
+}
+
+export function categoryLabel(
+  categoryId: string | undefined,
+  nameMap: Record<string, string> | undefined,
+): string {
+  const id = categoryId?.trim()
+  if (id === undefined || id === '') return '未分类'
+  return nameMap?.[id] ?? id
+}
+
+export function accountLabel(
+  accountId: string | undefined,
+  nameMap: Record<string, string> | undefined,
+): string {
+  const id = accountId?.trim()
+  if (id === undefined || id === '') return '未知账户'
+  return nameMap?.[id] ?? id
+}
+
+export function flowLabel(flowType: FlowType): string {
+  return FLOW_LABELS[flowType] ?? flowType
+}
+
+/** Markdown 表格单元格：竖线必须转义，换行改成 <br>，否则表格会被拆坏 */
+export function escapeMarkdownCell(value: string): string {
+  return value.replace(/\|/g, '\\|').replace(/\r\n|\r|\n/g, '<br>')
+}
+
+/** CSV 单元格：含逗号、双引号、换行时用双引号包裹，内部双引号翻倍 */
+export function csvCell(value: string): string {
+  if (!/[",\r\n]/.test(value)) return value
+  return `"${value.replace(/"/g, '""')}"`
+}
+
+export interface PeriodTotals {
+  /** 笔数（包含展示出来但不参与收支统计的汇总单） */
+  count: number
+  expense: number
+  income: number
+  refund: number
+  /** 净支出 = 支出 - 退款；income / transfer 不参与 */
+  net: number
+}
+
+/**
+ * 统计一个周期内的收支。
+ *
+ * `isStatement` 是信用卡/花呗汇总单，按契约不参与消费统计，否则会和明细重复计算。
+ */
+export function totalsOf(entries: Entry[]): PeriodTotals {
+  let expense = 0
+  let income = 0
+  let refund = 0
+
+  for (const entry of entries) {
+    if (entry.isStatement === true) continue
+    switch (entry.flowType) {
+      case 'expense':
+        expense += entry.amountCents
+        break
+      case 'income':
+        income += entry.amountCents
+        break
+      case 'refund':
+        refund += entry.amountCents
+        break
+      case 'transfer':
+        break
+      default:
+        break
+    }
+  }
+
+  return {
+    count: entries.length,
+    expense,
+    income,
+    refund,
+    net: expense - refund,
+  }
+}

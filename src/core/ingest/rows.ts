@@ -1,0 +1,188 @@
+/**
+ * 通用「文件字节 → 二维字符串行」读取器。
+ *
+ * 支付宝 / 微信解析器各自带了一套读字节逻辑（它们要处理 GBK、说明行、zip 内
+ * 特定文件名），这里再抽一套**面向任意 App 导出**的宽松版本：
+ *
+ * - 编码：UTF-8（带 BOM）→ GBK 兜底 → 宽松 UTF-8。GBK 是关键：支付宝老账单
+ *   与不少银行/电商导出都是 GBK，用 UTF-8 硬解会把中文表头解成乱码，嗅探直接失败。
+ * - 容器：裸 csv / xlsx / zip（内含 csv 或 xlsx）
+ * - 行号：下标 + 1 即物理行号，空行保留（跟其他解析器口径一致）
+ *
+ * 本模块只读字节，不认表头语义，表头识别交给 `columns.ts`。
+ */
+
+import { unzipSync } from 'fflate'
+import Papa from 'papaparse'
+
+import { readXlsxRows } from './xlsx'
+
+import type { ParseInput } from '../model/types'
+
+export type RowKind = 'csv' | 'xlsx'
+
+export interface RowSet {
+  kind: RowKind
+  rows: string[][]
+  warnings: string[]
+}
+
+/** zip 本地文件头 / 空档案 / 分卷标记 */
+function looksLikeZip(bytes: Uint8Array): boolean {
+  if (bytes.length < 4) return false
+  return (
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07)
+  )
+}
+
+function stripBom(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+}
+
+/**
+ * 字节 → 文本。UTF-16LE BOM → UTF-8 严格 → GBK → 宽松 UTF-8。
+ *
+ * 严格 UTF-8 先跑：GBK 文本按 UTF-8 解会抛错（非法序列），所以能干净区分。
+ * 用 `fatal: true` 而不是先解再查 U+FFFD，避免「真 UTF-8 里有替换字符」被误判。
+ */
+export function decodeText(bytes: Uint8Array): string {
+  // UTF-16LE（Excel 另存的 csv 有时是这种）
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    try {
+      return stripBom(new TextDecoder('utf-16le').decode(bytes.subarray(2)))
+    } catch {
+      /* 继续往下试 */
+    }
+  }
+
+  try {
+    return stripBom(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  } catch {
+    /* 不是合法 UTF-8 */
+  }
+
+  try {
+    return new TextDecoder('gbk').decode(bytes)
+  } catch {
+    // 运行环境没有 GBK 解码器（少数 WebView）：退回宽松 UTF-8，乱码行会被下游当坏行
+    return stripBom(new TextDecoder('utf-8', { fatal: false }).decode(bytes))
+  }
+}
+
+function isBlankRow(row: string[]): boolean {
+  for (const cell of row) {
+    if (cell.trim() !== '') return false
+  }
+  return true
+}
+
+function toRows(data: unknown[]): string[][] {
+  const rows: string[][] = []
+  for (const row of data) {
+    if (!Array.isArray(row)) continue
+    rows.push(row.map((cell) => (typeof cell === 'string' ? cell : String(cell ?? ''))))
+  }
+  while (rows.length > 0) {
+    const last = rows[rows.length - 1]
+    if (last === undefined || !isBlankRow(last)) break
+    rows.pop()
+  }
+  return rows
+}
+
+function parseCsvText(text: string): string[][] {
+  if (text.trim() === '') return []
+  const parsed = Papa.parse<string[]>(text, { header: false, skipEmptyLines: false })
+  return toRows(parsed.data as unknown[])
+}
+
+/** zip 内候选文件名排序：优先带账单/流水/明细字样的 */
+function pickArchiveEntry(names: string[]): string | undefined {
+  const usable = names.filter((name) => !/(^|\/)(__MACOSX|\._)/.test(name))
+  if (usable.length === 0) return undefined
+  const preferred = usable.find((name) => /(账单|流水|明细|记录|bill|record)/i.test(name))
+  return preferred ?? usable[0]
+}
+
+/**
+ * 读出一份文件的二维行。
+ *
+ * 永不因「认不出」抛错：认不出返回空 `rows` + warning，由解析器决定是否算失败。
+ * 只有 fflate / xlsx 这类结构性异常才写 warning，不向外抛。
+ */
+export function readRowSet(input: ParseInput): RowSet {
+  const warnings: string[] = []
+
+  if (looksLikeZip(input.bytes)) {
+    let files: Record<string, Uint8Array>
+    try {
+      files = unzipSync(input.bytes)
+    } catch {
+      return { kind: 'csv', rows: [], warnings: ['zip 解压失败，文件可能已损坏'] }
+    }
+
+    if (files['xl/workbook.xml'] !== undefined) {
+      try {
+        return { kind: 'xlsx', rows: readXlsxRows(input.bytes, warnings), warnings }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        return { kind: 'xlsx', rows: [], warnings: [`xlsx 读取失败：${message}`] }
+      }
+    }
+
+    const csvNames = Object.keys(files).filter((name) => /\.(csv|txt)$/i.test(name))
+    const chosen = pickArchiveEntry(csvNames)
+    if (chosen === undefined) {
+      return { kind: 'csv', rows: [], warnings: ['zip 内没有找到 csv 或 xlsx 文件'] }
+    }
+    if (csvNames.length > 1) {
+      warnings.push(`zip 内含 ${csvNames.length} 个 csv，使用 ${chosen}`)
+    }
+    const data = files[chosen]
+    if (data === undefined) {
+      return { kind: 'csv', rows: [], warnings: [`无法读取 zip 内的 ${chosen}`] }
+    }
+    return { kind: 'csv', rows: parseCsvText(decodeText(data)), warnings }
+  }
+
+  // 不看扩展名，先试 xlsx（xlsx 一定是 zip，走到这里说明不是 zip）
+  return { kind: 'csv', rows: parseCsvText(decodeText(input.bytes)), warnings }
+}
+
+/** 只由数字组成（可能是 Excel 日期序列号）；带 `¥`、日期的文本不匹配 */
+const NUMERIC_CELL_RE = /^\d+(?:\.\d+)?$/
+
+/** Excel 序列号合理区间（约 1954-10-03 – 2119-01-05） */
+const MIN_EXCEL_SERIAL = 20_000
+const MAX_EXCEL_SERIAL = 80_000
+
+/** 1899-12-30 → 1970-01-01 的天数 */
+const EXCEL_EPOCH_OFFSET_DAYS = 25_569
+const MS_PER_DAY = 86_400_000
+
+/**
+ * Excel 日期序列号 → `YYYY-MM-DD HH:mm:ss`。
+ *
+ * 只认纯数字且落在合理区间：越界（含 `8` 这种）返回 null，让调用方把该行
+ * 记进 failedRows，而不是凭空造出一笔 1900 年的账。
+ */
+export function excelSerialToText(value: string): string | null {
+  const trimmed = value.trim()
+  if (!NUMERIC_CELL_RE.test(trimmed)) return null
+
+  const serial = Number(trimmed)
+  if (!Number.isFinite(serial) || serial < MIN_EXCEL_SERIAL || serial > MAX_EXCEL_SERIAL) {
+    return null
+  }
+
+  const date = new Date(Math.round((serial - EXCEL_EPOCH_OFFSET_DAYS) * MS_PER_DAY))
+  if (Number.isNaN(date.getTime())) return null
+
+  const pad = (part: number): string => String(part).padStart(2, '0')
+  return (
+    `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ` +
+    `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`
+  )
+}
