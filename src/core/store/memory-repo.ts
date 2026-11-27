@@ -1,5 +1,8 @@
 import type {
+  Account,
+  Budget,
   Category,
+  ChangeRecord,
   Entry,
   EntryFilter,
   ImportBatch,
@@ -37,6 +40,16 @@ export function matchesEntryFilter(entry: Entry, filter?: EntryFilter): boolean 
   }
 
   if (filter.source !== undefined && entry.sourceRef.source !== filter.source) return false
+
+  if (filter.batchId !== undefined && entry.batchId !== filter.batchId) return false
+
+  if (filter.tag !== undefined && !(entry.tags ?? []).includes(filter.tag)) return false
+
+  if (filter.reimbursement !== undefined && entry.reimbursement !== filter.reimbursement) {
+    return false
+  }
+
+  if (filter.hasAttachment === true && (entry.attachments ?? []).length === 0) return false
 
   if (filter.minAmountCents !== undefined && entry.amountCents < filter.minAmountCents) {
     return false
@@ -76,6 +89,9 @@ export class MemoryRepo implements Repo {
   private readonly fingerprints = new Set<string>()
   private readonly rules = new Map<string, Rule>()
   private readonly categories = new Map<string, Category>()
+  private readonly accounts = new Map<string, Account>()
+  private readonly changes = new Map<string, ChangeRecord>()
+  private readonly budgets = new Map<string, Budget>()
 
   // -------- 批次 --------
 
@@ -208,6 +224,54 @@ export class MemoryRepo implements Repo {
     return this.getEntry(id)
   }
 
+  async findByFingerprint(fp: string): Promise<Entry | null> {
+    const key = typeof fp === 'string' ? fp.trim() : ''
+    if (key === '') return null
+    for (const entry of this.entries.values()) {
+      if (entry.fingerprint === key) return clone(entry)
+    }
+    return null
+  }
+
+  // -------- 账户 --------
+
+  async listAccounts(): Promise<Account[]> {
+    return [...this.accounts.values()].map((account) => clone(account))
+  }
+
+  async putAccount(account: Account): Promise<void> {
+    // 合并而不是覆盖：导入时重算的账户对象没有期初余额，直接覆盖会把用户
+    // 在设置里填的对账基准抹掉。
+    const previous = this.accounts.get(account.id)
+    this.accounts.set(account.id, clone({ ...(previous ?? {}), ...account }))
+  }
+
+  // -------- 变更记录 --------
+
+  async putChanges(records: ChangeRecord[]): Promise<void> {
+    for (const record of records) this.changes.set(record.id, clone(record))
+  }
+
+  async listChanges(): Promise<ChangeRecord[]> {
+    return [...this.changes.values()].map((record) => clone(record))
+  }
+
+  async updateChange(id: string, patch: Partial<ChangeRecord>): Promise<void> {
+    const current = this.changes.get(id)
+    if (!current) return
+    this.changes.set(id, { ...current, ...patch })
+  }
+
+  // -------- 预算 --------
+
+  async listBudgets(): Promise<Budget[]> {
+    return [...this.budgets.values()].map((budget) => clone(budget))
+  }
+
+  async putBudget(budget: Budget): Promise<void> {
+    this.budgets.set(budget.id, clone(budget))
+  }
+
   // -------- 配置 --------
 
   async listRules(): Promise<Rule[]> {
@@ -216,6 +280,10 @@ export class MemoryRepo implements Repo {
 
   async putRule(rule: Rule): Promise<void> {
     this.rules.set(rule.id, clone(rule))
+  }
+
+  async deleteRule(id: string): Promise<void> {
+    this.rules.delete(id)
   }
 
   async listCategories(): Promise<Category[]> {

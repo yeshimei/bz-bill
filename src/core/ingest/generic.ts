@@ -98,19 +98,22 @@ function isBlankRow(row: string[]): boolean {
   return true
 }
 
-function headerOf(rows: string[][]): ReturnType<typeof findHeader> {
-  return findHeader(rows, APP_ALIASES, ['交易时间', '金额(元)'])
+function headerOf(
+  rows: string[][],
+  overrides?: Record<string, string>,
+): ReturnType<typeof findHeader> {
+  return findHeader(rows, APP_ALIASES, ['交易时间', '金额(元)'], 40, overrides)
 }
 
 /** 只有时间和金额两列也可能误判，要求至少命中 3 列 */
-function confidenceOf(rows: string[][]): number {
+function confidenceOf(rows: string[][], overrides?: Record<string, string>): number {
   const head = rows
     .slice(0, 15)
     .map((row) => row.join(' '))
     .join(' ')
   if (hasOtherParserMarker(head)) return 0
 
-  const header = headerOf(rows)
+  const header = headerOf(rows, overrides)
   if (header === null) return 0
   const matched = header.columns.size
   if (matched < 3) return 0
@@ -130,7 +133,8 @@ export class GenericParser implements Parser {
 
   sniff(input: ParseInput): number {
     try {
-      return confidenceOf(readRowSet(input).rows)
+      // 用户手选的列映射参与嗅探：否则「列名怪但用户已指定」的文件会被判成 0 分
+      return confidenceOf(readRowSet(input).rows, input.columnOverrides)
     } catch {
       return 0
     }
@@ -139,13 +143,13 @@ export class GenericParser implements Parser {
   async parse(input: ParseInput, batchId: string): Promise<ParseResult> {
     const { kind, rows, warnings: rowWarnings } = readRowSet(input)
     const warnings = [...rowWarnings]
-    const confidence = confidenceOf(rows)
+    const confidence = confidenceOf(rows, input.columnOverrides)
     const source = detectAppSource(input.fileName, rows)
 
     const records: RawRecord[] = []
     const failedRows: number[] = []
 
-    const header = headerOf(rows)
+    const header = headerOf(rows, input.columnOverrides)
     if (header === null) {
       warnings.push(
         '没有找到同时包含「时间」和「金额」的表头行（支持 csv / xlsx / zip），未识别到任何数据行',

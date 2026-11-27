@@ -12,6 +12,10 @@ export interface FilePort {
   readText(path: string): Promise<string | null>
   /** 覆盖写；父目录不存在时自动创建 */
   writeText(path: string, content: string): Promise<void>
+  /** 覆盖写二进制（附件/备份包）；父目录不存在时自动创建 */
+  writeBinary(path: string, bytes: Uint8Array): Promise<void>
+  /** 读二进制；不存在返回 null */
+  readBinary(path: string): Promise<Uint8Array | null>
   /** 追加写；父目录不存在时自动创建 */
   appendText(path: string, content: string): Promise<void>
   exists(path: string): Promise<boolean>
@@ -44,6 +48,20 @@ export class NodeFilePort implements FilePort {
   async writeText(path: string, content: string): Promise<void> {
     await mkdir(dirname(path), { recursive: true })
     await writeFile(path, content, 'utf8')
+  }
+
+  async writeBinary(path: string, bytes: Uint8Array): Promise<void> {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, bytes)
+  }
+
+  async readBinary(path: string): Promise<Uint8Array | null> {
+    try {
+      return await readFile(path)
+    } catch (err) {
+      if (isNotFound(err)) return null
+      throw err
+    }
   }
 
   async appendText(path: string, content: string): Promise<void> {

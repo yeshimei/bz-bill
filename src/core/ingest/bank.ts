@@ -48,13 +48,16 @@ interface BankHeader {
   hasBalance: boolean
 }
 
-function findBankHeader(rows: string[][]): BankHeader | null {
+function findBankHeader(
+  rows: string[][],
+  overrides?: Record<string, string>,
+): BankHeader | null {
   const limit = Math.min(rows.length, 40)
   for (let index = 0; index < limit; index += 1) {
     const header = rows[index]
     if (header === undefined || header.every((cell) => cell.trim() === '')) continue
 
-    const match = findHeader([header], BANK_ALIASES, ['交易日期'])
+    const match = findHeader([header], BANK_ALIASES, ['交易日期'], 40, overrides)
     if (match === null) continue
 
     const columns = match.columns
@@ -70,8 +73,8 @@ function findBankHeader(rows: string[][]): BankHeader | null {
   return null
 }
 
-function confidenceOf(rows: string[][]): number {
-  const header = findBankHeader(rows)
+function confidenceOf(rows: string[][], overrides?: Record<string, string>): number {
+  const header = findBankHeader(rows, overrides)
   if (header === null) return 0
   return header.hasBalance ? CONFIDENCE_WITH_BALANCE : CONFIDENCE_BANK
 }
@@ -124,7 +127,8 @@ export class BankParser implements Parser {
 
   sniff(input: ParseInput): number {
     try {
-      return confidenceOf(readRowSet(input).rows)
+      // 手选列映射参与嗅探：银行列名怪时用户指定后仍能被认出来
+      return confidenceOf(readRowSet(input).rows, input.columnOverrides)
     } catch {
       return 0
     }
@@ -138,7 +142,7 @@ export class BankParser implements Parser {
     const records: RawRecord[] = []
     const failedRows: number[] = []
 
-    const header = findBankHeader(rows)
+    const header = findBankHeader(rows, input.columnOverrides)
     if (header === null) {
       warnings.push(
         '没有找到银行流水表头：需要日期列，以及「收入/支出」或「金额+借贷标志」列',

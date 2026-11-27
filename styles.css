@@ -3579,3 +3579,508 @@ button.bz-chip {
   font-size: 20px;
   font-weight: 680;
 }
+
+/* --------------------------------------------------------------------------
+   账单详情（2026-11-27）：看一笔账、改它、删它、看截图。
+   弹窗宽度沿用录入弹窗，字段网格复用 .bz-form。
+   -------------------------------------------------------------------------- */
+
+.bz-detail-modal .modal-content.bz-detail {
+  padding: 24px;
+}
+
+.bz-detail-head {
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--bz-line);
+}
+
+.bz-detail-amount {
+  font-size: 30px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.bz-detail-flow {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: 6px;
+  background: var(--bz-surface-soft);
+  color: var(--bz-muted);
+}
+
+.bz-detail-flow.is-income,
+.bz-detail-flow.is-refund {
+  color: var(--bz-info);
+}
+
+.bz-detail-merchant {
+  margin-top: 6px;
+  color: var(--bz-muted);
+  font-size: 14px;
+  word-break: break-all;
+}
+
+.bz-detail-attach {
+  margin-top: 16px;
+}
+
+.bz-detail-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.bz-detail-thumb {
+  width: 96px;
+  height: 120px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--bz-line);
+  background: var(--bz-surface-soft);
+  cursor: zoom-in;
+}
+
+.bz-detail-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bz-detail-meta {
+  margin-top: 18px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bz-surface-soft);
+  color: var(--bz-muted);
+  font-size: 12px;
+}
+
+.bz-detail-meta-row {
+  display: flex;
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.bz-detail-meta-label {
+  width: 76px;
+  flex: none;
+  color: var(--bz-faint);
+}
+
+.bz-detail-meta-value {
+  word-break: break-all;
+}
+
+.bz-bill.is-clickable {
+  cursor: pointer;
+}
+
+.bz-bill.is-clickable:hover {
+  background: var(--bz-surface-soft);
+}
+
+@media (max-width: 760px) {
+  .bz-detail-amount {
+    font-size: 26px;
+  }
+
+  .bz-detail-thumb {
+    width: 78px;
+    height: 98px;
+  }
+
+  .bz-detail-meta-label {
+    width: 64px;
+  }
+}
+
+/* 审核页金额可点：提示这里能改金额/日期/商户 */
+.bz-txn-amount.is-editable {
+  cursor: pointer;
+  text-decoration: underline dotted var(--bz-faint);
+  text-underline-offset: 3px;
+}
+
+.bz-txn-amount.is-editable:hover {
+  color: var(--bz-accent);
+}
+
+/* 批次切换条 */
+.bz-batch-bar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 4px 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--bz-line);
+  border-radius: 10px;
+  background: var(--bz-surface);
+}
+
+.bz-batch-label {
+  font-size: 12px;
+  color: var(--bz-muted);
+}
+
+.bz-batch-select {
+  max-width: 420px;
+}
+
+.bz-batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.bz-set-note {
+  margin: 6px 0 10px;
+  color: var(--bz-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 平台侧变更区：只提示、不自动改 */
+.bz-changes {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--bz-warn);
+  border-radius: 12px;
+  background: var(--bz-surface);
+}
+
+.bz-changes-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.bz-changes-title {
+  font-weight: 650;
+  font-size: 13px;
+}
+
+.bz-change {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--bz-line);
+}
+
+.bz-change:first-of-type {
+  border-top: 0;
+}
+
+.bz-change-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.bz-change-merchant {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bz-change-detail {
+  font-size: 12px;
+  color: var(--bz-muted);
+  margin-top: 2px;
+}
+
+.bz-change-ops {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.bz-account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.bz-account-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--bz-line);
+  font-size: 12px;
+}
+
+.bz-account-row:last-child {
+  border-bottom: 0;
+}
+
+.bz-account-name {
+  font-weight: 550;
+}
+
+.bz-account-meta {
+  color: var(--bz-muted);
+}
+
+/* 账单页批量改分类 */
+.bz-batch-ops {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--bz-line);
+  border-radius: 12px;
+  background: var(--bz-surface);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
+}
+
+.bz-batch-count {
+  font-size: 12px;
+  color: var(--bz-muted);
+  min-width: 64px;
+}
+
+.bz-batch-cat {
+  max-width: 240px;
+}
+
+.bz-bill.is-select {
+  position: relative;
+  padding-left: 28px;
+}
+
+.bz-batch-check {
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* 失败行列表 */
+.bz-fail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 50vh;
+  overflow: auto;
+  margin: 10px 0;
+}
+
+.bz-fail-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: var(--bz-surface-soft);
+  font-size: 12px;
+}
+
+.bz-fail-no {
+  flex: none;
+  color: var(--bz-faint);
+  min-width: 62px;
+}
+
+.bz-fail-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+  font-family: var(--font-monospace);
+}
+
+/* 订阅 / 固定支出 */
+.bz-sub {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--bz-line);
+}
+
+.bz-sub:last-child {
+  border-bottom: 0;
+}
+
+.bz-sub-name {
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.bz-sub-meta {
+  font-size: 12px;
+  color: var(--bz-muted);
+  text-align: right;
+}
+
+/* 账单行里的标签与报销标记 */
+.bz-bill-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--bz-surface-soft);
+  color: var(--bz-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.bz-bill-tag.is-warn {
+  background: var(--bz-warn);
+  color: var(--bz-paper);
+}
+
+.bz-bill-tag.is-done {
+  background: var(--bz-accent-soft);
+  color: var(--bz-accent);
+}
+
+/* 导入预览 */
+.bz-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 55vh;
+  overflow: auto;
+  margin: 10px 0;
+}
+
+.bz-preview-file {
+  padding: 10px 12px;
+  border: 1px solid var(--bz-line);
+  border-radius: 10px;
+  background: var(--bz-surface);
+}
+
+.bz-preview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.bz-preview-name {
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.bz-preview-badge {
+  flex: none;
+  font-size: 11px;
+  color: var(--bz-muted);
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--bz-surface-soft);
+}
+
+.bz-preview-source {
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.bz-preview-note {
+  font-size: 11px;
+  color: var(--bz-muted);
+  line-height: 1.5;
+}
+
+.bz-preview-note.is-warn {
+  color: var(--bz-warn);
+}
+
+.bz-preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.bz-preview-table th,
+.bz-preview-table td {
+  border: 1px solid var(--bz-line);
+  padding: 3px 5px;
+  text-align: left;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 详情弹窗内容比屏幕高：让内容区自己滚，别把底部的附件和按钮截掉 */
+.modal.bz-detail-modal .modal-content.bz-detail {
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 760px) {
+  .modal.bz-detail-modal .modal-content.bz-detail {
+    max-height: calc(100dvh - 96px);
+  }
+}
+
+/* 账单副行：标签多时换行，别把分类名挤成竖排 */
+.bz-bill-sub {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+@media (max-width: 760px) {
+  .bz-bill-tag {
+    max-width: 84px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* 导入预览的列映射 */
+.bz-preview-cols {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.bz-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.bz-preview-col-label {
+  font-size: 10.5px;
+  color: var(--bz-muted);
+}
+
+@media (max-width: 760px) {
+  .bz-preview-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.bz-account-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}

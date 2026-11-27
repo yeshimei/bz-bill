@@ -1,5 +1,8 @@
 import type {
+  Account,
+  Budget,
   Category,
+  ChangeRecord,
   Entry,
   EntryFilter,
   ImportBatch,
@@ -38,6 +41,9 @@ const INDEX_DIR = 'index'
 const BATCHES_FILE = 'batches.jsonl'
 const RULES_FILE = 'rules.jsonl'
 const CATEGORIES_FILE = 'categories.jsonl'
+const ACCOUNTS_FILE = 'accounts.jsonl'
+const CHANGES_FILE = 'changes.jsonl'
+const BUDGETS_FILE = 'budgets.jsonl'
 const FINGERPRINTS_FILE = 'fingerprints.txt'
 
 const SHARD_RE = /^\d{4}-\d{2}\.jsonl$/
@@ -128,6 +134,13 @@ export class JsonlRepo implements Repo {
   private readonly persistedFingerprints = new Set<string>()
   /** fingerprint → 仍在使用它的 entry id 集合，删除条目时精确清理 */
   private readonly fingerprintEntries = new Map<string, Set<string>>()
+  /**
+   * 全量账目缓存。
+   *
+   * 首页、账单页、分析页、对话摘要每次都 `listEntries()`；不缓存的话，
+   * 每切一次页就把所有月份分片重读一遍。写操作后置空，下次读时重建。
+   */
+  private allEntriesCache: Entry[] | null = null
 
   constructor(rootPath: string, port: FilePort) {
     this.root = normalizeRoot(rootPath)
@@ -164,8 +177,31 @@ export class JsonlRepo implements Repo {
     return joinPath(this.root, CATEGORIES_FILE)
   }
 
+  private accountsPath(): string {
+    return joinPath(this.root, ACCOUNTS_FILE)
+  }
+
+  private changesPath(): string {
+    return joinPath(this.root, CHANGES_FILE)
+  }
+
+  private budgetsPath(): string {
+    return joinPath(this.root, BUDGETS_FILE)
+  }
+
   private fingerprintsPath(): string {
     return joinPath(this.root, INDEX_DIR, FINGERPRINTS_FILE)
+  }
+
+  /** 恢复备份后调用：丢掉全部内存索引，下次读盘重建 */
+  reset(): void {
+    this.idToShard.clear()
+    this.dedupToId.clear()
+    this.fingerprints.clear()
+    this.persistedFingerprints.clear()
+    this.fingerprintEntries.clear()
+    this.indexPromise = null
+    this.allEntriesCache = null
   }
 
   // -------- 分片读取 --------
@@ -370,9 +406,23 @@ export class JsonlRepo implements Repo {
         this.rememberEntry(entry, shard)
       }
     }
+    this.allEntriesCache = null
   }
 
   async listEntries(filter?: EntryFilter): Promise<Entry[]> {
+    // 无过滤：走全量缓存。带过滤仍按分片裁月份，避免为一个小筛选扫全库。
+    if (filter === undefined || Object.keys(filter).length === 0) {
+      if (this.allEntriesCache === null) {
+        const byId = new Map<string, Entry>()
+        for (const shard of await this.listShardNames()) {
+          for (const entry of await this.readShard(shard)) byId.set(entry.id, entry)
+        }
+        this.allEntriesCache = sortEntries([...byId.values()])
+      }
+      // 浅拷贝：调用方可能对返回对象打补丁，不能污染缓存
+      return this.allEntriesCache.map((entry) => ({ ...entry }))
+    }
+
     const byId = new Map<string, Entry>()
     for (const shard of await this.shardsForFilter(filter)) {
       for (const entry of await this.readShard(shard)) {
@@ -454,6 +504,7 @@ export class JsonlRepo implements Repo {
       this.linkFingerprint(id, afterFingerprint)
       await this.writeFingerprintFile()
     }
+    this.allEntriesCache = null
   }
 
   async removeEntries(ids: string[]): Promise<void> {
@@ -487,6 +538,7 @@ export class JsonlRepo implements Repo {
 
     // 指纹索引必须跟着删：否则删掉的账目重导时仍判重复，永远补不回来。
     if (removedAny) await this.writeFingerprintFile()
+    this.allEntriesCache = null
   }
 
   // -------- 去重索引 --------
@@ -525,6 +577,87 @@ export class JsonlRepo implements Repo {
     return this.getEntry(id)
   }
 
+  async findByFingerprint(fp: string): Promise<Entry | null> {
+    await this.ensureIndex()
+    const key = typeof fp === 'string' ? fp.trim() : ''
+    if (key === '') return null
+    const owners = this.fingerprintEntries.get(key)
+    if (owners === undefined) return null
+    for (const id of owners) {
+      const entry = await this.getEntry(id)
+      if (entry !== null) return entry
+    }
+    return null
+  }
+
+  // -------- 账户 --------
+
+  async listAccounts(): Promise<Account[]> {
+    const byId = new Map<string, Account>()
+    for (const account of parseJsonLines<Account>(await this.port.readText(this.accountsPath()))) {
+      byId.set(account.id, account)
+    }
+    return [...byId.values()]
+  }
+
+  async putAccount(account: Account): Promise<void> {
+    // 与内存实现同规则：保留用户填过的期初余额，导入不能把它覆盖掉
+    const existing = (await this.listAccounts()).find((item) => item.id === account.id)
+    const merged = existing === undefined ? account : { ...existing, ...account }
+    await this.port.mkdirp(this.root)
+    await this.port.appendText(this.accountsPath(), toJsonLine(merged))
+  }
+
+  // -------- 变更记录 --------
+
+  async putChanges(records: ChangeRecord[]): Promise<void> {
+    if (records.length === 0) return
+    await this.port.mkdirp(this.root)
+    await this.port.appendText(
+      this.changesPath(),
+      records.map((record) => toJsonLine(record)).join(''),
+    )
+  }
+
+  async listChanges(): Promise<ChangeRecord[]> {
+    const byId = new Map<string, ChangeRecord>()
+    for (const record of parseJsonLines<ChangeRecord>(
+      await this.port.readText(this.changesPath()),
+    )) {
+      byId.set(record.id, record)
+    }
+    return [...byId.values()]
+  }
+
+  async updateChange(id: string, patch: Partial<ChangeRecord>): Promise<void> {
+    const all = await this.listChanges()
+    let found = false
+    const next = all.map((record) => {
+      if (record.id !== id) return record
+      found = true
+      return { ...record, ...patch }
+    })
+    if (!found) return
+    // 变更记录量小（一次导入几条），整文件重写比追加更简单，也不会留下互相打架的历史
+    await this.port.mkdirp(this.root)
+    await this.port.writeText(this.changesPath(), next.map((record) => toJsonLine(record)).join(''))
+  }
+
+  // -------- 预算 --------
+
+  async listBudgets(): Promise<Budget[]> {
+    const byId = new Map<string, Budget>()
+    for (const budget of parseJsonLines<Budget>(await this.port.readText(this.budgetsPath()))) {
+      byId.set(budget.id, budget)
+    }
+    return [...byId.values()]
+  }
+
+  async putBudget(budget: Budget): Promise<void> {
+    await this.port.mkdirp(this.root)
+    await this.port.appendText(this.budgetsPath(), toJsonLine(budget))
+  }
+
   // -------- 配置 --------
 
   async listRules(): Promise<Rule[]> {
@@ -538,6 +671,12 @@ export class JsonlRepo implements Repo {
   async putRule(rule: Rule): Promise<void> {
     await this.port.mkdirp(this.root)
     await this.port.appendText(this.rulesPath(), toJsonLine(rule))
+  }
+
+  async deleteRule(id: string): Promise<void> {
+    const remaining = (await this.listRules()).filter((rule) => rule.id !== id)
+    await this.port.mkdirp(this.root)
+    await this.port.writeText(this.rulesPath(), remaining.map((rule) => toJsonLine(rule)).join(''))
   }
 
   async listCategories(): Promise<Category[]> {

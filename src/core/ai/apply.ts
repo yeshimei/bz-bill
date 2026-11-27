@@ -41,11 +41,22 @@ function categoryLabelOf(categoryId: string, subCategoryId?: string): string | n
   return category.name
 }
 
+export interface ApplyOptions {
+  /**
+   * `unknown`：只处理「商户未识别」的行（默认，省钱）。
+   * `review`：复核整批已分类的行——AI 与现有分类不同时不覆盖，
+   * 只标成 `category_conflict` 让用户看见。
+   */
+  mode?: 'unknown' | 'review'
+}
+
 export function applySuggestions(
   txns: Txn[],
   decisions: Decision[],
   suggestions: AiSuggestion[],
+  opts: ApplyOptions = {},
 ): ApplyResult {
+  const mode = opts.mode ?? 'unknown'
   const byKey = new Map<string, AiSuggestion>()
   for (const item of suggestions) {
     byKey.set(suggestionKey(item.flowType, item.merchantKey), item)
@@ -59,7 +70,7 @@ export function applySuggestions(
     const eligible =
       decision.action === 'accept' &&
       !decision.locked &&
-      decision.issueGroup === 'merchant_unknown'
+      (mode === 'review' || decision.issueGroup === 'merchant_unknown')
     if (!eligible) return decision
 
     const txn = txnById.get(decision.txnId)
@@ -77,6 +88,22 @@ export function applySuggestions(
     // 分类树里没有这个 ID：模型编的，当作弃权，绝不落地
     if (label === null) {
       return { ...decision, reasonText: ABSTAIN_TEXT }
+    }
+
+    // 复核模式：已经有分类的行不覆盖，只把分歧标出来让用户决定。
+    // 覆盖的代价是用户看不见——这正是「AI 分类留在黄区」要防的事。
+    const current = txn.subCategoryId ?? txn.categoryId
+    const hasCategory = current !== undefined && current !== '' && current !== 'cat_other'
+    if (mode === 'review' && hasCategory) {
+      if (current === (suggestion.subCategoryId ?? suggestion.categoryId)) {
+        return { ...decision, reasonText: `AI 也认为是 ${label}` }
+      }
+      return {
+        ...decision,
+        issueGroup: 'category_conflict',
+        confidence: 0.5,
+        reasonText: `AI 建议改为 ${label}`,
+      }
     }
 
     const patched: Txn = { ...txn, categoryId: suggestion.categoryId }

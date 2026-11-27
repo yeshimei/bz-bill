@@ -19,6 +19,8 @@ import { askLedger } from './core/insight'
 import type { AskLedgerResult, LedgerTurn } from './core/insight'
 import { buildManualRecord } from './core/manual/record'
 import type { ManualEntryInput } from './core/manual/record'
+import { applyRefundPairs } from './core/refund/apply'
+import { pairRefunds } from './core/refund/pair'
 import {
   commitDecisions,
   importBytes,
@@ -27,18 +29,34 @@ import {
 } from './core/pipeline/index'
 import { JsonlRepo } from './core/store/jsonl-repo'
 import type { CommitResult } from './core/pipeline/commit'
-import type { RawRecord, SourceId } from './core/model/types'
+import type { Category, RawRecord, SourceId } from './core/model/types'
 import type { VisionImage } from './core/ai/index'
 import { createObsidianChatPort } from './platform/obsidian-chat-port'
 import { ObsidianFilePort } from './platform/obsidian-file-port'
 import { ObsidianInbox } from './platform/obsidian-inbox'
+import { AttachmentStore } from './platform/obsidian-attachments'
+import { BackupStore } from './platform/obsidian-backup'
+import type { BackupResult, RestoreResult } from './platform/obsidian-backup'
 import { EntryModal } from './ui/entry-modal'
+import { ImportPreviewModal, type ImportChoice } from './ui/import-preview-modal'
 import type { PaneId } from './ui/pane'
 import { DEFAULT_SETTINGS, type BzBillSettings } from './ui/settings-tab'
 import { SHELL_VIEW_TYPE, ShellView } from './ui/shell-view'
 
 /** 多文件合并导入时，每个文件占用的行号号段 */
 const ROW_BLOCK = 10_000
+
+/** 落盘文件的形状校验：缺 batch/txns/decisions 的旧数据直接丢弃 */
+function isImportResult(value: unknown): value is ImportResult {
+  if (value === null || typeof value !== 'object') return false
+  const item = value as { batch?: unknown; txns?: unknown; decisions?: unknown }
+  return (
+    item.batch !== null &&
+    typeof item.batch === 'object' &&
+    Array.isArray(item.txns) &&
+    Array.isArray(item.decisions)
+  )
+}
 
 /** 信箱批量导入的攒批窗口：几个文件通常前后脚到齐 */
 const INBOX_BATCH_MS = 1_200
@@ -52,12 +70,39 @@ interface PendingInboxFile {
 export default class BzBillPlugin extends Plugin {
   override settings: BzBillSettings = { ...DEFAULT_SETTINGS }
   repo!: JsonlRepo
+  /** 票据附件（截图/收据）的读写 */
+  attachments!: AttachmentStore
+  /** 账本备份 / 恢复 */
+  backupStore!: BackupStore
 
-  /** 最近一次导入的结果，审核页从这里取数据 */
-  lastImport: ImportResult | null = null
+  /** 等待审核的批次。一次只显示一批，但导入新文件不会顶掉上一批。 */
+  pendingImports: ImportResult[] = []
+
+  /**
+   * 最近一批。保留这个 getter/setter 是为了不把现有调用点全改一遍：
+   * 读的时候拿最后一批，写 null 表示清空所有待审批次。
+   */
+  get lastImport(): ImportResult | null {
+    return this.pendingImports[this.pendingImports.length - 1] ?? null
+  }
+
+  set lastImport(value: ImportResult | null) {
+    if (value === null) {
+      this.pendingImports = []
+      return
+    }
+    const index = this.pendingImports.findIndex((item) => item.batch.id === value.batch.id)
+    if (index >= 0) this.pendingImports[index] = value
+    else this.pendingImports.push(value)
+  }
 
   /** AI 分类进行中：挡住连点重复发请求 */
   private aiRunning = false
+
+  /** 自定义分类（内置之外的），启动时加载，新增/删除后刷新 */
+  private customCategories: Category[] = []
+  /** 内置 + 自定义的合并结果；分类名在列表里被逐行查询，不能每次重建 */
+  private categoryCache: Category[] | null = null
 
   /** 账单信箱监听器 */
   private inbox: ObsidianInbox | null = null
@@ -69,6 +114,9 @@ export default class BzBillPlugin extends Plugin {
     await this.loadSettings()
 
     this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
+    this.attachments = new AttachmentStore(this.app)
+    this.backupStore = new BackupStore(this.app)
+    await this.loadCustomCategories()
 
     this.registerView(SHELL_VIEW_TYPE, (leaf: WorkspaceLeaf) => new ShellView(leaf, this))
 
@@ -125,6 +173,11 @@ export default class BzBillPlugin extends Plugin {
     // 设置不再是 Obsidian 原生设置里的一个页签：它搬进了主界面，
     // 改完一个开关切回账单就能看见效果，不用在两个窗口之间来回跳。
     this.restartInbox()
+
+    // 「原始账单保留天数」不能只是个设置项：启动时清掉过期的 raw 分片。
+    // 先恢复待审批次，待审的原始行不能删——用户还没审就补不回来了。
+    this.pendingImports = await this.restoreImports()
+    void this.pruneRawRecords()
   }
 
   override onunload(): void {
@@ -137,6 +190,90 @@ export default class BzBillPlugin extends Plugin {
   /** 插件数据目录（相对 vault 根），跨桌面与移动端一致 */
   storeDir(): string {
     return `.obsidian/plugins/${this.manifest.id}/store`
+  }
+
+  /**
+   * 内置 + 自定义分类。
+   *
+   * 内置优先：用户即使从备份里导入了同 id 的记录，也不能覆盖内置分类的
+   * 名称与层级——否则历史账目的分类会整体漂移。
+   */
+  allCategories(): Category[] {
+    if (this.categoryCache !== null) return this.categoryCache
+    const byId = new Map(BUILTIN_CATEGORIES.map((category) => [category.id, category]))
+    for (const category of this.customCategories) {
+      if (!byId.has(category.id)) byId.set(category.id, category)
+    }
+    this.categoryCache = [...byId.values()]
+    return this.categoryCache
+  }
+
+  categoryById(id: string | undefined): Category | undefined {
+    if (id === undefined || id === '') return undefined
+    return this.allCategories().find((category) => category.id === id)
+  }
+
+  async loadCustomCategories(): Promise<void> {
+    try {
+      const stored = await this.repo.listCategories()
+      this.customCategories = stored.filter((category) => !category.builtin && !category.hidden)
+    } catch {
+      this.customCategories = []
+    }
+    this.categoryCache = null
+  }
+
+  /** 分类增删后调用：重新加载并刷新界面 */
+  async refreshCategories(): Promise<void> {
+    await this.loadCustomCategories()
+    await this.refreshViews()
+  }
+
+  /** 备份账本到库内 zip */
+  async backupNow(): Promise<BackupResult> {
+    return this.backupStore.create(this.storeDir())
+  }
+
+  /**
+   * 从备份恢复。
+   *
+   * 覆盖当前 store 后必须重置仓库索引：不清的话，内存里的 id→分片、
+   * 指纹集合还是恢复前的旧数据，读出来的账目会对不上。
+   */
+  async restoreBackup(zipBytes: Uint8Array): Promise<RestoreResult> {
+    const result = await this.backupStore.restore(this.storeDir(), zipBytes)
+    this.repo.reset()
+    this.pendingImports = await this.restoreImports()
+    await this.loadCustomCategories()
+    await this.refreshViews()
+    return result
+  }
+
+  /**
+   * 清理超过 `keepRawDays` 的原始行。
+   *
+   * 只删 `raw/<batchId>.jsonl`：已入库账目、去重指纹、审核队列都不动。
+   * 待审批次哪怕很旧也保留，否则用户还没审就补不回来了。
+   */
+  async pruneRawRecords(): Promise<void> {
+    const days = this.settings.keepRawDays
+    if (!Number.isFinite(days) || days <= 0) return
+
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
+    const pending = new Set(this.pendingImports.map((item) => item.batch.id))
+    const adapter = this.app.vault.adapter
+
+    try {
+      for (const batch of await this.repo.listBatches()) {
+        if (pending.has(batch.id)) continue
+        const created = Date.parse(batch.createdAt)
+        if (Number.isNaN(created) || created >= cutoff) continue
+        const path = `${this.storeDir()}/raw/${batch.id}.jsonl`
+        if (await adapter.exists(path)) await adapter.remove(path)
+      }
+    } catch {
+      /* 清理失败不影响启动 */
+    }
   }
 
   // ============================================================
@@ -164,10 +301,15 @@ export default class BzBillPlugin extends Plugin {
    *
    * 行号按 `ROW_BLOCK` 分段，避免两个文件的第 2 行撞成同一个 Txn.id。
    */
-  async importFiles(files: { name: string; bytes: Uint8Array }[]): Promise<ImportResult> {
+  async importFiles(
+    files: { name: string; bytes: Uint8Array }[],
+    choices?: Map<string, ImportChoice>,
+  ): Promise<ImportResult> {
     if (files.length === 0) throw new Error('没有可导入的文件')
     const first = files[0]!
-    if (files.length === 1) return this.importFromBytes(first.name, first.bytes)
+    if (files.length === 1 && choices === undefined) {
+      return this.importFromBytes(first.name, first.bytes)
+    }
 
     const parsers = createDefaultParsers()
     const records: RawRecord[] = []
@@ -177,9 +319,17 @@ export default class BzBillPlugin extends Plugin {
 
     for (let index = 0; index < files.length; index += 1) {
       const file = files[index]!
-      const input = { fileName: file.name, bytes: file.bytes }
+      const choice = choices?.get(file.name)
+      const input = {
+        fileName: file.name,
+        bytes: file.bytes,
+        ...(choice?.columns === undefined ? {} : { columnOverrides: choice.columns }),
+      }
       const sniffed = sniffSource(input, parsers)
-      const parser = sniffed.parser
+      // 用户在预览里手选了来源，就以他选的为准：通用解析器认错时这是唯一出口
+      const forced = choice?.source
+      const parser =
+        forced === undefined ? sniffed.parser : (parsers.find((item) => item.id === forced) ?? sniffed.parser)
       if (parser === null) {
         warnings.push(`${file.name}：认不出来源，已跳过`)
         continue
@@ -224,28 +374,51 @@ export default class BzBillPlugin extends Plugin {
   async persistImport(): Promise<void> {
     const path = this.pendingPath()
     try {
-      if (!this.lastImport) {
+      if (this.pendingImports.length === 0) {
         if (await this.app.vault.adapter.exists(path)) await this.app.vault.adapter.remove(path)
         return
       }
-      await this.app.vault.adapter.write(path, JSON.stringify(this.lastImport))
+      // v2：数组，多批共存；旧版本是单个 ImportResult，restore 里兼容
+      await this.app.vault.adapter.write(
+        path,
+        JSON.stringify({ version: 2, batches: this.pendingImports }),
+      )
     } catch {
       /* 落盘失败不影响当前会话 */
     }
   }
 
-  async restoreImport(): Promise<ImportResult | null> {
+  /** 读回待审核批次；兼容旧版单对象格式 */
+  async restoreImports(): Promise<ImportResult[]> {
     const path = this.pendingPath()
     try {
-      if (!(await this.app.vault.adapter.exists(path))) return null
-      const parsed = JSON.parse(await this.app.vault.adapter.read(path)) as ImportResult
-      if (!parsed.batch || !Array.isArray(parsed.txns) || !Array.isArray(parsed.decisions)) {
-        return null
+      if (!(await this.app.vault.adapter.exists(path))) return []
+      const parsed = JSON.parse(await this.app.vault.adapter.read(path)) as unknown
+
+      if (
+        parsed !== null &&
+        typeof parsed === 'object' &&
+        Array.isArray((parsed as { batches?: unknown }).batches)
+      ) {
+        return ((parsed as { batches: unknown[] }).batches).filter(isImportResult)
       }
-      return parsed
+      if (isImportResult(parsed)) return [parsed]
+      return []
     } catch {
-      return null
+      return []
     }
+  }
+
+  /** 兼容旧调用：只关心「最近一批」的代码继续用这个 */
+  async restoreImport(): Promise<ImportResult | null> {
+    const batches = await this.restoreImports()
+    return batches[batches.length - 1] ?? null
+  }
+
+  /** 从待审队列里移除一批（提交或放弃时） */
+  async removePendingImport(batchId: string): Promise<void> {
+    this.pendingImports = this.pendingImports.filter((item) => item.batch.id !== batchId)
+    await this.persistImport()
   }
 
   /** 打开系统文件选择框，导入后跳到审核页 */
@@ -268,9 +441,20 @@ export default class BzBillPlugin extends Plugin {
           for (const file of files) {
             payload.push({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) })
           }
-          const result = await this.importFiles(payload)
-          new Notice(`已解析 ${result.stats.parsed} 笔，待审核`)
-          await this.openReview()
+
+          // 先预览再导：来源认错时用户能在这一步改，而不是等几百行失败
+          new ImportPreviewModal(this.app, payload, (choices) => {
+            void (async () => {
+              try {
+                const result = await this.importFiles(payload, choices)
+                new Notice(`已解析 ${result.stats.parsed} 笔，待审核`)
+                await this.openReview()
+              } catch (error) {
+                const message = error instanceof Error ? error.message : String(error)
+                new Notice(`导入失败：${message}`)
+              }
+            })()
+          }).open()
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           new Notice(`导入失败：${message}`)
@@ -329,6 +513,7 @@ export default class BzBillPlugin extends Plugin {
     }))
 
     const result = await commitDecisions(created.txns, decisions, this.repo)
+    await this.pairRefundsNow()
     await this.refreshViews()
     // 记完一笔就跳到账单列表：确认这笔真的写进去了，比停在弹窗上更有用
     if (result.added > 0) await this.openBills()
@@ -364,7 +549,32 @@ export default class BzBillPlugin extends Plugin {
       return { drafts: 0, warnings: recognized.warnings }
     }
 
-    const records = draftsToRecords(recognized.drafts, 1)
+    // 截图随账保存：每张有交易的图只存一次，同一张图识别出的多笔共用这份附件。
+    // 存图失败不挡识别——账目比原图重要，用户至少还能入库。
+    const attachmentsByImage = new Map<number, string[]>()
+    const usedImages = new Set(
+      recognized.drafts
+        .map((draftItem) => draftItem.imageIndex)
+        .filter((index): index is number => index !== undefined),
+    )
+    for (const index of usedImages) {
+      const image = images[index]
+      if (image === undefined) continue
+      try {
+        const path = await this.attachments.save({
+          dir: this.settings.attachmentDir,
+          date: new Date().toISOString().slice(0, 10),
+          fileName: image.name,
+          mime: image.mime,
+          bytes: image.bytes,
+        })
+        attachmentsByImage.set(index, [path])
+      } catch {
+        recognized.warnings.push(`${image.name} 截图保存失败，账目仍可正常入库`)
+      }
+    }
+
+    const records = draftsToRecords(recognized.drafts, 1, attachmentsByImage)
     const result = await importRecords(
       {
         source: 'screenshot',
@@ -437,6 +647,22 @@ export default class BzBillPlugin extends Plugin {
     for (const leaf of this.app.workspace.getLeavesOfType(SHELL_VIEW_TYPE)) {
       const view = leaf.view
       if (view instanceof ShellView) await view.refreshAll()
+    }
+  }
+
+  /**
+   * 退款配对：把「退款」和它冲的那笔消费挂起来。
+   *
+   * 在每次入库后跑一遍。已经是配对的退款会跳过，重复跑只花一次全表读，
+   * 不会反复写。
+   */
+  async pairRefundsNow(): Promise<number> {
+    try {
+      const entries = await this.repo.listEntries()
+      return await applyRefundPairs(this.repo, pairRefunds(entries))
+    } catch {
+      // 配对是锦上添花，失败不能影响入库结果
+      return 0
     }
   }
 
@@ -592,8 +818,11 @@ export default class BzBillPlugin extends Plugin {
    */
   async runAiClassify(
     onProgress?: (done: number, total: number) => void,
+    scope: 'unknown' | 'all' = 'unknown',
+    target?: ImportResult,
   ): Promise<AiClassifyResult | null> {
-    const result = this.lastImport
+    // 多批次共存时，AI 必须作用在「当前正在看的那一批」上，不能默认最新一批
+    const result = target ?? this.lastImport
     if (!result) return null
     if (this.aiRunning) return null
 
@@ -604,15 +833,15 @@ export default class BzBillPlugin extends Plugin {
 
     this.aiRunning = true
     try {
-      // 只问「商户未识别」的那批：删除、合并、已自动确认的行问了也没用，
-      // 白花钱还拖慢整体（真实账单里能砍掉四分之一）
+      // unknown：只问「商户未识别」的那批，省钱；
+      // all：复核整批可录入的行，AI 与现有分类不一致时只标冲突、不覆盖
       const targets = new Set(
         result.decisions
           .filter(
             (decision) =>
-              decision.issueGroup === 'merchant_unknown' &&
               decision.action === 'accept' &&
-              !decision.locked,
+              !decision.locked &&
+              (scope === 'all' || decision.issueGroup === 'merchant_unknown'),
           )
           .map((decision) => decision.txnId),
       )
@@ -631,7 +860,9 @@ export default class BzBillPlugin extends Plugin {
       // 缓存命中的记录重写一遍也无害（值完全相同），省掉一次比对的复杂度
       await this.saveAiCache(outcome.suggestions)
 
-      const applied = applySuggestions(result.txns, result.decisions, outcome.suggestions)
+      const applied = applySuggestions(result.txns, result.decisions, outcome.suggestions, {
+        mode: scope === 'all' ? 'review' : 'unknown',
+      })
       result.txns = applied.txns
       result.decisions = applied.decisions
       await this.persistImport()

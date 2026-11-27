@@ -80,8 +80,8 @@ export async function commitDecisions(
       merchant: txn.merchant,
       merchantKey: txn.merchantKey,
       tags: txn.tags ?? [],
-      fromAccountId: 'external',
-      accountOrigin: 'fallback',
+      fromAccountId: txn.accountId ?? 'external',
+      accountOrigin: txn.accountId === undefined ? 'fallback' : 'rule',
       sourceRef: txn.sourceRef,
       externalId: txn.externalId,
       fingerprint: txn.fingerprint,
@@ -95,6 +95,9 @@ export async function commitDecisions(
     if (txn.description) entry.description = txn.description
     if (txn.payMethod) entry.payMethod = txn.payMethod
     if (txn.note) entry.note = txn.note
+    if (txn.attachments !== undefined && txn.attachments.length > 0) {
+      entry.attachments = [...txn.attachments]
+    }
     if (txn.sourceStatus) entry.sourceStatus = txn.sourceStatus
     if (txn.tradeType) entry.tradeType = txn.tradeType
 

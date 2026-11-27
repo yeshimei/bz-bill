@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest'
+
+import { toMonthlyReport } from '../src/core/export/report'
+import type { Entry } from '../src/core/model/types'
+
+function entry(overrides: Partial<Entry> = {}): Entry {
+  return {
+    id: 'e1',
+    batchId: 'b',
+    date: '2026-11-03',
+    occurredAt: '2026-11-03T12:00:00+08:00',
+    amountCents: 1800,
+    direction: 'out',
+    flowType: 'expense',
+    merchant: '瑞幸',
+    merchantKey: '瑞幸',
+    categoryId: 'cat_food',
+    subCategoryId: 'cat_food_coffee',
+    tags: [],
+    fromAccountId: 'acct_wechat_wallet',
+    accountOrigin: 'rule',
+    sourceRef: { source: 'wechat', batchId: 'b', rowNo: 1 },
+    externalId: null,
+    fingerprint: 'fp',
+    dedupKey: '',
+    createdAt: '2026-11-03T00:00:00.000Z',
+    updatedAt: '2026-11-03T00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+describe('toMonthlyReport', () => {
+  it('生成带 frontmatter、KPI、分类与明细的月报', () => {
+    const md = toMonthlyReport([entry()], '2026-11', {
+      categoryNameMap: { cat_food: '餐饮', cat_food_coffee: '咖啡' },
+    })
+    expect(md.startsWith('---')).toBe(true)
+    expect(md).toContain('type: bz-bill-monthly')
+    expect(md).toContain('# 2026-11 账单报告')
+    expect(md).toContain('餐饮')
+    expect(md).toContain('瑞幸')
+    expect(md).toContain('18.00')
+  })
+
+  it('只统计目标月份', () => {
+    const md = toMonthlyReport(
+      [entry(), entry({ id: 'e2', date: '2026-10-03', occurredAt: '2026-10-03T12:00:00+08:00', merchant: '十月商户' })],
+      '2026-11',
+    )
+    expect(md).toContain('瑞幸')
+    expect(md).not.toContain('十月商户')
+  })
+
+  it('空月份也能生成，不抛错', () => {
+    const md = toMonthlyReport([], '2026-11')
+    expect(md).toContain('# 2026-11 账单报告')
+    expect(md).toContain('没有支出')
+  })
+
+  it('明细可以限制条数', () => {
+    const many = Array.from({ length: 5 }, (_, index) =>
+      entry({ id: `e${index}`, merchant: `商户${index}` }),
+    )
+    const md = toMonthlyReport(many, '2026-11', { detailLimit: 2 })
+    expect(md).toContain('商户0')
+    expect(md).toContain('共 5 笔')
+  })
+
+  it('转义表格里的竖线', () => {
+    const md = toMonthlyReport([entry({ merchant: 'A|B' })], '2026-11')
+    expect(md).toContain('A\\|B')
+  })
+})

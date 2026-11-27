@@ -9,9 +9,9 @@
  * 所有入口都从这里出发，其余视图只负责各自的细节。
  */
 
-import { getCategoryById } from '../core/classify/index'
 import type { Entry } from '../core/model/types'
 import type BzBillPlugin from '../main'
+import { BillDetailModal } from './bill-detail-modal'
 import { formatCents, formatSigned } from './format'
 import { button, createPage, emptyState, icon, obsidianIcon, pageHead } from './kit'
 import { Pane, type ShellHost } from './pane'
@@ -187,7 +187,7 @@ export class HomePane extends Pane {
     }
 
     kpi('本月支出', formatCents(totals.expense), `${monthly.length} 笔 · ${days} 天有支出`, true)
-    kpi('本月收入', formatCents(totals.income), '含退款与转入')
+    kpi('本月收入', formatCents(totals.income), '工资、奖金等收入，不含退款/转账')
     kpi(
       '本月结余',
       totals.income - totals.expense < 0
@@ -228,7 +228,7 @@ export class HomePane extends Pane {
       const categoryId = entry.subCategoryId ?? entry.categoryId
       main.createDiv({
         cls: 'bz-home-line-sub',
-        text: `${entry.date.slice(5)} · ${categoryId ? (getCategoryById(categoryId)?.name ?? '未分类') : '未分类'}`,
+        text: `${entry.date.slice(5)} · ${categoryId ? (this.plugin.categoryById(categoryId)?.name ?? '未分类') : '未分类'}`,
       })
 
       row.createDiv({
@@ -236,7 +236,9 @@ export class HomePane extends Pane {
         text: formatSigned(entry.amountCents, entry.flowType),
       })
 
-      row.addEventListener('click', () => void this.host.go('bills'))
+      row.addEventListener('click', () => {
+        new BillDetailModal(this.app, this.plugin, entry, () => void this.render()).open()
+      })
     }
 
     const more = section.createEl('button', { cls: 'bz-home-more', text: '查看全部账单 →' })

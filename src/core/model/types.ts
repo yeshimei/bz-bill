@@ -55,6 +55,15 @@ export interface Account {
   currency: string
   /** 换卡后归档，永不删除（历史数据会引用） */
   archived: boolean
+  /**
+   * 期初余额（分）。只用于「推算当前余额」，不参与收支统计。
+   *
+   * 用户对账时填一次「某天结束时这个账户有多少钱」，之后插件按账本流水
+   * 推算现在应该有多少；推不出来是流水缺失，推出来对不上是漏账。
+   */
+  openingBalanceCents?: number
+  /** 期初余额对应的日期（当天结束），`YYYY-MM-DD` */
+  balanceAsOf?: string
 }
 
 // ============================================================
@@ -105,6 +114,13 @@ export interface RawRecord {
   fields: Record<string, string>
   /** 原始行文本，用于回放与排查 */
   rawText: string
+  /**
+   * 这一行对应的票据/截图，库内相对路径。
+   *
+   * 截图识别是一张图可能产出多笔，所以附件挂在「行」上而不是「批次」上；
+   * 落库后复制到 `Entry.attachments`，账单详情页据此展示原图。
+   */
+  attachments?: string[]
 }
 
 // ============================================================
@@ -130,6 +146,13 @@ export interface TransactionCore {
   note?: string
   tags: string[]
   /**
+   * 票据附件，库内相对路径（截图、收据照片）。
+   *
+   * 存路径而不是字节：JSONL 只放文本，原图落在 vault 文件夹里，
+   * 用户能直接看、能随库同步，导出备份也不必把二进制塞进账本。
+   */
+  attachments?: string[]
+  /**
    * 平台原始状态文本，例如「交易成功」「已全额退款」。
    * 变更检测依赖它：不存这个字符串，就发现不了「成功 → 已退款」。
    */
@@ -147,6 +170,14 @@ export interface Txn extends TransactionCore {
   batchId: string
   /** 来源定位：哪个文件第几行 */
   sourceRef: SourceRef
+  /**
+   * 支付方式归档出的账户 ID（`acct_wechat_wallet` 等）。
+   *
+   * 只用于入库时写 `Entry.fromAccountId`，不参与指纹——指纹仍用固定的
+   * `external`，否则同一笔账在两次导入里会因为账户解析变化而换指纹，
+   * 无单号的记录会重复入账。
+   */
+  accountId?: string
   /** 平台自己的交易号/订单号，没有则 null */
   externalId: string | null
   /** 用于去重的指纹 */
@@ -266,6 +297,11 @@ export interface Entry extends TransactionCore {
   refundOf?: string
   /** 信用卡/花呗汇总单，不参与消费统计 */
   isStatement?: boolean
+  /**
+   * 报销状态。出差垫付这类支出仍然是真花出去的钱，只是会被还回来，
+   * 所以不改变 `flowType`，只在账单页单独标记、单独汇总。
+   */
+  reimbursement?: 'pending' | 'done'
   sourceRef: SourceRef
   externalId: string | null
   fingerprint: string
@@ -320,6 +356,18 @@ export interface Category {
   order: number
 }
 
+/** 分类预算。`month` 为空串表示「每月通用」，具体月份优先。 */
+export interface Budget {
+  id: string
+  /** `YYYY-MM`；空串表示每月通用 */
+  month: string
+  /** 一级或二级分类 ID */
+  categoryId: string
+  limitCents: number
+  createdAt: string
+  updatedAt: string
+}
+
 // ============================================================
 // 规则
 // ============================================================
@@ -357,6 +405,13 @@ export interface Rule {
 export interface ParseInput {
   fileName: string
   bytes: Uint8Array
+  /**
+   * 用户手选的列映射：统一字段名 → 表头原文。
+   *
+   * 只对通用 App / 银行流水解析器生效（它们的列名本来就不统一）；
+   * 支付宝/微信的表头是平台固定的，不走覆盖。空值表示「没有这一列」。
+   */
+  columnOverrides?: Record<string, string>
 }
 
 export interface ParseResult {
@@ -389,6 +444,13 @@ export interface EntryFilter {
   minAmountCents?: number
   maxAmountCents?: number
   text?: string
+  /** 只取某次导入写入的账目：批次回滚、核对本批用 */
+  batchId?: string
+  /** 标签精确匹配（`Entry.tags` 中任意一项） */
+  tag?: string
+  reimbursement?: 'pending' | 'done'
+  /** 只看带附件的条目（截图/收据） */
+  hasAttachment?: boolean
 }
 
 /**
@@ -420,10 +482,27 @@ export interface Repo {
   hasFingerprint(fp: string): Promise<boolean>
   addFingerprints(fps: string[]): Promise<void>
   findByDedupKey(key: string): Promise<Entry | null>
+  /** 指纹反查：L2 候选要能展开「对应哪一条已入库记录」，变更检测也要它 */
+  findByFingerprint(fp: string): Promise<Entry | null>
+
+  // 账户（支付方式归档）
+  listAccounts(): Promise<Account[]>
+  putAccount(account: Account): Promise<void>
+
+  // 变更记录（design §8.5）
+  putChanges(records: ChangeRecord[]): Promise<void>
+  listChanges(): Promise<ChangeRecord[]>
+  updateChange(id: string, patch: Partial<ChangeRecord>): Promise<void>
+
+  // 预算
+  listBudgets(): Promise<Budget[]>
+  putBudget(budget: Budget): Promise<void>
 
   // 配置
   listRules(): Promise<Rule[]>
   putRule(rule: Rule): Promise<void>
+  /** 删除规则；不存在时静默成功 */
+  deleteRule(id: string): Promise<void>
   listCategories(): Promise<Category[]>
   putCategories(cats: Category[]): Promise<void>
 }

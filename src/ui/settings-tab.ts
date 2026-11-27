@@ -12,7 +12,12 @@ import { Notice, Setting } from 'obsidian'
 
 import { BUILTIN_CATEGORIES } from '../core/classify/index'
 import { buildClassifyPrompt } from '../core/ai/index'
+import { computeAccountBalance } from '../core/account/balance'
+import { sha1Hex } from '../core/util/sha1'
+import type { Category, Rule } from '../core/model/types'
 import type BzBillPlugin from '../main'
+import { AccountBalanceModal } from './account-balance-modal'
+import { formatCents } from './format'
 import { Pane, type ShellHost } from './pane'
 
 export interface BzBillSettings {
@@ -33,6 +38,8 @@ export interface BzBillSettings {
   inboxDir: string
   /** 信箱导入后自动跑一轮 AI 认商户（会花 token） */
   inboxAutoAi: boolean
+  /** 截图/收据附件的库内目录 */
+  attachmentDir: string
 }
 
 export const DEFAULT_SETTINGS: BzBillSettings = {
@@ -44,6 +51,7 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   inboxEnabled: true,
   inboxDir: 'bz-bill-inbox',
   inboxAutoAi: false,
+  attachmentDir: 'bz-bill-attachments',
 }
 
 export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): void {
@@ -76,7 +84,7 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
 
   new Setting(general)
     .setName('原始账单保留天数')
-    .setDesc('导入时保存的原始行数据，超过这个天数可清理；已入库的账不受影响')
+    .setDesc('超过这个天数的原始行会在启动时自动清理；已入库的账不受影响，待审批次不清理')
     .addText((text) => {
       text.inputEl.type = 'number'
       text.setValue(String(plugin.settings.keepRawDays)).onChange(async (value) => {
@@ -88,8 +96,28 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
       })
     })
 
+  new Setting(general)
+    .setName('票据附件目录')
+    .setDesc('截图 / 收据原图保存在库内这个文件夹；账单详情页直接显示。留空用 bz-bill-attachments')
+    .addText((text) => {
+      text
+        .setPlaceholder('bz-bill-attachments')
+        .setValue(plugin.settings.attachmentDir)
+        .onChange(async (value) => {
+          plugin.settings.attachmentDir = value.trim() || 'bz-bill-attachments'
+          await plugin.saveSettings()
+        })
+    })
+
   container.createEl('h3', { text: 'AI 分类' })
   const ai = container.createDiv({ cls: 'bz-set-card' })
+
+  container.createEl('p', {
+    cls: 'bz-set-note',
+    text:
+      'AI 全程可选。开启后：截图识别会把整张图片发给所填的服务商；AI 分类只发商户名、金额和收支方向；' +
+      'AI 对话只发统计摘要（含商户名、分类、合计数），不发逐笔原文、备注和标签。API Key 只存在本插件的 data.json。',
+  })
 
   new Setting(ai)
     .setName('API 地址')
@@ -221,14 +249,87 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
       })
     })
 
+  container.createEl('h3', { text: '分类规则' })
+  const rulesBox = container.createDiv({ cls: 'bz-set-card' })
+  container.createEl('p', {
+    cls: 'bz-set-note',
+    text: '审核时勾「记住这个商户」会写一条规则。这里能改分类、停用或删掉——记错一次不该永久错下去。',
+  })
+  void renderRules(rulesBox, container, plugin)
+
+  container.createEl('h3', { text: '分类' })
+  const catsBox = container.createDiv({ cls: 'bz-set-card' })
+  container.createEl('p', {
+    cls: 'bz-set-note',
+    text: '内置分类不能删；自定义分类会出现在审核页和详情页的下拉里。删掉的分类只是隐藏，历史账目不受影响。',
+  })
+  void renderCategories(catsBox, container, plugin)
+
   container.createEl('h3', { text: '数据' })
   const data = container.createDiv({ cls: 'bz-set-card' })
 
   new Setting(data).setName('数据目录').setDesc(plugin.storeDir())
 
+  new Setting(data)
+    .setName('备份账本')
+    .setDesc('把账本打包成 zip 放进库内 bz-bill-backup/，可随 vault 同步或自己留存')
+    .addButton((btn) => {
+      btn.setButtonText('立即备份').onClick(async () => {
+        btn.setDisabled(true)
+        try {
+          const result = await plugin.backupNow()
+          new Notice(`已备份到 ${result.path}（${(result.bytes / 1024).toFixed(1)} KB）`)
+        } catch (error) {
+          new Notice(`备份失败：${error instanceof Error ? error.message : String(error)}`)
+        } finally {
+          btn.setDisabled(false)
+        }
+      })
+    })
+
+  new Setting(data)
+    .setName('从备份恢复')
+    .setDesc('会覆盖当前账本；建议先点上面的「立即备份」')
+    .addButton((btn) => {
+      btn.setButtonText('选择备份').onClick(() => {
+        const input = document.createElement('input')
+        input.type = 'file'
+        input.accept = '.zip'
+        input.addEventListener('change', () => {
+          const file = input.files?.[0]
+          if (file === undefined) return
+          void (async () => {
+            try {
+              const bytes = new Uint8Array(await file.arrayBuffer())
+              const createdAt = await plugin.backupStore.inspect(bytes)
+              if (
+                !window.confirm(
+                  `恢复 ${createdAt ?? '未知时间'} 的备份？\n\n当前账本会被覆盖，建议先备份一次。`,
+                )
+              ) {
+                return
+              }
+              const result = await plugin.restoreBackup(bytes)
+              new Notice(`已恢复 ${result.files} 个文件`)
+              renderSettings(container, plugin)
+            } catch (error) {
+              new Notice(`恢复失败：${error instanceof Error ? error.message : String(error)}`)
+            }
+          })()
+        })
+        input.click()
+      })
+    })
+
+  const accountBox = data.createDiv({ cls: 'bz-account-list' })
+  void renderAccounts(accountBox, container, plugin)
+
+  const batchBox = data.createDiv({ cls: 'bz-batch-list' })
+  void renderBatchHistory(batchBox, container, plugin)
+
   const danger = new Setting(data)
     .setName('清空全部账单')
-    .setDesc('删除本插件保存的所有账目与索引，不可撤销')
+    .setDesc('删除本插件保存的所有账目与索引，不可撤销。想留底稿就先在账单页导出一次')
     .addButton((button) => {
       button
         .setButtonText('清空')
@@ -261,4 +362,311 @@ export class SettingsPane extends Pane {
     this.contentEl.addClass('bz-settings-pane')
     renderSettings(this.contentEl, this.plugin)
   }
+}
+
+/**
+ * 最近的导入批次 + 撤销本批。
+ *
+ * 「可回滚」是三个卖点之一，之前只有「清空全部」；这里按 batchId 精确删掉
+ * 某一次导入写入的账目，同时把它从待审队列里移除。
+ */
+async function renderBatchHistory(
+  host: HTMLElement,
+  page: HTMLElement,
+  plugin: BzBillPlugin,
+): Promise<void> {
+  const batches = (await plugin.repo.listBatches()).slice(-8).reverse()
+  if (!host.isConnected) return
+  if (batches.length === 0) {
+    host.createDiv({ cls: 'bz-set-note', text: '还没有导入记录。导入过的每一批都会出现在这里。' })
+    return
+  }
+
+  host.createDiv({ cls: 'bz-set-note', text: '最近 8 次导入。撤销只删这一批写入的账目，不影响其它批次。' })
+
+  for (const batch of batches) {
+    if (!host.isConnected) return
+    const entries = await plugin.repo.listEntries({ batchId: batch.id })
+    const row = new Setting(host)
+    row.setName(batch.fileName)
+    row.setDesc(
+      `${batch.createdAt.slice(0, 16).replace('T', ' ')} · 解析 ${batch.stats.parsed} 笔 · 已入库 ${entries.length} 笔`,
+    )
+
+    if (entries.length > 0) {
+      row.addButton((btn) => {
+        btn
+          .setButtonText('撤销本批')
+          .setWarning()
+          .onClick(async () => {
+            const ok = window.confirm(
+              `撤销「${batch.fileName}」写入的 ${entries.length} 笔？\n\n` +
+                '只删这一批，其它批次不动。之后重新导入同一份账单可以正常写回。',
+            )
+            if (!ok) return
+            await plugin.repo.removeEntries(entries.map((entry) => entry.id))
+            await plugin.removePendingImport(batch.id)
+            new Notice(`已撤销 ${entries.length} 笔`)
+            await plugin.refreshViews()
+            renderSettings(page, plugin)
+          })
+      })
+    }
+  }
+}
+
+const ACCOUNT_KIND_LABEL: Record<string, string> = {
+  wallet: '钱包',
+  credit: '信用',
+  debit: '储蓄卡',
+  invest: '理财',
+  cash: '现金',
+  external: '未识别',
+}
+
+/**
+ * 账户列表：支付方式自动归档的结果。
+ *
+ * 只读展示，不做余额对账——清洗器的目标是「知道钱从哪出」，
+ * 不是替用户维护账户余额。
+ */
+async function renderAccounts(
+  host: HTMLElement,
+  page: HTMLElement,
+  plugin: BzBillPlugin,
+): Promise<void> {
+  const accounts = await plugin.repo.listAccounts()
+  if (!host.isConnected) return
+  if (accounts.length === 0) {
+    host.createDiv({ cls: 'bz-set-note', text: '导入带「支付方式」列的账单后，这里会列出自动归档的账户。' })
+    return
+  }
+
+  const entries = await plugin.repo.listEntries()
+  const counts = new Map<string, number>()
+  for (const entry of entries) {
+    counts.set(entry.fromAccountId, (counts.get(entry.fromAccountId) ?? 0) + 1)
+  }
+
+  host.createDiv({
+    cls: 'bz-set-note',
+    text: '按支付方式自动归档。填一次某个日期的实际余额，之后按流水推算；对不上说明中间漏了账。',
+  })
+
+  for (const account of accounts) {
+    if (!host.isConnected) return
+    const row = host.createDiv({ cls: 'bz-account-row' })
+    const main = row.createDiv({ cls: 'bz-account-main' })
+    main.createSpan({ cls: 'bz-account-name', text: account.name })
+
+    const balance = computeAccountBalance(entries, account)
+    const meta = `${ACCOUNT_KIND_LABEL[account.kind] ?? account.kind} · ${counts.get(account.id) ?? 0} 笔`
+    main.createSpan({
+      cls: 'bz-account-meta',
+      text:
+        balance === null
+          ? meta
+          : `${meta} · 推算 ${formatCents(balance.currentCents)} 元（自 ${account.balanceAsOf ?? ''}）`,
+    })
+
+    const buttonEl = row.createEl('button', {
+      cls: 'bz-btn bz-btn-sm bz-btn-quiet',
+      text: account.balanceAsOf === undefined ? '对账' : '重新对账',
+    })
+    buttonEl.type = 'button'
+    buttonEl.addEventListener('click', () => {
+      new AccountBalanceModal(plugin.app, plugin, account, () => renderSettings(page, plugin)).open()
+    })
+  }
+}
+
+/** 规则动作的中文名 */
+function ruleActionLabel(action: Rule['action']): string {
+  if (action === 'drop') return '删除'
+  if (action === 'mark_transfer') return '记为转账'
+  return '分类'
+}
+
+/** 分类下拉的平铺选项：一级 + 缩进的二级 */
+function flatCategoryOptions(plugin: BzBillPlugin): { value: string; label: string }[] {
+  const out: { value: string; label: string }[] = []
+  for (const top of plugin.allCategories().filter((category) => category.parentId === undefined)) {
+    out.push({ value: top.id, label: top.name })
+    for (const child of plugin.allCategories().filter((category) => category.parentId === top.id)) {
+      out.push({ value: child.id, label: `　${child.name}` })
+    }
+  }
+  return out
+}
+
+/**
+ * 分类规则列表：改分类、启停、删除。
+ *
+ * 规则是「记住这个商户」写下的，之前只能写不能管；记错一次（把「星巴克」
+ * 记成购物）就永久错下去。这里至少能改回来。
+ */
+async function renderRules(
+  host: HTMLElement,
+  page: HTMLElement,
+  plugin: BzBillPlugin,
+): Promise<void> {
+  const rules = (await plugin.repo.listRules()).sort((a, b) => b.priority - a.priority)
+  if (!host.isConnected) return
+
+  if (rules.length === 0) {
+    host.createDiv({
+      cls: 'bz-set-note',
+      text: '还没有规则。审核页给商户选分类时，勾上「记住这个商户」就会生成一条。',
+    })
+    return
+  }
+
+  const options = flatCategoryOptions(plugin)
+  for (const rule of rules) {
+    if (!host.isConnected) return
+    const row = new Setting(host)
+    row.setName(ruleScopeText(rule))
+
+    const categoryName = plugin.categoryById(rule.categoryId)?.name
+    row.setDesc(
+      `${ruleActionLabel(rule.action)}${categoryName === undefined ? '' : ` → ${categoryName}`}` +
+        (rule.enabled ? '' : ' · 已停用'),
+    )
+
+    if (rule.action === 'categorize') {
+      row.addDropdown((dropdown) => {
+        dropdown.addOption('', '（不改分类）')
+        for (const option of options) dropdown.addOption(option.value, option.label)
+        dropdown.setValue(rule.categoryId ?? '')
+        dropdown.onChange(async (value) => {
+          await plugin.repo.putRule({
+            ...rule,
+            categoryId: value === '' ? undefined : value,
+            subCategoryId: undefined,
+          })
+          renderSettings(page, plugin)
+        })
+      })
+    }
+
+    row.addToggle((toggle) => {
+      toggle.setValue(rule.enabled).onChange(async (value) => {
+        await plugin.repo.putRule({ ...rule, enabled: value })
+        renderSettings(page, plugin)
+      })
+    })
+
+    row.addButton((btn) => {
+      btn
+        .setButtonText('删除')
+        .setWarning()
+        .onClick(async () => {
+          if (!window.confirm(`删除规则「${ruleScopeText(rule)}」？之后这个商户会重新按词典/AI 分类。`)) {
+            return
+          }
+          await plugin.repo.deleteRule(rule.id)
+          renderSettings(page, plugin)
+        })
+    })
+  }
+}
+
+/**
+ * 分类管理：内置只读，自定义可增可删。
+ *
+ * 删除用 hidden=true 而不是真删：历史账目里的 categoryId 还指着它，
+ * 真删了那些账目就会显示成一串 ID。
+ */
+async function renderCategories(
+  host: HTMLElement,
+  page: HTMLElement,
+  plugin: BzBillPlugin,
+): Promise<void> {
+  const all = plugin.allCategories()
+  const custom = all.filter((category) => !category.builtin)
+  if (!host.isConnected) return
+
+  host.createDiv({
+    cls: 'bz-set-note',
+    text: `内置 ${all.length - custom.length} 个，自定义 ${custom.length} 个。`,
+  })
+
+  for (const category of custom) {
+    if (!host.isConnected) return
+    const row = new Setting(host)
+    row.setName(category.name)
+    row.setDesc(
+      `${category.parentId === undefined ? '一级' : '二级'} · ${
+        category.kind === 'expense' ? '支出' : category.kind === 'income' ? '收入' : '转账'
+      }`,
+    )
+    row.addButton((btn) => {
+      btn
+        .setButtonText('删除')
+        .setWarning()
+        .onClick(async () => {
+          if (!window.confirm(`隐藏分类「${category.name}」？历史账目仍保留这个分类。`)) return
+          await plugin.repo.putCategories([{ ...category, hidden: true }])
+          await plugin.refreshCategories()
+          renderSettings(page, plugin)
+        })
+    })
+  }
+
+  const form = host.createDiv({ cls: 'bz-cat-form' })
+  const nameInput = form.createEl('input', {
+    cls: 'bz-input',
+    type: 'text',
+    placeholder: '新分类名称，例如 育儿',
+  })
+
+  const parentSelect = form.createEl('select', { cls: 'bz-input' })
+  const topOption = parentSelect.createEl('option', { text: '作为一级分类' })
+  topOption.value = ''
+  for (const top of all.filter(
+    (category) => category.parentId === undefined && category.kind !== 'transfer',
+  )) {
+    const option = parentSelect.createEl('option', { text: top.name })
+    option.value = top.id
+  }
+
+  const add = form.createEl('button', { cls: 'bz-btn bz-btn-ink', text: '添加' })
+  add.type = 'button'
+  add.addEventListener('click', () => {
+    const name = nameInput.value.trim()
+    if (name === '') {
+      new Notice('先写一个分类名')
+      return
+    }
+
+    const parentId = parentSelect.value
+    const parent = plugin.categoryById(parentId)
+    const category: Category = {
+      id: `cat_user_${sha1Hex(`${name}\u0000${parentId}`).slice(0, 8)}`,
+      name,
+      kind: parent?.kind ?? 'expense',
+      builtin: false,
+      hidden: false,
+      order: 100,
+    }
+    if (parentId !== '') category.parentId = parentId
+
+    void (async () => {
+      await plugin.repo.putCategories([category])
+      await plugin.refreshCategories()
+      renderSettings(page, plugin)
+    })()
+  })
+}
+
+/** 规则作用域的可读文本；金额规则没有 value 字段 */
+function ruleScopeText(rule: Rule): string {
+  const scope = rule.scope
+  if (scope.type === 'amount') {
+    const min = scope.minCents === undefined ? '' : `${(scope.minCents / 100).toFixed(2)} 元`
+    const max = scope.maxCents === undefined ? '' : `${(scope.maxCents / 100).toFixed(2)} 元`
+    return `金额 ${min} ~ ${max}`
+  }
+  const type = scope.type === 'merchant' ? '商户' : scope.type === 'keyword' ? '关键词' : '正则'
+  return `${type}：${scope.value}`
 }

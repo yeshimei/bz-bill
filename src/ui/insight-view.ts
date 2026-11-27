@@ -9,16 +9,18 @@
  */
 
 import { buildChartPayload } from '../core/chart'
-import { BUILTIN_CATEGORIES } from '../core/classify/index'
 import { summarizeEntries } from '../core/insight'
+import { detectSubscriptions } from '../core/insight/subscriptions'
+import type { SubscriptionCadence } from '../core/insight/subscriptions'
 import type { InsightRange, InsightSummary } from '../core/insight'
+import type { Entry } from '../core/model/types'
 import type BzBillPlugin from '../main'
 import { renderChart } from './chart'
 import { formatCents } from './format'
 import { button, createPage, emptyState, pageHead, section } from './kit'
 import { Pane, type ShellHost } from './pane'
 
-type RangePreset = 'thisMonth' | 'lastMonth' | 'last30' | 'thisYear' | 'all'
+type RangePreset = 'thisMonth' | 'lastMonth' | 'last30' | 'thisYear' | 'all' | 'custom'
 
 const PRESET_OPTIONS: readonly { value: RangePreset; label: string }[] = [
   { value: 'thisMonth', label: '本月' },
@@ -61,16 +63,21 @@ export function presetRange(preset: RangePreset, now = new Date()): InsightRange
   return {}
 }
 
-function categoryNameOf(categoryId: string): string {
-  return BUILTIN_CATEGORIES.find((category) => category.id === categoryId)?.name ?? '其他'
-}
-
 function shareText(share: number): string {
   return `${Math.round(share * 100)}%`
 }
 
+function cadenceLabel(cadence: SubscriptionCadence): string {
+  if (cadence === 'weekly') return '每周'
+  if (cadence === 'yearly') return '每年'
+  return '每月'
+}
+
 export class InsightPane extends Pane {
   private preset: RangePreset = 'thisMonth'
+  /** 自定义区间的起止；只有 preset==='custom' 时才生效 */
+  private customFrom = ''
+  private customTo = ''
   private renderToken = 0
   /** 上一轮画过的图表清理函数：重绘前必须跑完，否则 Chartist 的尺寸监听会漏 */
   private disposeCharts: (() => void)[] = []
@@ -90,7 +97,13 @@ export class InsightPane extends Pane {
   private async render(): Promise<void> {
     const token = ++this.renderToken
 
-    const range = presetRange(this.preset)
+    const range =
+      this.preset === 'custom'
+        ? {
+            ...(this.customFrom === '' ? {} : { from: this.customFrom }),
+            ...(this.customTo === '' ? {} : { to: this.customTo }),
+          }
+        : presetRange(this.preset)
     const all = await this.plugin.repo.listEntries()
     if (token !== this.renderToken) return
 
@@ -100,7 +113,7 @@ export class InsightPane extends Pane {
     const page = createPage(this.contentEl, 'bz-insight-page')
 
     const categoryNames: Record<string, string> = {}
-    for (const category of BUILTIN_CATEGORIES) categoryNames[category.id] = category.name
+    for (const category of this.plugin.allCategories()) categoryNames[category.id] = category.name
 
     const summary = summarizeEntries(all, {
       ...range,
@@ -130,6 +143,7 @@ export class InsightPane extends Pane {
     this.renderTrend(page, summary)
     this.renderCategories(page, summary)
     this.renderMerchants(page, summary)
+    this.renderSubscriptions(page, all)
     this.renderFlow(page, summary)
     this.renderAnomalies(page, summary)
     this.renderChatCta(page)
@@ -157,6 +171,22 @@ export class InsightPane extends Pane {
             void this.render()
           })
         }
+
+        // 自定义区间：预设之外的任意起止，看「去年双十一」这种跨月区间
+        const custom = host.createDiv({ cls: 'bz-range-custom' })
+        const from = custom.createEl('input', { cls: 'bz-input', type: 'date' })
+        const to = custom.createEl('input', { cls: 'bz-input', type: 'date' })
+        from.value = this.customFrom
+        to.value = this.customTo
+        const useCustom = (): void => {
+          if (from.value !== '' && to.value !== '' && from.value > to.value) return
+          this.customFrom = from.value
+          this.customTo = to.value
+          this.preset = 'custom'
+          void this.render()
+        }
+        from.addEventListener('change', useCustom)
+        to.addEventListener('change', useCustom)
 
         button(host, {
           label: '刷新',
@@ -244,7 +274,10 @@ export class InsightPane extends Pane {
     for (const item of items) {
       const row = block.createDiv({ cls: 'bz-bar-row' })
       const head = row.createDiv({ cls: 'bz-bar-top' })
-      head.createDiv({ cls: 'bz-bar-name', text: categoryNameOf(item.categoryId) })
+      head.createDiv({
+        cls: 'bz-bar-name',
+        text: this.plugin.categoryById(item.categoryId)?.name ?? '其他',
+      })
       head.createDiv({
         cls: 'bz-bar-val',
         text: `${formatCents(item.amountCents)} · ${shareText(item.share)}`,
@@ -271,6 +304,28 @@ export class InsightPane extends Pane {
       row.createDiv({ cls: 'bz-merchant-count', text: `${item.count} 笔` })
       row.createDiv({ cls: 'bz-merchant-amount', text: formatCents(item.netCents) })
     })
+  }
+
+  private renderSubscriptions(page: HTMLElement, entries: Entry[]): void {
+    const items = detectSubscriptions(entries).slice(0, 8)
+    const block = section(page, {
+      title: '自动续费与固定支出',
+      hint: '同商户、固定间隔、金额波动 ≤10%',
+    })
+
+    if (items.length === 0) {
+      block.createDiv({ cls: 'bz-muted', text: '这段时间没发现规律性扣款' })
+      return
+    }
+
+    for (const item of items) {
+      const row = block.createDiv({ cls: 'bz-sub' })
+      row.createDiv({ cls: 'bz-sub-name', text: item.merchant })
+      row.createDiv({
+        cls: 'bz-sub-meta',
+        text: `${cadenceLabel(item.cadence)} · ${formatCents(item.avgCents)} 元 · 下次 ${item.nextDate}`,
+      })
+    }
   }
 
   private renderAnomalies(page: HTMLElement, summary: InsightSummary): void {

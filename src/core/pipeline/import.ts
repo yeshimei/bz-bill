@@ -10,6 +10,8 @@
 import { sha1Bytes, sha1Hex } from '../util/sha1'
 
 import { classifyTransaction } from '../classify'
+import { detectChanges } from '../change/detect'
+import { resolveAccount } from '../account/resolve'
 import { sniffSource } from '../ingest/sniff'
 import { matchTxns } from '../match'
 import { resolveFlowType } from '../normalize'
@@ -19,8 +21,11 @@ import { rawToTxn } from './to-txn'
 import type { ClassifyResult } from '../classify'
 import type { MatchOutcome } from '../match'
 import type {
+  Account,
+  ChangeRecord,
   Decision,
   DropReason,
+  Entry,
   ImportBatch,
   ParseInput,
   Parser,
@@ -62,6 +67,8 @@ export interface ImportResult {
   warnings: string[]
   /** 所有没变成 Txn 的物理行号（升序去重） */
   failedRows: number[]
+  /** 同一笔在平台侧变了（金额/方向/状态），M1 只记录不自动改 */
+  changes?: ChangeRecord[]
   stats: ImportStats
 }
 
@@ -352,8 +359,31 @@ export async function importRecords(
     warnings.push(`第 ${listed} 行无法归一化（时间或金额解析失败），已跳过${more}`)
   }
 
+  // 支付方式归档成账户，供筛选、统计与详情页显示。重复写入无妨，读取按 id 去重。
+  const accounts = new Map<string, Account>()
+  for (const txn of txns) {
+    if (txn.accountId === undefined) continue
+    const account = resolveAccount(txn.payMethod, txn.sourceRef.source)
+    accounts.set(account.id, account)
+  }
+  for (const account of accounts.values()) await repo.putAccount(account)
+
   const rules = opts.rules ?? (await repo.listRules())
   const outcomes = await matchTxns(txns, repo)
+
+  // 变更检测：只看强 ID 命中的「同一笔」。命中后把已入库条目取回来比对，
+  // 金额/方向/状态任一不同就记一条 ChangeRecord，交给用户在审核页处理。
+  const matched = new Map<string, Entry>()
+  for (const txn of txns) {
+    const outcome = outcomes.get(txn.id)
+    if (outcome === undefined || outcome.kind !== 'duplicate' || outcome.entryId === undefined) {
+      continue
+    }
+    const entry = await repo.getEntry(outcome.entryId)
+    if (entry !== null) matched.set(txn.id, entry)
+  }
+  const changes = detectChanges(txns, matched, batchId, createdAt)
+  if (changes.length > 0) await repo.putChanges(changes)
 
   const decisions: Decision[] = []
   for (const txn of txns) {
@@ -400,7 +430,15 @@ export async function importRecords(
   if (records.length > 0) await repo.putRawRecords(records)
   if (txns.length > 0) await repo.putTxns(txns)
 
-  return { batch, txns, decisions, warnings, failedRows, stats }
+  return {
+    batch,
+    txns,
+    decisions,
+    warnings,
+    failedRows,
+    ...(changes.length > 0 ? { changes } : {}),
+    stats,
+  }
 }
 
 /**

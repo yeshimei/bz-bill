@@ -44,6 +44,8 @@ export interface VisionDraft {
   externalId?: string
   /** 模型原始输出的一行，排查用 */
   rawText: string
+  /** 这笔来自第几张图（多图识别时用于关联附件） */
+  imageIndex?: number
 }
 
 export interface VisionParseResult {
@@ -333,6 +335,7 @@ function flowWord(flow: FlowType): string {
 export function draftsToRecords(
   drafts: VisionDraft[],
   startRow = 1,
+  attachmentsByImage?: Map<number, string[]>,
 ): RawRecord[] {
   return drafts.map((draft, offset) => {
     const fields: Record<string, string> = {
@@ -346,12 +349,20 @@ export function draftsToRecords(
     if (draft.note !== undefined) fields['备注'] = draft.note
     if (draft.externalId !== undefined) fields['交易号'] = draft.externalId
 
-    return {
+    const record: RawRecord = {
       batchId: '',
       rowNo: startRow + offset,
       fields,
       rawText: draft.rawText,
     }
+
+    // 同一张图识别出多笔时，每笔都挂同一张原图：用户点任意一笔都能看到付款截图
+    const attachments =
+      draft.imageIndex === undefined ? undefined : attachmentsByImage?.get(draft.imageIndex)
+    if (attachments !== undefined && attachments.length > 0) {
+      record.attachments = [...attachments]
+    }
+    return record
   })
 }
 
@@ -419,6 +430,8 @@ export async function recognizeScreenshots(
             continue
           }
           seen.add(key)
+          // 记住来自哪张图：上层据此把截图路径挂到每一笔上
+          draft.imageIndex = index
           drafts.push(draft)
         }
       } catch (error) {

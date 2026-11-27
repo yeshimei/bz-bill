@@ -107,6 +107,24 @@ function pickArchiveEntry(names: string[]): string | undefined {
 }
 
 /**
+ * 解码并检查「替换字符」。
+ *
+ * 少数 WebView 没有 GBK 解码器，decodeText 会退回宽松 UTF-8，GBK 账单
+ * 会变成一串 U+FFFD。不提示的话用户只会看到「解析出 0 笔」，
+ * 在手机上来回试也找不到原因。
+ */
+function decodeAndWarn(bytes: Uint8Array, warnings: string[]): string {
+  const text = decodeText(bytes)
+  const broken = (text.match(/\uFFFD/g) ?? []).length
+  if (broken >= 3) {
+    warnings.push(
+      '文本里有无法解码的字符，可能是 GBK 编码但当前环境不支持；建议在桌面端导入，或把源文件另存为 UTF-8 后重试',
+    )
+  }
+  return text
+}
+
+/**
  * 读出一份文件的二维行。
  *
  * 永不因「认不出」抛错：认不出返回空 `rows` + warning，由解析器决定是否算失败。
@@ -144,11 +162,11 @@ export function readRowSet(input: ParseInput): RowSet {
     if (data === undefined) {
       return { kind: 'csv', rows: [], warnings: [`无法读取 zip 内的 ${chosen}`] }
     }
-    return { kind: 'csv', rows: parseCsvText(decodeText(data)), warnings }
+    return { kind: 'csv', rows: parseCsvText(decodeAndWarn(data, warnings)), warnings }
   }
 
   // 不看扩展名，先试 xlsx（xlsx 一定是 zip，走到这里说明不是 zip）
-  return { kind: 'csv', rows: parseCsvText(decodeText(input.bytes)), warnings }
+  return { kind: 'csv', rows: parseCsvText(decodeAndWarn(input.bytes, warnings)), warnings }
 }
 
 /** 只由数字组成（可能是 Excel 日期序列号）；带 `¥`、日期的文本不匹配 */

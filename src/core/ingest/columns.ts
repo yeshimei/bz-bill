@@ -39,6 +39,7 @@ export function findHeader(
   aliases: AliasMap,
   required: readonly string[],
   maxScan = 40,
+  overrides?: Record<string, string>,
 ): HeaderMatch | null {
   const limit = Math.min(rows.length, maxScan)
   for (let index = 0; index < limit; index += 1) {
@@ -48,11 +49,37 @@ export function findHeader(
     if (header.every((cell) => cell.trim() === '')) continue
 
     const columns = matchColumns(header, aliases)
+    applyColumnOverrides(header, columns, overrides)
     if (required.every((key) => columns.has(key))) {
       return { headerIndex: index, columns, headers: header.map((cell) => cell.trim()) }
     }
   }
   return null
+}
+
+/**
+ * 用户手选的列覆盖。
+ *
+ * 通用解析器靠别名表猜列，猜不中时整批会失败。预览弹窗让用户直接指定
+ * 「哪一列是金额」，这里把选择合并进别名匹配结果——空值表示「没有这一列」。
+ * 只覆盖用户点过的字段，其余仍走别名表。
+ */
+export function applyColumnOverrides(
+  header: string[],
+  columns: Map<string, number>,
+  overrides?: Record<string, string>,
+): void {
+  if (overrides === undefined) return
+  const canon = header.map(canonHeader)
+
+  for (const [target, name] of Object.entries(overrides)) {
+    if (name === undefined || name.trim() === '') {
+      columns.delete(target)
+      continue
+    }
+    const index = canon.indexOf(canonHeader(name))
+    if (index >= 0) columns.set(target, index)
+  }
 }
 
 /**

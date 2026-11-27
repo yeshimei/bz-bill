@@ -1,10 +1,10 @@
 import { Notice } from 'obsidian'
 
-import { getCategoryById, getChildCategories } from '../core/classify/index'
 import { BUILTIN_CATEGORIES } from '../core/classify/index'
-import type { Decision, ReviewTier, Rule, Txn } from '../core/model/types'
+import type { ChangeRecord, Decision, ReviewTier, Rule, Txn } from '../core/model/types'
 import { commitDecisions } from '../core/pipeline/commit'
 import type { ImportResult } from '../core/pipeline/index'
+import { applyChanges } from '../core/change/apply'
 import { canSubmit, groupByMerchant, tierOf } from '../core/review/index'
 import type { MerchantGroup } from '../core/review/index'
 import { sha1Hex } from '../core/util/sha1'
@@ -25,6 +25,8 @@ import {
   type ChipSpec,
 } from './kit'
 import { Pane, type ShellHost } from './pane'
+import { FailureListModal } from './failure-list-modal'
+import { TxnEditModal } from './txn-edit-modal'
 
 /**
  * 规则 ID 的稳定后缀。
@@ -61,11 +63,33 @@ const ACTION_LABEL: Record<Decision['action'], string> = {
   unknown: '待定',
 }
 
+/** 变更记录的一句话说明，用户不需要看到字段名 */
+function describeChange(change: ChangeRecord): string {
+  if (change.kind === 'amount_changed') {
+    return `金额 ${formatCents(Number(change.before.amountCents))} → ${formatCents(
+      Number(change.after.amountCents),
+    )}`
+  }
+  if (change.kind === 'direction_changed') {
+    return `方向 ${change.before.direction === 'in' ? '收入' : '支出'} → ${
+      change.after.direction === 'in' ? '收入' : '支出'
+    }`
+  }
+  const next = change.after.flowType === 'refund' ? '将新增冲销' : '按新状态更新'
+  return `状态 ${String(change.before.sourceStatus || '—')} → ${String(
+    change.after.sourceStatus || '—',
+  )}（${next}）`
+}
+
 export class ReviewPane extends Pane {
   private decisions: Decision[] = []
   private decisionByTxnId = new Map<string, Decision>()
   private txns = new Map<string, Txn>()
   private renderedFor: ImportResult | null = null
+  /** 当前查看第几批；导入多份文件时不会互相顶掉 */
+  private batchIndex = 0
+  /** 本次导入检测到的平台侧变更（金额/状态/方向），按批次过滤后显示 */
+  private changes: ChangeRecord[] = []
   /** 「这批没有需要新增的账目」空态下，用户点了「看明细」就强制渲染明细 */
   private showEmptyDetail = false
   /** 拖拽监听只绑一次：contentEl 复用，重复 addEventListener 会让一次拖拽触发 N 次导入 */
@@ -78,17 +102,37 @@ export class ReviewPane extends Pane {
   }
 
   override async onOpen(): Promise<void> {
-    if (!this.plugin.lastImport) {
-      this.plugin.lastImport = await this.plugin.restoreImport()
+    if (this.plugin.pendingImports.length === 0) {
+      this.plugin.pendingImports = await this.plugin.restoreImports()
+      this.batchIndex = Math.max(0, this.plugin.pendingImports.length - 1)
     }
+    await this.reloadChanges()
     this.render()
+  }
+
+  private async reloadChanges(): Promise<void> {
+    try {
+      this.changes = (await this.plugin.repo.listChanges()).filter(
+        (change) => change.state === 'detected',
+      )
+    } catch {
+      this.changes = []
+    }
+  }
+
+  /** 当前批；索引越界时退回最后一批，删批次后不会白屏 */
+  private current(): ImportResult | null {
+    const batches = this.plugin.pendingImports
+    if (batches.length === 0) return null
+    const index = Math.min(Math.max(0, this.batchIndex), batches.length - 1)
+    return batches[index] ?? null
   }
 
   render(): void {
     const root = this.contentEl
     root.addClass('bz-bill-review')
 
-    const result = this.plugin.lastImport
+    const result = this.current()
     if (!result) {
       this.renderEmpty(root)
       return
@@ -104,6 +148,9 @@ export class ReviewPane extends Pane {
 
     const page = createPage(root)
     this.renderHeader(page, result)
+    this.renderChanges(page, result)
+    this.renderBatchBar(page, result)
+    this.renderAiReview(page)
 
     // 整批都没有要新增的账目时，不要装作有 995 笔待审核；
     // 但必须留一个「看明细」的入口，否则用户想把某笔改回「录入」都没有路。
@@ -137,10 +184,7 @@ export class ReviewPane extends Pane {
           label: '去看账单',
           variant: 'ink',
           onClick: () => {
-            this.plugin.lastImport = null
-            this.renderedFor = null
-            this.decisions = []
-            void this.host.go('bills')
+            void this.finishBatch(result, 'bills')
           },
         })
       },
@@ -220,6 +264,141 @@ export class ReviewPane extends Pane {
     ).length
   }
 
+  /**
+   * 平台侧变更：同一笔在两次导出之间金额/方向/状态变了。
+   *
+   * 只提示、不自动改：先导成功、后退款的情况，用户需要看到「原消费还在，
+   * 退款另记一条冲销」，而不是原来的支出凭空消失。
+   */
+  private renderChanges(page: HTMLElement, result: ImportResult): void {
+    const items = this.changes.filter((change) => change.batchId === result.batch.id)
+    if (items.length === 0) return
+
+    const section = page.createDiv({ cls: 'bz-changes' })
+    const head = section.createDiv({ cls: 'bz-changes-head' })
+    head.createSpan({ cls: 'bz-changes-title', text: `平台侧变了 ${items.length} 条` })
+    head.createSpan({ cls: 'bz-muted', text: '只记录，不会自动改已入库的账' })
+
+    for (const change of items) {
+      const row = section.createDiv({ cls: 'bz-change' })
+      const text = row.createDiv({ cls: 'bz-change-text' })
+      text.createDiv({
+        cls: 'bz-change-merchant',
+        text: String(change.before.merchant ?? change.after.merchant ?? '（无对方）'),
+      })
+      text.createDiv({ cls: 'bz-change-detail', text: describeChange(change) })
+
+      const ops = row.createDiv({ cls: 'bz-change-ops' })
+      button(ops, {
+        label: '应用',
+        size: 'sm',
+        variant: 'ink',
+        onClick: () => void this.applyChange(change),
+      })
+      button(ops, {
+        label: '忽略',
+        size: 'sm',
+        variant: 'quiet',
+        onClick: () => void this.ignoreChange(change),
+      })
+    }
+  }
+
+  private async applyChange(change: ChangeRecord): Promise<void> {
+    const result = await applyChanges(this.plugin.repo, [change])
+    if (result.applied === 0) {
+      new Notice('这条变更已经处理过了')
+    } else {
+      new Notice(change.kind === 'status_changed' ? '已新增一条退款冲销' : '已按平台新值更新')
+      await this.plugin.pairRefundsNow()
+    }
+    await this.reloadChanges()
+    this.render()
+    void this.plugin.refreshViews()
+  }
+
+  private async ignoreChange(change: ChangeRecord): Promise<void> {
+    await this.plugin.repo.updateChange(change.id, { state: 'ignored' })
+    this.changes = this.changes.filter((item) => item.id !== change.id)
+    this.render()
+  }
+
+  /** AI 复核整批：只标分歧，不覆盖用户已选的分类 */
+  private renderAiReview(page: HTMLElement): void {
+    if (this.plugin.settings.aiApiKey.trim() === '') return
+
+    const bar = page.createDiv({ cls: 'bz-ai-bar' })
+    const host = bar.createDiv({ cls: 'bz-head-actions' })
+    const btn = button(host, {
+      label: 'AI 复核本批分类',
+      variant: 'quiet',
+      size: 'sm',
+      onClick: () => void this.runAiReview(btn),
+    })
+    bar.createSpan({
+      cls: 'bz-ai-note',
+      text: '复核整批；和现有分类不一致只标出来，不会覆盖你的选择',
+    })
+  }
+
+  private async runAiReview(buttonEl: HTMLButtonElement): Promise<void> {
+    buttonEl.disabled = true
+    buttonEl.setText('复核中…')
+    try {
+      const outcome = await this.plugin.runAiClassify(
+        (done, total) => buttonEl.setText(`复核中… ${done}/${total}`),
+        'all',
+        this.current() ?? undefined,
+      )
+      if (outcome === null) {
+        new Notice('没有可复核的行')
+        return
+      }
+      this.renderedFor = null
+      this.decisions = []
+      this.txns.clear()
+      this.decisionByTxnId.clear()
+      this.render()
+      new Notice('已标出分类分歧，逐条看过再确认')
+    } catch (error) {
+      new Notice(`AI 复核失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      buttonEl.disabled = false
+      buttonEl.setText('AI 复核本批分类')
+    }
+  }
+
+  /** 多批共存时的切换条；只有一批时不占地方 */
+  private renderBatchBar(page: HTMLElement, current: ImportResult): void {
+    const batches = this.plugin.pendingImports
+    if (batches.length <= 1) return
+
+    const bar = page.createDiv({ cls: 'bz-batch-bar' })
+    bar.createSpan({
+      cls: 'bz-batch-label',
+      text: `待审 ${batches.length} 批，当前第 ${this.batchIndex + 1} 批`,
+    })
+
+    const select = bar.createEl('select', { cls: 'bz-input bz-batch-select' })
+    select.setAttribute('aria-label', '切换待审批次')
+    batches.forEach((batch, index) => {
+      const option = select.createEl('option', {
+        text: `${index + 1}. ${batch.batch.fileName}（${batch.batch.stats.parsed} 笔）`,
+      })
+      option.value = String(index)
+      if (batch.batch.id === current.batch.id) option.selected = true
+    })
+
+    select.addEventListener('change', () => {
+      this.batchIndex = Number(select.value)
+      this.renderedFor = null
+      this.decisions = []
+      this.txns.clear()
+      this.decisionByTxnId.clear()
+      this.render()
+    })
+  }
+
   private renderHeader(page: HTMLElement, result: ImportResult): void {
     const counts = this.counts()
     const waiting = this.waitingCount()
@@ -243,6 +422,15 @@ export class ReviewPane extends Pane {
           : '自动确认的已经落位，需要决定的单独放一组，看过就能提交。',
       chips,
       actions: (host) => {
+        if (failed > 0) {
+          button(host, {
+            label: `看没看懂的 ${failed} 行`,
+            icon: 'alert',
+            onClick: () => {
+              new FailureListModal(this.app, this.plugin, result.batch, result.failedRows).open()
+            },
+          })
+        }
         button(host, {
           label: '截图录入',
           icon: 'image',
@@ -335,16 +523,21 @@ export class ReviewPane extends Pane {
       }
 
       if (collapsed) {
+        // 一次 50 行，而不是「展开其余 475 笔」：后者会一次性建几百个节点，
+        // 手机端直接卡住；分批至少让用户能看到自己在往哪走。
+        let shown = limit
+        const step = 50
         const more = button(section, {
-          label: `展开其余 ${items.length - limit} 笔`,
+          label: `再显示 ${Math.min(step, items.length - shown)} 笔`,
           variant: 'quiet',
           size: 'sm',
           cls: 'bz-more',
           onClick: () => {
-            more.remove()
-            for (const decision of items.slice(limit)) {
-              list.appendChild(this.renderRow(decision, tier))
-            }
+            const next = items.slice(shown, shown + step)
+            for (const decision of next) list.appendChild(this.renderRow(decision, tier))
+            shown += next.length
+            if (shown >= items.length) more.remove()
+            else more.setText(`再显示 ${Math.min(step, items.length - shown)} 笔`)
           },
         })
       }
@@ -429,9 +622,13 @@ export class ReviewPane extends Pane {
     buttonEl.setText('AI 正在认…')
 
     try {
-      const outcome = await this.plugin.runAiClassify((done, total) => {
-        buttonEl.setText(`AI 正在认… ${done}/${total}`)
-      })
+      const outcome = await this.plugin.runAiClassify(
+        (done, total) => {
+          buttonEl.setText(`AI 正在认… ${done}/${total}`)
+        },
+        'unknown',
+        this.current() ?? undefined,
+      )
       if (outcome === null) {
         new Notice('没有待识别的商户')
         return
@@ -522,7 +719,7 @@ export class ReviewPane extends Pane {
     const confirm = button(actions, { label: '确认本组', size: 'sm' })
 
     select.addEventListener('change', () => {
-      const picked = getCategoryById(select.value)
+      const picked = this.plugin.categoryById(select.value)
       if (!picked) return
       for (const txnId of group.txnIds) {
         const txn = this.txns.get(txnId)
@@ -549,7 +746,7 @@ export class ReviewPane extends Pane {
     })
 
     confirm.addEventListener('click', () => {
-      const picked = getCategoryById(select.value)
+      const picked = this.plugin.categoryById(select.value)
       if (!picked) {
         new Notice('先给这个商户选一个分类')
         return
@@ -610,7 +807,7 @@ export class ReviewPane extends Pane {
    * 不会把 rules.jsonl 越攒越大。
    */
   private async rememberMerchant(group: MerchantGroup, categoryId: string): Promise<void> {
-    const picked = getCategoryById(categoryId)
+    const picked = this.plugin.categoryById(categoryId)
     if (!picked) return
 
     const rule: Rule = {
@@ -673,9 +870,15 @@ export class ReviewPane extends Pane {
     merchant.createSpan({ text: subParts.join(' · ') })
 
     const income = txn.flowType === 'income' || txn.flowType === 'refund'
-    row.createDiv({
+    const amountEl = row.createDiv({
       cls: `bz-txn-amount${income ? ' is-in' : ''}`,
       text: formatSigned(txn.amountCents, txn.flowType),
+    })
+    // OCR 认错金额是常态：点金额就能改，不必先入库再去账单页返工
+    amountEl.addClass('is-editable')
+    amountEl.setAttribute('title', '点击修改金额 / 日期 / 商户')
+    amountEl.addEventListener('click', () => {
+      new TxnEditModal(this.app, this.plugin, txn, () => this.render()).open()
     })
 
     const catWrap = row.createDiv({ cls: 'bz-txn-cat' })
@@ -685,7 +888,7 @@ export class ReviewPane extends Pane {
     catSelect.disabled = decision.action === 'drop'
     catSelect.setAttribute('aria-label', '分类')
     catSelect.addEventListener('change', () => {
-      const picked = getCategoryById(catSelect.value)
+      const picked = this.plugin.categoryById(catSelect.value)
       if (!picked) return
       if (picked.parentId) {
         txn.categoryId = picked.parentId
@@ -731,13 +934,14 @@ export class ReviewPane extends Pane {
     return row
   }
 
-  /** 分类下拉：一级分组 + 二级选项，构造一次可复用 */
+  /** 分类下拉：一级分组 + 二级选项，构造一次可复用；含自定义分类 */
   private fillCategoryOptions(select: HTMLSelectElement): void {
     const none = select.createEl('option', { text: '（不分类）' })
     none.value = ''
-    for (const top of BUILTIN_CATEGORIES) {
+    const categories = this.plugin.allCategories()
+    for (const top of categories) {
       if (top.parentId) continue
-      const children = getChildCategories(top.id)
+      const children = categories.filter((category) => category.parentId === top.id)
       if (children.length === 0) {
         const option = select.createEl('option', { text: top.name })
         option.value = top.id
@@ -780,16 +984,12 @@ export class ReviewPane extends Pane {
     const actions = footer.createDiv({ cls: 'bz-foot-actions' })
     if (this.decisions.length > 0) {
       button(actions, {
-        label: '清空',
+        label: '放弃本批',
         onClick: () => {
           void (async () => {
-            this.plugin.lastImport = null
-            this.renderedFor = null
-            this.decisions = []
-            this.txns.clear()
-            await this.plugin.persistImport()
-            this.render()
-            await this.plugin.refreshViews()
+            const result = this.current()
+            if (result === null) return
+            await this.finishBatch(result, 'review')
           })()
         },
       })
@@ -824,21 +1024,41 @@ export class ReviewPane extends Pane {
 
     try {
       const committed = await commitDecisions(result.txns, this.decisions, this.plugin.repo)
+      if (committed.added > 0) await this.plugin.pairRefundsNow()
       new Notice(`已入库 ${committed.added} 笔`)
-      this.plugin.lastImport = null
-      await this.plugin.persistImport()
-      this.renderedFor = null
-      this.decisions = []
-      this.txns.clear()
-      this.render()
+      await this.finishBatch(result, 'bills')
       // 账单页/分析页可能正开着，数据变了必须重算
-      await this.plugin.refreshViews()
-      // 入库后直接跳到账单列表：审核页的任务已经结束了，
-      // 用户下一步一定是核对「刚才那批账有没有进来」
-      await this.host.go('bills')
+      void this.plugin.refreshViews()
     } catch (error) {
       new Notice(`入库失败：${error instanceof Error ? error.message : String(error)}`)
       if (submitButton instanceof HTMLButtonElement) submitButton.disabled = false
     }
+  }
+
+  /**
+   * 一批的收尾：从待审队列移除、清掉本地渲染状态、切到下一批或账单页。
+   *
+   * 提交和「放弃本批」走同一条路：队列里的批次必须真正移除，
+   * 否则下次打开审核页又冒出已经处理过的数据。
+   */
+  private async finishBatch(result: ImportResult, next: 'bills' | 'review'): Promise<void> {
+    // 这一批没处理的变更随批次一起作废，避免留成永远没人看的孤儿记录
+    for (const change of this.changes.filter((item) => item.batchId === result.batch.id)) {
+      await this.plugin.repo.updateChange(change.id, { state: 'ignored' })
+    }
+    this.changes = this.changes.filter((item) => item.batchId !== result.batch.id)
+
+    await this.plugin.removePendingImport(result.batch.id)
+    this.renderedFor = null
+    this.decisions = []
+    this.txns.clear()
+    this.decisionByTxnId.clear()
+
+    const left = this.plugin.pendingImports.length
+    this.batchIndex = Math.min(this.batchIndex, Math.max(0, left - 1))
+    this.render()
+    void this.plugin.refreshViews()
+
+    if (next === 'bills' && left === 0) await this.host.go('bills')
   }
 }

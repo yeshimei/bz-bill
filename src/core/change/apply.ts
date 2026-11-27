@@ -1,0 +1,89 @@
+import type { ChangeRecord, Entry, Repo } from '../model/types'
+
+export interface ApplyChangesResult {
+  applied: number
+  skipped: number
+}
+
+function numberField(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function stringField(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined
+}
+
+/**
+ * 应用变更。
+ *
+ * - 状态变成退款：**新增**一条 `flowType='refund'` 的冲销条目，原条目一字不动。
+ *   直接把原支出改成退款会让「当时确实花过这笔」的历史消失，统计也对不上。
+ * - 金额/方向变了：更新原条目（这是平台改单，不是新交易）。
+ * - 已忽略 / 已应用的变更不重复执行。
+ */
+export async function applyChanges(
+  repo: Repo,
+  changes: ChangeRecord[],
+): Promise<ApplyChangesResult> {
+  let applied = 0
+  let skipped = 0
+  const now = new Date().toISOString()
+
+  for (const change of changes) {
+    if (change.state !== 'detected') {
+      skipped += 1
+      continue
+    }
+
+    const entry = await repo.getEntry(change.entryId)
+    if (entry === null) {
+      skipped += 1
+      continue
+    }
+
+    const afterAmount = numberField(change.after.amountCents)
+    const afterFlow = stringField(change.after.flowType)
+    const afterStatus = stringField(change.after.sourceStatus)
+    const afterFingerprint = stringField(change.after.fingerprint)
+    const afterDate = stringField(change.after.date)
+    const afterOccurredAt = stringField(change.after.occurredAt)
+
+    if (change.kind === 'status_changed' && afterFlow === 'refund') {
+      const refund: Entry = {
+        ...entry,
+        id: `e_refund_${change.id}`,
+        date: afterDate ?? entry.date,
+        occurredAt: afterOccurredAt ?? entry.occurredAt,
+        amountCents: afterAmount ?? entry.amountCents,
+        direction: 'in',
+        flowType: 'refund',
+        refundOf: entry.id,
+        externalId: null,
+        // 空 dedupKey：原单号属于原支出，冲销条目不能把索引抢走
+        dedupKey: '',
+        fingerprint: afterFingerprint ?? entry.fingerprint,
+        sourceStatus: afterStatus,
+        createdAt: now,
+        updatedAt: now,
+      }
+      await repo.appendEntries([refund])
+    } else {
+      const patch: Partial<Entry> = { updatedAt: now }
+      if (afterAmount !== null) patch.amountCents = afterAmount
+      if (stringField(change.after.direction) !== undefined) {
+        patch.direction = stringField(change.after.direction) as Entry['direction']
+      }
+      if (afterFlow !== undefined) patch.flowType = afterFlow as Entry['flowType']
+      if (afterStatus !== undefined) patch.sourceStatus = afterStatus
+      if (afterFingerprint !== undefined) patch.fingerprint = afterFingerprint
+      if (afterDate !== undefined) patch.date = afterDate
+      if (afterOccurredAt !== undefined) patch.occurredAt = afterOccurredAt
+      await repo.updateEntry(entry.id, patch)
+    }
+
+    await repo.updateChange(change.id, { state: 'applied' })
+    applied += 1
+  }
+
+  return { applied, skipped }
+}

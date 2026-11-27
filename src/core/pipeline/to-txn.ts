@@ -16,6 +16,7 @@ import {
   parseDateTime,
   resolveFlowType,
 } from '../normalize'
+import { resolveAccount } from '../account/resolve'
 import { toHalfWidth } from '../normalize/text'
 
 import type { Direction, RawRecord, SourceId, Txn } from '../model/types'
@@ -323,6 +324,9 @@ export function rawToTxn(raw: RawRecord, source: SourceId, ctx: ToTxnContext): T
   const payMethod = optional(pick(index, map.payMethod))
   if (payMethod !== undefined && !isSlashPlaceholder(payMethod)) txn.payMethod = payMethod
 
+  // 支付方式归档成账户：只写 Entry.fromAccountId，指纹保持 external 不变
+  txn.accountId = resolveAccount(payMethod, source).id
+
   let note = optional(pick(index, map.note))
   // 微信账单用 "/"（含全角 ／）占位表示空，不能当作真实备注带进账本
   if (note !== undefined && isSlashPlaceholder(note)) note = undefined
@@ -333,6 +337,11 @@ export function rawToTxn(raw: RawRecord, source: SourceId, ctx: ToTxnContext): T
   if (note !== undefined) txn.note = note
 
   if (sourceStatus !== '') txn.sourceStatus = sourceStatus
+
+  // 票据附件跟着原始行走：截图录入的每一笔都要能在详情页看到原图
+  if (raw.attachments !== undefined && raw.attachments.length > 0) {
+    txn.attachments = [...raw.attachments]
+  }
 
   const tradeType = pick(index, map.tradeType)
   if (tradeType !== '') txn.tradeType = tradeType

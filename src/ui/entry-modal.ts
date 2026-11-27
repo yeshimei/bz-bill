@@ -13,8 +13,7 @@
 
 import { Modal, Notice, type App } from 'obsidian'
 
-import { BUILTIN_CATEGORIES, getChildCategories } from '../core/classify/index'
-import type { Entry } from '../core/model/types'
+import type { Category, Entry } from '../core/model/types'
 import type { ManualEntryInput, ManualFlow } from '../core/manual/record'
 import { validateManualEntry } from '../core/manual/record'
 import type BzBillPlugin from '../main'
@@ -61,20 +60,22 @@ function inferMime(file: File): string {
  * 一级分类本身也是可选项——商户是「餐饮」整体的时候，用户不该被迫
  * 往下钻一层。退款按收入侧给选项，因为它冲的是收入方向的流水。
  */
-function categoryOptionsFor(flow: ManualFlow): ComboOption[] {
+function categoryOptionsFor(flow: ManualFlow, categories: Category[]): ComboOption[] {
   if (flow === 'transfer') {
     return [{ value: '', label: '不计收支', icon: 'arrow-left-right' }]
   }
 
-  const kind = flow === 'income' || flow === 'refund' ? 'income' : 'expense'
+  // 退款冲的是支出，分类也应落在支出侧：给收入分类会让退款在统计里
+  // 挂到「工资」这类名下，和「退款继承原消费分类」的口径正好相反。
+  const kind = flow === 'income' ? 'income' : 'expense'
   const options: ComboOption[] = [
     { value: '', label: '自动判断', hint: '规则 + 词典', icon: 'sparkles' },
   ]
 
-  for (const top of BUILTIN_CATEGORIES) {
+  for (const top of categories) {
     if (top.parentId !== undefined || top.kind !== kind || top.hidden) continue
     options.push({ value: top.id, label: top.name, icon: categoryIcon(top.id) })
-    for (const child of getChildCategories(top.id)) {
+    for (const child of categories.filter((category) => category.parentId === top.id)) {
       if (child.hidden) continue
       options.push({
         value: child.id,
@@ -128,6 +129,10 @@ export class EntryModal extends Modal {
   }
 
   override onOpen(): void {
+    // 没配 Key 时截图识别不可用：第一眼就给一个能用的表单，别让用户先看红色警告
+    if (this.tab === 'screenshot' && this.plugin.settings.aiApiKey.trim() === '') {
+      this.tab = 'manual'
+    }
     this.modalEl.addClass('bz-entry-modal')
     this.contentEl.addClass('bz-entry')
     document.addEventListener('paste', this.pasteHandler)
@@ -274,7 +279,7 @@ export class EntryModal extends Modal {
     // 分类：一级 + 缩进的二级，带 Obsidian 原生图标；输入即可过滤
     const categoryField = field('分类', '可空，留空自动判断', true)
     const categoryCombo = combobox(categoryField, {
-      options: categoryOptionsFor('expense'),
+      options: categoryOptionsFor('expense', this.plugin.allCategories()),
       placeholder: '搜索分类，例如 咖啡',
       allowCustom: false,
       icon: 'shapes',
@@ -282,7 +287,9 @@ export class EntryModal extends Modal {
     })
 
     flowSelect.addEventListener('change', () => {
-      categoryCombo.setOptions(categoryOptionsFor(flowSelect.value as ManualFlow))
+      categoryCombo.setOptions(
+        categoryOptionsFor(flowSelect.value as ManualFlow, this.plugin.allCategories()),
+      )
       categoryCombo.setValue('')
     })
 
@@ -314,7 +321,7 @@ export class EntryModal extends Modal {
 
     const write = (): void => {
       const categoryId = categoryCombo.getValue().trim()
-      const picked = BUILTIN_CATEGORIES.find((item) => item.id === categoryId)
+      const picked = this.plugin.allCategories().find((item) => item.id === categoryId)
       const categoryFields =
         categoryId === ''
           ? {}
