@@ -32,6 +32,9 @@ const FLOW_OPTIONS: readonly { value: ManualFlow; label: string }[] = [
 /** 只接受这些图片类型，其他类型模型也不认 */
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 
+/** 最近用过的商户单独成组；再多就淹没「其实常点的就那几个」 */
+const RECENT_MERCHANT_COUNT = 3
+
 interface PickedImage {
   name: string
   mime: string
@@ -182,7 +185,14 @@ export class EntryModal extends Modal {
     this.merchants = [...seen.entries()]
       .sort((a, b) => b[1].last.localeCompare(a[1].last))
       .slice(0, 400)
-      .map(([name, info]) => ({ value: name, label: name, hint: `${info.count} 笔` }))
+      .map(([name, info], index) => ({
+        value: name,
+        label: name,
+        hint: `${info.count} 笔`,
+        // 商户用首字色块，不用统一图标：拼多多和拼多多平台商户必须一眼分开
+        avatar: name,
+        group: index < RECENT_MERCHANT_COUNT ? '最近用过' : '更多商户',
+      }))
 
     this.merchantCombo?.setOptions(this.merchants)
   }

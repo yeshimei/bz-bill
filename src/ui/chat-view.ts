@@ -26,7 +26,7 @@ import { summarizeEntries } from '../core/insight'
 import type { InsightSummary } from '../core/insight'
 import type BzBillPlugin from '../main'
 import { renderChart } from './chart'
-import { button, icon } from './kit'
+import { button, icon, type IconName } from './kit'
 import { Pane, type ShellHost } from './pane'
 
 const SUGGESTIONS = [
@@ -35,6 +35,19 @@ const SUGGESTIONS = [
   '和上个月比，哪一类涨得最多？',
   '哪几笔最值得回头看一眼？',
 ]
+
+/** 历史浮层的分组：不按自然周，按「离现在多久」分，跨周也不会出现空组 */
+function historyGroupOf(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '更早'
+
+  const now = new Date()
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const gap = startOfToday - date.getTime()
+  if (gap <= 0) return '今天'
+  if (gap < 7 * 24 * 60 * 60 * 1000) return '最近 7 天'
+  return '更早'
+}
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -79,6 +92,22 @@ export class ChatPane extends Pane {
   private headTitle: HTMLElement | null = null
   private headMeta: HTMLElement | null = null
 
+  /** 头部动画胶囊与历史浮层的状态 */
+  private historyOpen = false
+  private moreOpen = false
+  private historyKeyword = ''
+  /** 文档级的「点外面」「按 Esc」只绑一次，来回切页面不该累积监听 */
+  private globalBound = false
+
+  private topEl: HTMLElement | null = null
+  private pipEl: HTMLElement | null = null
+  private historyEl: HTMLElement | null = null
+  private historyListEl: HTMLElement | null = null
+  private historySearchEl: HTMLInputElement | null = null
+  private historyBtn: HTMLButtonElement | null = null
+  private historyCountEl: HTMLElement | null = null
+  private moreMenuEl: HTMLElement | null = null
+
   constructor(plugin: BzBillPlugin, host: ShellHost, contentEl: HTMLElement) {
     super(plugin, host, contentEl)
   }
@@ -89,6 +118,7 @@ export class ChatPane extends Pane {
     // 用户气泡会变成「白字 + 透明底」，等于看不见。
     this.contentEl.addClass('bz-chat-view')
     this.contentEl.addClass('bz-page')
+    this.bindGlobal()
     await this.reload()
   }
 
@@ -125,6 +155,21 @@ export class ChatPane extends Pane {
     for (const dispose of this.chartDisposers) dispose()
     this.chartDisposers = []
 
+    // 引用全部作废：下一轮 renderTop 会重建，旧节点留着只会把事件
+    // 挂到已经不在文档里的按钮上
+    this.topEl = null
+    this.pipEl = null
+    this.historyEl = null
+    this.historyListEl = null
+    this.historySearchEl = null
+    this.historyBtn = null
+    this.historyCountEl = null
+    this.moreMenuEl = null
+    // 浮层跟着 DOM 一起重建，状态也必须回到关闭：否则下一轮点历史按钮
+    // 会以为面板已经开着，第一下反而关不掉
+    this.historyOpen = false
+    this.moreOpen = false
+
     const root = this.contentEl
     root.empty()
 
@@ -139,54 +184,69 @@ export class ChatPane extends Pane {
 
   private renderTop(page: HTMLElement): void {
     const header = page.createDiv({ cls: 'bz-chat-top' })
+    this.topEl = header
 
-    const left = header.createDiv({ cls: 'bz-chat-top-left' })
+    const left = header.createDiv({ cls: 'bz-chat-id' })
     left.createDiv({ cls: 'bz-eyebrow', text: 'AI 对话' })
     this.headTitle = left.createDiv({ cls: 'bz-chat-title', text: this.current?.title ?? '新对话' })
     this.headMeta = left.createDiv({ cls: 'bz-chat-meta' })
 
-    const actions = header.createDiv({ cls: 'bz-chat-top-actions' })
+    // 三个动作装进一条胶囊里，白色滑块跟着鼠标走——这是「动画框」的全部秘密
+    const actions = header.createDiv({ cls: 'bz-chat-actions' })
+    // 滑块必须排在按钮前面：它靠 left / width 贴着按钮走，层级要压在按钮下面
+    this.pipEl = actions.createSpan({ cls: 'bz-chat-pip' })
 
-    const select = actions.createEl('select', { cls: 'bz-chat-sessions' })
-    select.setAttribute('aria-label', '历史对话')
-    for (const session of this.sessions) {
-      const option = select.createEl('option', {
-        text: `${session.title} · ${dateText(session.updatedAt)}`,
-      })
-      option.value = session.id
-      if (session.id === this.current?.id) option.selected = true
+    const newBtn = this.actionButton(actions, 'plus', '新对话')
+    newBtn.addEventListener('click', () => void this.newSession())
+
+    const historyBtn = this.actionButton(actions, 'clock', '历史')
+    this.historyBtn = historyBtn
+    historyBtn.setAttribute('aria-expanded', 'false')
+    this.historyCountEl = historyBtn.createSpan({ cls: 'bz-chat-act-count' })
+    historyBtn.addEventListener('click', (event) => {
+      event.stopPropagation()
+      this.toggleHistory(!this.historyOpen)
+    })
+
+    const moreBtn = actions.createEl('button', { cls: 'bz-chat-act is-icon' })
+    moreBtn.type = 'button'
+    moreBtn.setAttribute('aria-label', '更多')
+    icon(moreBtn, 'more')
+    moreBtn.addEventListener('click', (event) => {
+      event.stopPropagation()
+      this.toggleMore(!this.moreOpen)
+    })
+
+    // 悬停与键盘聚焦都让滑块滑过去；点开面板后停在「历史」上
+    for (const target of [newBtn, historyBtn]) {
+      target.addEventListener('mouseenter', () => this.movePip(target))
+      target.addEventListener('focus', () => this.movePip(target))
     }
-    select.addEventListener('change', () => {
-      if (this.busy) {
-        new Notice('正在回答，先等这一段说完')
-        select.value = this.current?.id ?? ''
-        return
-      }
-      const picked = this.sessions.find((session) => session.id === select.value)
-      if (picked === undefined) return
-      this.current = picked
-      this.render()
-    })
 
-    button(actions, {
-      label: '新建',
-      icon: 'plus',
-      onClick: () => void this.newSession(),
-    })
-
-    button(actions, {
-      label: '清空',
-      icon: 'trash',
-      variant: 'quiet',
-      onClick: () => void this.clearSession(),
-    })
+    this.renderHistoryPanel(header)
+    this.renderMoreMenu(header)
 
     this.updateHeader()
+    this.updateHistoryCount()
+
+    // 等一帧再量：刚插进 DOM 时 offsetLeft 还是 0
+    window.requestAnimationFrame(() => this.movePip(this.historyBtn))
   }
 
-  private updateHeader(): void {
+  private actionButton(host: HTMLElement, iconName: IconName, label: string): HTMLButtonElement {
+    const element = host.createEl('button', { cls: 'bz-chat-act' })
+    element.type = 'button'
+    icon(element, iconName)
+    element.createSpan({ text: label })
+    return element
+  }
+
+  private updateHeader(animateTitle = false): void {
     if (this.current === null) return
-    if (this.headTitle !== null) this.headTitle.setText(this.current.title)
+    if (this.headTitle !== null) {
+      if (animateTitle) this.animateTitle(this.current.title)
+      else this.headTitle.setText(this.current.title)
+    }
 
     if (this.headMeta !== null) {
       const count = this.current.messages.filter((message) => message.content !== '').length
@@ -199,6 +259,210 @@ export class ChatPane extends Pane {
       )
       this.headMeta.toggleClass('is-warn', !keyed)
     }
+  }
+
+  // ============================================================
+  // 头部：滑块 / 历史浮层 / 更多
+  // ============================================================
+
+  /** 滑块贴着当前按钮：宽度与位置都从按钮身上量，不写死像素 */
+  private movePip(button: HTMLButtonElement | null): void {
+    if (this.pipEl === null || button === null) return
+    this.pipEl.style.left = `${button.offsetLeft}px`
+    this.pipEl.style.width = `${button.offsetWidth}px`
+    this.pipEl.addClass('is-visible')
+  }
+
+  private updateHistoryCount(): void {
+    this.historyCountEl?.setText(String(this.sessions.length))
+  }
+
+  private renderHistoryPanel(header: HTMLElement): void {
+    const panel = header.createDiv({ cls: 'bz-chat-history bz-hidden' })
+    this.historyEl = panel
+
+    const head = panel.createDiv({ cls: 'bz-chat-history-head' })
+    head.createSpan({ text: '历史会话' })
+    head.createSpan({ cls: 'bz-chat-history-hint', text: '自动保存' })
+
+    const search = panel.createDiv({ cls: 'bz-chat-history-search' })
+    icon(search, 'search')
+    const input = search.createEl('input', { type: 'text' })
+    input.placeholder = '搜对话内容'
+    input.value = this.historyKeyword
+    this.historySearchEl = input
+    input.addEventListener('input', () => {
+      this.historyKeyword = input.value
+      this.renderHistoryList()
+    })
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      this.toggleHistory(false)
+    })
+
+    this.historyListEl = panel.createDiv({ cls: 'bz-chat-history-list' })
+
+    const foot = panel.createDiv({ cls: 'bz-chat-history-foot' })
+    foot.createSpan({ text: `共 ${this.sessions.length} 段对话` })
+    const fresh = foot.createEl('button', { text: '＋ 新建' })
+    fresh.type = 'button'
+    fresh.addEventListener('click', (event) => {
+      event.stopPropagation()
+      void this.newSession()
+    })
+
+    this.renderHistoryList()
+  }
+
+  private renderHistoryList(): void {
+    const list = this.historyListEl
+    if (list === null) return
+    list.empty()
+
+    const keyword = this.historyKeyword.trim().toLowerCase()
+    // 按更新时间倒序：不依赖存储顺序，从旧版本文件读回来也能排对
+    const sessions = [...this.sessions]
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .filter((session) => keyword === '' || session.title.toLowerCase().includes(keyword))
+
+    if (sessions.length === 0) {
+      list.createDiv({
+        cls: 'bz-chat-history-note',
+        text: keyword === '' ? '还没有对话' : '没有匹配的对话',
+      })
+      return
+    }
+
+    let lastGroup = ''
+    for (const session of sessions) {
+      const group = historyGroupOf(session.updatedAt)
+      if (group !== lastGroup) {
+        lastGroup = group
+        list.createDiv({ cls: 'bz-chat-history-group', text: group })
+      }
+
+      const item = list.createEl('button', {
+        cls: `bz-chat-history-item${session.id === this.current?.id ? ' is-current' : ''}`,
+      })
+      item.type = 'button'
+      item.createSpan({ cls: 'bz-chat-history-title', text: session.title })
+      item.createSpan({ cls: 'bz-chat-history-time', text: dateText(session.updatedAt) })
+      const filled = session.messages.filter((message) => message.content !== '').length
+      item.createSpan({ cls: 'bz-chat-history-meta', text: `${filled} 条消息` })
+      item.addEventListener('click', () => this.switchSession(session))
+    }
+  }
+
+  private toggleHistory(open: boolean): void {
+    this.historyOpen = open
+    this.historyEl?.toggleClass('bz-hidden', !open)
+    this.historyBtn?.toggleClass('is-active', open)
+    this.historyBtn?.setAttribute('aria-expanded', String(open))
+
+    if (open) {
+      this.toggleMore(false)
+      this.renderHistoryList()
+      this.movePip(this.historyBtn)
+      window.setTimeout(() => this.historySearchEl?.focus(), 30)
+    } else {
+      this.movePip(this.historyBtn)
+    }
+  }
+
+  private renderMoreMenu(header: HTMLElement): void {
+    const menu = header.createDiv({ cls: 'bz-chat-more bz-hidden' })
+    this.moreMenuEl = menu
+
+    const clear = menu.createEl('button', { text: '清空当前对话' })
+    clear.type = 'button'
+    clear.addEventListener('click', () => {
+      this.toggleMore(false)
+      void this.clearSession()
+    })
+
+    const copy = menu.createEl('button', { text: '复制最后一条回答' })
+    copy.type = 'button'
+    copy.addEventListener('click', () => {
+      this.toggleMore(false)
+      void this.copyLastAnswer()
+    })
+  }
+
+  private toggleMore(open: boolean): void {
+    this.moreOpen = open
+    this.moreMenuEl?.toggleClass('bz-hidden', !open)
+    if (open) this.toggleHistory(false)
+  }
+
+  /**
+   * 切换会话只重画消息区，不重画整页。
+   *
+   * 整页重绘会把头部一起换掉，标题的过渡动画就没得做了——元素刚插进去
+   * 就是最终状态，看起来像闪了一下。
+   */
+  private switchSession(session: ChatSession): void {
+    if (this.busy) {
+      new Notice('正在回答，先等这一段说完')
+      return
+    }
+
+    this.current = session
+    this.toggleHistory(false)
+    this.toggleMore(false)
+    if (this.logEl !== null) this.renderMessages(this.logEl)
+    this.updateHeader(true)
+    this.updateHistoryCount()
+  }
+
+  private async copyLastAnswer(): Promise<void> {
+    const last = [...(this.current?.messages ?? [])]
+      .reverse()
+      .find((message) => message.role === 'assistant' && message.content.trim() !== '')
+    if (last === undefined) {
+      new Notice('还没有可复制的回答')
+      return
+    }
+
+    await navigator.clipboard.writeText(last.content).then(
+      () => new Notice('已复制'),
+      () => new Notice('复制失败，请手动选择文本'),
+    )
+  }
+
+  private animateTitle(text: string): void {
+    const element = this.headTitle
+    if (element === null) return
+
+    element.addClass('is-swapping')
+    // 等淡出跑完再换字，换完立刻淡入：像翻页，不像闪一下
+    window.setTimeout(() => {
+      element.setText(text)
+      window.requestAnimationFrame(() => element.removeClass('is-swapping'))
+    }, 110)
+  }
+
+  /** 点空白处关浮层、Esc 关浮层：只挂一次，Component 卸载时自动回收 */
+  private bindGlobal(): void {
+    if (this.globalBound) return
+    this.globalBound = true
+
+    this.registerDomEvent(document, 'click', (event) => {
+      const target = event.target as Node | null
+      // 头部里面的点击交给各自的 handler，这里只管「点到外面」
+      if (target !== null && this.topEl?.contains(target) === true) return
+      if (this.historyOpen) this.toggleHistory(false)
+      if (this.moreOpen) this.toggleMore(false)
+    })
+
+    this.registerDomEvent(document, 'keydown', (event) => {
+      if (event.key !== 'Escape') return
+      if (this.historyOpen) {
+        event.stopPropagation()
+        this.toggleHistory(false)
+      }
+      if (this.moreOpen) this.toggleMore(false)
+    })
   }
 
   private renderMessages(log: HTMLElement): void {
@@ -322,15 +586,13 @@ export class ChatPane extends Pane {
     const box = compose.createDiv({ cls: 'bz-chat-box' })
 
     const input = box.createEl('textarea', { cls: 'bz-chat-input' })
-    input.rows = 1
+    // 默认三行：一句话的提问不用先点一下才看得见输入区，长问题也有地方写
+    input.rows = 3
     input.placeholder = '问点什么，比如「这个月哪几笔最该省」'
     this.inputEl = input
+    this.autosize(input)
 
-    const autosize = (): void => {
-      input.style.height = 'auto'
-      input.style.height = `${Math.min(180, input.scrollHeight)}px`
-    }
-    input.addEventListener('input', autosize)
+    input.addEventListener('input', () => this.autosize(input))
 
     const tools = box.createDiv({ cls: 'bz-chat-tools' })
     tools.createDiv({ cls: 'bz-chat-compose-hint', text: '统计由本地算，回答不联网写库' })
@@ -361,13 +623,26 @@ export class ChatPane extends Pane {
     window.setTimeout(() => input.focus(), 0)
   }
 
+  /**
+   * 三行是下限、八行是上限：上限再由 CSS 的 max-height 兜一次。
+   *
+   * 69 = 13.5px × 1.6 × 3 行 + 上下 padding，和 `.bz-chat-input` 的
+   * min-height 对齐；两边写成同一个数，清空时才不会跳一下。
+   */
+  private autosize(input: HTMLTextAreaElement): void {
+    const MIN = 69
+    const MAX = 180
+    input.style.height = 'auto'
+    input.style.height = `${Math.max(MIN, Math.min(MAX, input.scrollHeight))}px`
+  }
+
   private submit(): void {
     const input = this.inputEl
     if (input === null) return
     const question = input.value.trim()
     if (question === '' || this.busy) return
     input.value = ''
-    input.style.height = 'auto'
+    input.style.height = '69px'
     void this.send(question)
   }
 
@@ -398,6 +673,8 @@ export class ChatPane extends Pane {
     this.current.updatedAt = nowIso()
     this.sessions = upsertChatSession(this.sessions, this.current)
     this.updateHeader()
+    this.updateHistoryCount()
+    if (this.historyOpen) this.renderHistoryList()
     this.setBusy(true)
     this.scrollToEnd()
 
@@ -430,6 +707,7 @@ export class ChatPane extends Pane {
       this.sessions = upsertChatSession(this.sessions, this.current)
       await this.plugin.saveChatSessions(this.sessions)
       this.updateHeader()
+      this.updateHistoryCount()
     }
   }
 

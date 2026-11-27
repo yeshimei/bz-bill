@@ -1279,16 +1279,60 @@ button.bz-more-btn {
 }
 
 .bz-month {
-  margin-bottom: 26px;
+  margin-bottom: 18px;
 }
 
+/* 整行月头就是展开/收起按钮：它比「点小三角」好点得多 */
 .bz-month-head {
   display: flex;
-  align-items: baseline;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding-bottom: 9px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0 -6px;
+  padding: 10px 6px;
+  border: 0;
   border-bottom: 1px solid var(--bz-line);
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background 0.14s ease, border-color 0.2s ease;
+}
+
+.bz-month-head:hover {
+  background: var(--bz-surface-soft);
+}
+
+.bz-month-head:focus-visible {
+  outline: 2px solid var(--bz-accent);
+  outline-offset: -2px;
+}
+
+/* 收起后留一条淡线：连续三个收起的月份才不会糊成一堆行 */
+.bz-month.is-collapsed .bz-month-head {
+  border-bottom-color: var(--bz-line-soft);
+}
+
+.bz-month-caret {
+  display: flex;
+  flex: none;
+  color: var(--bz-muted);
+  transition: transform 0.2s ease;
+}
+
+.bz-month-caret svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bz-month.is-collapsed .bz-month-caret {
+  transform: rotate(-90deg);
 }
 
 .bz-month-name {
@@ -1299,12 +1343,21 @@ button.bz-more-btn {
   font-variant-numeric: tabular-nums;
 }
 
+.bz-month-count {
+  font-size: 10px;
+  color: var(--bz-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 收起时汇总留在行上：折起来也要能看见这个月花了多少 */
 .bz-month-totals {
   display: flex;
   gap: 14px;
   margin-left: auto;
+  padding-right: 2px;
   font-size: 11.5px;
   color: var(--bz-muted);
+  white-space: nowrap;
 }
 
 .bz-month-totals b {
@@ -1316,6 +1369,35 @@ button.bz-more-btn {
 
 .bz-month-totals b.is-in {
   color: var(--bz-accent);
+}
+
+.bz-month-totals b.is-negative {
+  color: var(--bz-danger);
+}
+
+/* 0fr ↔ 1fr：不用测高度，也不用 max-height 猜一个数字 */
+.bz-month-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 0.26s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s ease;
+}
+
+.bz-month.is-collapsed .bz-month-body {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.bz-month-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 展开 / 收起：贴工具栏右端，批量按钮跟在后面 */
+.bz-fold-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .bz-cat-strip {
@@ -2225,6 +2307,12 @@ button.bz-more-btn {
   border: 1px solid var(--bz-line);
   background: var(--bz-surface-soft);
   color: var(--bz-ink);
+  transition: border-color 0.16s ease;
+}
+
+/* 悬停只让描边深一档：底色必须留在 --bz-surface-soft，刷白会像换了一个控件 */
+.bz-combo:hover {
+  border-color: color-mix(in srgb, var(--bz-line) 62%, var(--bz-muted));
 }
 
 /* 聚焦、展开下拉都不改外观：不要焦点激活的轮廓（用户要求），
@@ -2283,29 +2371,53 @@ button.bz-more-btn {
   right: 0;
   top: calc(100% + 6px);
   z-index: 40;
-  max-height: 250px;
+  max-height: 330px;
   overflow-y: auto;
   padding: 5px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid var(--bz-line);
   background: var(--background-primary);
   box-shadow: var(--bz-shadow-md);
+  animation: bz-combo-in 0.18s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes bz-combo-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* 首字色块：商户专用，颜色由名字算，同一个商户永远同一个色 */
+.bz-combo-av {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 7px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
 }
 
 .bz-combo-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   padding: 7px 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--bz-ink-2);
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
   box-shadow: none;
+  transition: background 0.12s ease;
 }
 
 .bz-combo-item.is-sub {
@@ -2322,8 +2434,21 @@ button.bz-more-btn {
 
 .bz-combo-item:hover,
 .bz-combo-item.is-active {
-  background: var(--bz-accent-soft);
+  /* 混一点 surface-soft：纯 accent-soft 在浅色主题里几乎看不出选中 */
+  background: color-mix(in srgb, var(--bz-accent) 9%, var(--bz-surface-soft));
   color: var(--bz-ink);
+}
+
+/* 键盘高亮在左侧补一条竖条：只靠底色，在浅色主题里太淡 */
+.bz-combo-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--bz-accent);
 }
 
 .bz-combo-item:hover .bz-oi,
@@ -2339,10 +2464,24 @@ button.bz-more-btn {
   white-space: nowrap;
 }
 
+/* 搜索命中的字：底色走品牌绿，别用 Obsidian 全局的荧光黄 mark */
+.bz-combo-label mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--bz-accent) 30%, transparent);
+  color: var(--bz-accent-deep);
+}
+
+/* 笔数：从灰字改成一枚小 pill，弱但有边界 */
 .bz-combo-hint {
   flex: none;
-  font-size: 10.5px;
-  color: var(--bz-faint);
+  padding: 1px 7px;
+  border: 1px solid var(--bz-line);
+  border-radius: 999px;
+  background: var(--background-primary);
+  color: var(--bz-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 .bz-combo-group {
@@ -2359,10 +2498,26 @@ button.bz-more-btn {
   color: var(--bz-muted);
 }
 
-.bz-combo-custom {
-  padding: 5px 8px 8px;
-  font-size: 12px;
+/* 带上 button：Obsidian 给按钮定了边框和内阴影，只写类名压不住 */
+button.bz-combo-custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--bz-accent);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+button.bz-combo-custom:hover {
+  background: var(--bz-accent-soft);
 }
 
 .bz-input.bz-textarea {
@@ -2886,20 +3041,34 @@ button.bz-more-btn {
 }
 
 .bz-chat-top {
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--bz-line);
 }
 
+.bz-chat-id {
+  min-width: 0;
+}
+
 .bz-chat-title {
+  margin-top: 1px;
   font-size: 18px;
   font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--bz-ink);
+  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* 切会话时旧标题先上移淡出、新标题再落回来 */
+.bz-chat-title.is-swapping {
+  opacity: 0;
+  transform: translateY(6px);
 }
 
 .bz-chat-meta {
@@ -2912,30 +3081,329 @@ button.bz-more-btn {
   color: var(--bz-warn);
 }
 
-.bz-chat-top-actions {
+/* --------------------------------------------------------------------------
+   头部动画胶囊：三个动作共用一条滑轨
+   -------------------------------------------------------------------------- */
+
+.bz-chat-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--bz-line);
+  /* 比 surface-soft 再深一档：白色滑块压上去才看得见 */
+  background: color-mix(in srgb, var(--bz-surface-soft) 76%, var(--bz-line));
+}
+
+/* 白色滑块：位置和宽度都由 JS 贴着当前按钮量，不参与布局 */
+.bz-chat-pip {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 10px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--bz-line) 62%, var(--bz-muted));
+  background: var(--bz-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  opacity: 0;
+  pointer-events: none;
+  transition: left 0.26s cubic-bezier(0.32, 0.72, 0, 1), width 0.26s
+      cubic-bezier(0.32, 0.72, 0, 1), opacity 0.16s ease;
+}
+
+/* 暗色下 primary 比 secondary 还深，白滑块会「沉」下去，换主题的 hover 色 */
+.theme-dark .bz-chat-pip {
+  background: var(--background-modifier-hover);
+  border-color: var(--bz-line);
+}
+
+.bz-chat-pip.is-visible {
+  opacity: 1;
+}
+
+.bz-chat-act {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bz-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition: color 0.16s ease;
+}
+
+.bz-chat-act svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bz-chat-act:hover {
+  color: var(--bz-ink);
+}
+
+.bz-chat-act.is-active {
+  color: var(--bz-accent-deep);
+}
+
+/* 三个点是极短线段画的，线帽加粗才看得出是点 */
+.bz-chat-act.is-icon svg {
+  stroke-width: 2.6;
+}
+
+.bz-chat-act.is-icon {
+  padding: 0 7px;
+}
+
+.bz-chat-act-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--bz-accent-soft);
+  color: var(--bz-accent-deep);
+  font-size: 9.5px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   更多菜单 / 历史浮层
+   -------------------------------------------------------------------------- */
+
+.bz-chat-more {
+  position: absolute;
+  right: 12px;
+  top: calc(100% - 2px);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 168px;
+  padding: 5px;
+  border: 1px solid var(--bz-line);
+  border-radius: 11px;
+  background: var(--background-primary);
+  box-shadow: var(--bz-shadow-md);
+}
+
+.bz-chat-more button {
+  height: auto;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bz-ink-2);
+  font-size: 12px;
+  text-align: left;
+  box-shadow: none;
+}
+
+.bz-chat-more button:hover {
+  background: var(--bz-surface-soft);
+}
+
+.bz-chat-history {
+  position: absolute;
+  right: 10px;
+  top: calc(100% + 4px);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  max-width: calc(100vw - 36px);
+  max-height: 380px;
+  padding: 6px;
+  border: 1px solid var(--bz-line);
+  border-radius: 14px;
+  background: var(--background-primary);
+  box-shadow: var(--bz-shadow-md);
+  animation: bz-chat-history-in 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes bz-chat-history-in {
+  from {
+    opacity: 0;
+    transform: translateY(-7px) scale(0.985);
+  }
+}
+
+/* .bz-hidden 写在文件前部，上面这条 display:flex 会把它盖掉；
+   这里补一条同级的，关掉时才真的不显示 */
+.bz-chat-history.bz-hidden,
+.bz-chat-more.bz-hidden {
+  display: none;
+}
+
+.bz-chat-history-head {  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 4px 8px 6px;
+  font-size: 11.5px;
+  color: var(--bz-ink-2);
+}
+
+.bz-chat-history-hint {
+  font-size: 10px;
+  color: var(--bz-faint);
+}
+
+.bz-chat-history-search {
   display: flex;
   align-items: center;
   gap: 7px;
-  flex-wrap: wrap;
-}
-
-.bz-chat-sessions {
   height: 30px;
-  max-width: 190px;
-  padding: 0 7px;
-  border-radius: 8px;
+  margin: 0 4px 4px;
+  padding: 0 9px;
   border: 1px solid var(--bz-line);
+  border-radius: 8px;
   background: var(--bz-surface-soft);
-  color: var(--bz-muted);
-  font-size: 11.5px;
+  color: var(--bz-faint);
 }
 
-/* 会话下拉聚焦不加焦点轮廓（用户要求） */
-.bz-chat-view .bz-chat-sessions:focus,
-.bz-chat-view .bz-chat-sessions:focus-visible {
+.bz-chat-history-search svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+
+.bz-chat-history-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--bz-ink);
+  font: inherit;
+  font-size: 12px;
   outline: none;
-  border-color: var(--bz-line);
   box-shadow: none;
+}
+
+.bz-chat-history-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.bz-chat-history-group {
+  padding: 8px 7px 3px;
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  color: var(--bz-faint);
+}
+
+.bz-chat-history-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 7px 8px 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  box-shadow: none;
+}
+
+.bz-chat-history-item:hover {
+  background: var(--bz-surface-soft);
+}
+
+.bz-chat-history-item.is-current {
+  background: var(--bz-accent-soft);
+}
+
+/* 当前会话在左边挂一条绿条：只靠底色，两栏宽度一变就认不出来 */
+.bz-chat-history-item.is-current::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--bz-accent);
+}
+
+.bz-chat-history-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--bz-ink-2);
+}
+
+.bz-chat-history-item.is-current .bz-chat-history-title {
+  color: var(--bz-ink);
+}
+
+.bz-chat-history-time {
+  font-size: 10px;
+  color: var(--bz-faint);
+  white-space: nowrap;
+}
+
+.bz-chat-history-meta {
+  grid-column: 1 / -1;
+  font-size: 10px;
+  color: var(--bz-faint);
+}
+
+.bz-chat-history-note {
+  padding: 14px 8px;
+  font-size: 11.5px;
+  color: var(--bz-faint);
+}
+
+.bz-chat-history-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 2px;
+  padding: 6px 8px 4px;
+  border-top: 1px solid var(--bz-line);
+  font-size: 10.5px;
+  color: var(--bz-faint);
+}
+
+.bz-chat-history-foot button {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--bz-line);
+  border-radius: 6px;
+  background: var(--background-primary);
+  color: var(--bz-ink-2);
+  font-size: 10.5px;
+  box-shadow: none;
+}
+
+.bz-chat-history-foot button:hover {
+  background: var(--bz-surface-soft);
 }
 
 .bz-chat-log {
@@ -3192,7 +3660,9 @@ button.bz-more-btn {
 
 .bz-chat-input {
   width: 100%;
-  min-height: 24px;
+  /* 默认三行：69 = 13.5px × 1.6 × 3 + 上下 padding，和 JS 的 MIN 对齐 */
+  height: 69px;
+  min-height: 69px;
   max-height: 180px;
   padding: 2px 0;
   border: 0;
@@ -3203,6 +3673,7 @@ button.bz-more-btn {
   line-height: 1.6;
   resize: none;
   box-shadow: none;
+  overflow-y: auto;
 }
 
 .bz-chat-input:focus {
@@ -3253,6 +3724,16 @@ button.bz-more-btn {
     padding: 12px 12px 0;
   }
 
+  /* 手机底部那条悬浮工具栏会盖住输入区：给它让出高度，发送按钮才点得到 */
+  body.is-mobile .bz-chat-compose {
+    padding-bottom: calc(14px + 74px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 聊天页自己给输入区让位，不能再叠一层，否则整页被顶上去一截 */
+  body.is-mobile .bz-page:not(.bz-chat-view) {
+    padding-bottom: calc(40px + 74px);
+  }
+
   .bz-chat-top {
     gap: 8px;
   }
@@ -3261,8 +3742,17 @@ button.bz-more-btn {
     font-size: 16px;
   }
 
-  .bz-chat-sessions {
-    max-width: 120px;
+  /* 窄屏头部会换行，滑块的位置由 JS 重新量；浮层铺满可用宽度 */
+  .bz-chat-history {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+    max-height: 320px;
+  }
+
+  .bz-chat-more {
+    right: 8px;
   }
 
   .bz-chat-log {
@@ -3279,6 +3769,27 @@ button.bz-more-btn {
 
   .bz-msg.is-user .bz-msg-content {
     max-width: 92%;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   手机：月份头的三个汇总在 390px 宽里装不下，换到第二行
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 560px) {
+  .bz-month-head {
+    flex-wrap: wrap;
+    row-gap: 3px;
+  }
+
+  .bz-month-totals {
+    flex-basis: 100%;
+    margin-left: 24px;
+    padding-right: 0;
+  }
+
+  .bz-fold-actions {
+    margin-left: 0;
   }
 }
 
@@ -3322,6 +3833,51 @@ button.bz-msg-tool {
 button.bz-chip {
   height: 26px;
   box-shadow: none;
+}
+
+/* 胶囊按钮、月头、历史项：都是按钮但高度由内容决定 */
+button.bz-chat-act {
+  height: 26px;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+button.bz-chat-history-item,
+button.bz-month-head {
+  height: auto;
+  /* Obsidian 手机端按钮默认居中，月头必须靠左 */
+  justify-content: flex-start;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+/* --------------------------------------------------------------------------
+   输入控件：hover 不刷白底（用户要求）
+   Obsidian 核心给 input / textarea / select 的 :hover 铺了一层
+   --background-modifier-form-field-highlight，浅色主题下几乎就是纯白。
+   这层规则和组件的选择器特异性相同、又比插件晚生效，于是搜索框、对话
+   输入框、下拉搜索框一悬停就「浮」出一块白，看着像换了个控件。
+   这里把 hover 的底色写回控件自己的常态色：有底色的控件登记 --bz-field-bg，
+   透明的控件（搜索 / 对话 / 下拉输入）保持透明。
+   -------------------------------------------------------------------------- */
+
+.bz-shell :is(input, textarea, select):hover,
+.bz-entry :is(input, textarea, select):hover,
+.bz-settings :is(input, textarea, select):hover {
+  background-color: var(--bz-field-bg, transparent);
+}
+
+/* 登记哪些控件自己有底色；没有登记的（搜索框里的 input 等）就是透明 */
+.bz-shell .bz-input,
+.bz-entry .bz-input,
+.bz-settings .bz-input,
+.bz-bills .bz-input {
+  --bz-field-bg: var(--bz-surface-soft);
+}
+
+/* 批量分类的下拉在账单页，之前没定义底色，统一到软灰 */
+.bz-bills .bz-input {
+  background: var(--bz-surface-soft);
 }
 
 /* --------------------------------------------------------------------------

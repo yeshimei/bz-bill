@@ -10,6 +10,9 @@
 
 import { getIconIds, setIcon } from 'obsidian'
 
+import { avatarColor, initialOf } from './avatar'
+import { highlightRanges } from './highlight'
+
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
 export type IconName =
@@ -33,6 +36,8 @@ export type IconName =
   | 'send'
   | 'sparkles'
   | 'chevron-down'
+  | 'clock'
+  | 'more'
 
 const ICONS: Record<IconName, string> = {
   receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
@@ -57,6 +62,9 @@ const ICONS: Record<IconName, string> = {
   send: '<path d="M4 12l16-8-6 16-3-6z"/>',
   sparkles: '<path d="M12 4l1.6 4.4L18 10l-4.4 1.6L12 16l-1.6-4.4L6 10l4.4-1.6z"/>',
   'chevron-down': '<path d="M6 9l6 6 6-6"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  // 三个点用极短线段画：fill 是 none，实心圆点会看不见
+  more: '<path d="M5.5 12h.01M12 12h.01M18.5 12h.01"/>',
 }
 
 /** 往宿主里塞一个 24 网格、1.7 描边的图标 */
@@ -252,6 +260,8 @@ export interface ComboOption {
   hint?: string
   /** Obsidian 图标名（lucide），分类下拉用 */
   icon?: string
+  /** 传商户名就会画首字色块（颜色由名字算出来），分类下拉不传 */
+  avatar?: string
   /** 分组小标题；相邻同组只画一条 */
   group?: string
   /** 二级选项：缩进一级，不再画分组标题 */
@@ -290,6 +300,28 @@ export interface ComboHandle {
  * 所以新的展开前先关掉旧的。
  */
 let closeOpenCombo: (() => void) | null = null
+
+/**
+ * 把命中的字包成 `<mark>`。
+ *
+ * 直接写 innerHTML 会把「<」「&」当标签，商户名里真出现过这俩字符；
+ * 所以按区间切段，命中段用 mark、其余段 appendText，转义交给 DOM。
+ */
+function appendHighlighted(parent: HTMLElement, text: string, needle: string): void {
+  const ranges = highlightRanges(text, needle)
+  if (ranges.length === 0) {
+    parent.appendText(text)
+    return
+  }
+
+  let cursor = 0
+  for (const range of ranges) {
+    if (range.start > cursor) parent.appendText(text.slice(cursor, range.start))
+    parent.createEl('mark', { text: text.slice(range.start, range.end) })
+    cursor = range.end
+  }
+  if (cursor < text.length) parent.appendText(text.slice(cursor))
+}
 
 /**
  * 输入框 + 浮层列表。
@@ -367,8 +399,18 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
     if (visible.length === 0) {
       menu.createDiv({ cls: 'bz-combo-empty', text: spec.emptyText ?? '没有匹配项' })
       if (spec.allowCustom === true && needle !== '') {
-        // 明确告诉用户可以「用这个词」，否则用户会以为必须选一条
-        menu.createDiv({ cls: 'bz-combo-custom', text: `直接使用「${needle}」` })
+        // 空结果时把「新建」做成能点的按钮：只给一句提示，用户还得再回输入框按回车
+        const custom = menu.createEl('button', { cls: 'bz-combo-custom' })
+        custom.type = 'button'
+        const raw = input.value.trim()
+        custom.setText(`＋ 新建「${raw}」`)
+        // mousedown 而不是 click：click 之前 input 已经 blur，菜单会被先关掉
+        custom.addEventListener('mousedown', (event) => {
+          event.preventDefault()
+          input.value = raw
+          close()
+          spec.onChange?.(raw)
+        })
       }
       active = -1
       return
@@ -384,8 +426,17 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
       item.type = 'button'
       if (index === active) item.addClass('is-active')
       if (option.depth !== undefined && option.depth > 0) item.addClass('is-sub')
-      if (option.icon !== undefined) obsidianIcon(item, option.icon)
-      item.createSpan({ cls: 'bz-combo-label', text: option.label })
+
+      // 商户用首字色块认人，分类保留图标：两套标识不能混着用
+      if (option.avatar !== undefined) {
+        const badge = item.createSpan({ cls: 'bz-combo-av', text: initialOf(option.avatar) })
+        badge.style.backgroundColor = avatarColor(option.avatar)
+      } else if (option.icon !== undefined) {
+        obsidianIcon(item, option.icon)
+      }
+
+      const label = item.createSpan({ cls: 'bz-combo-label' })
+      appendHighlighted(label, option.label, filter)
       if (option.hint !== undefined) item.createSpan({ cls: 'bz-combo-hint', text: option.hint })
       // mousedown 而不是 click：click 之前 input 已经 blur，菜单会被先关掉
       item.addEventListener('mousedown', (event) => {
