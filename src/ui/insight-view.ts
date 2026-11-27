@@ -157,7 +157,6 @@ export class InsightPane extends Pane {
       eyebrow: `${from} — ${to} · ${summary.entryCount} 笔已入库`,
       title: '钱去哪了，',
       accent: '一眼看得见。',
-      lede: '数字先由确定性代码算好，AI 只负责解释和比较。没有配置 Key 也能看完整页。',
       actions: (host) => {
         const seg = host.createDiv({ cls: 'bz-seg' })
         for (const preset of PRESET_OPTIONS) {

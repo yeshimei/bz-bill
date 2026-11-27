@@ -104,7 +104,7 @@ export class HomePane extends Pane {
       eyebrow: `bz bill · 账本共 ${total} 笔`,
       title: '这个月花了 ',
       accent: `${formatCents(totals.expense)}。`,
-      lede: `收入 ${formatCents(totals.income)} 元，本月 ${totals.count} 笔。所有统计都在本地算，不联网。`,
+      lede: `收入 ${formatCents(totals.income)} 元，本月 ${totals.count} 笔。`,
       actions: (host) => {
         button(host, {
           label: '账单',
