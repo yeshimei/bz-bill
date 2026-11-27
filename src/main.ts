@@ -17,12 +17,11 @@ import { createDefaultParsers } from './core/ingest/index'
 import { sniffSource } from './core/ingest/sniff'
 import { askLedger } from './core/insight'
 import type { AskLedgerResult, LedgerTurn } from './core/insight'
-import { buildManualRecord } from './core/manual/record'
+import { importManualEntry as importManualEntryCore } from './core/manual/commit'
 import type { ManualEntryInput } from './core/manual/record'
 import { applyRefundPairs } from './core/refund/apply'
 import { pairRefunds } from './core/refund/pair'
 import {
-  commitDecisions,
   importBytes,
   importRecords,
   type ImportResult,
@@ -477,46 +476,16 @@ export default class BzBillPlugin extends Plugin {
    * 手动记一笔：直接入库。
    *
    * 手动录入不经过审核页——用户亲手敲的数字不需要再审一遍。
-   * 但**重复判定照走**：同一笔重复记两次仍然会被 dedupKey 拦住。
+   * 但**重复判定照走**：同一笔重复记两次会被指纹拦住，实现见 core/manual/commit.ts。
    */
   async importManualEntry(input: ManualEntryInput): Promise<CommitResult> {
-    const record = buildManualRecord(input)
-    if (record === null) throw new Error('表单内容不完整')
-
-    const created = await importRecords(
-      { source: 'manual', fileName: `手动 ${input.date}`, records: [record] },
-      this.repo,
-      { parsers: [] },
-    )
-
-    if (created.decisions.some((decision) => decision.dropReason === 'duplicate')) {
-      return { added: 0, skipped: 1 }
+    const result = await importManualEntryCore(input, this.repo)
+    if (result.added > 0) {
+      await this.pairRefundsNow()
+      await this.refreshViews()
+      // 记完一笔就跳到账单列表：确认这笔真的写进去了，比停在弹窗上更有用
+      await this.openBills()
     }
-
-    for (const txn of created.txns) {
-      if (input.categoryId !== undefined) txn.categoryId = input.categoryId
-      if (input.subCategoryId !== undefined) txn.subCategoryId = input.subCategoryId
-    }
-
-    // 用户明确说了「记这笔」，除了重复一律按录入处理：
-    // 转账也不该在这里被删，用户可能只是想留个痕迹。
-    const decisions = created.decisions.map((decision) => ({
-      ...decision,
-      action: 'accept' as const,
-      state: 'confirmed' as const,
-      origin: 'user' as const,
-      locked: true,
-      confidence: 1,
-      issueGroup: undefined,
-      dropReason: undefined,
-      reasonText: undefined,
-    }))
-
-    const result = await commitDecisions(created.txns, decisions, this.repo)
-    await this.pairRefundsNow()
-    await this.refreshViews()
-    // 记完一笔就跳到账单列表：确认这笔真的写进去了，比停在弹窗上更有用
-    if (result.added > 0) await this.openBills()
     return result
   }
 

@@ -54,5 +54,28 @@ describe.skipIf(!HAS_SAMPLE)('真实微信账单 → 完整管线', () => {
         expect(tierOf(decision)).not.toBe('green')
       }
     }
+
+    // P0-2 回归：成对退款的支出行与退款行都保留，净支出才是真实值。
+    // 旧实现删掉 5 笔支出、留下 5 笔退款，净支出少算 181.77 元。
+    const refundedExpenses = result.txns.filter(
+      (txn) => txn.flowType === 'expense' && txn.sourceStatus === '已全额退款',
+    )
+    expect(refundedExpenses).toHaveLength(5)
+    for (const txn of refundedExpenses) {
+      const decision = result.decisions.find((item) => item.txnId === txn.id)
+      expect(decision?.action).toBe('accept')
+      expect(decision?.dropReason).toBeUndefined()
+    }
+
+    const accepted = new Set(
+      result.decisions.filter((d) => d.action === 'accept').map((d) => d.txnId),
+    )
+    const spending = result.txns
+      .filter((txn) => accepted.has(txn.id) && txn.flowType === 'expense')
+      .reduce((sum, txn) => sum + txn.amountCents, 0)
+    const refunded = result.txns
+      .filter((txn) => accepted.has(txn.id) && txn.flowType === 'refund')
+      .reduce((sum, txn) => sum + txn.amountCents, 0)
+    expect(spending - refunded).toBe(90_549)
   })
 })

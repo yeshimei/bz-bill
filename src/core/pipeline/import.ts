@@ -219,6 +219,69 @@ function decideFor(txn: Txn, match: MatchOutcome | undefined, classified: Classi
 }
 
 // ============================================================
+// 成对退款
+// ============================================================
+
+/**
+ * 退款配对键：金额相同 + 商户名互相包含。
+ *
+ * 微信账单把一笔全额退款拆成两行导出——支出行（`当前状态 = 已全额退款`）
+ * 和退款行（`收/支 = 收入`）。只删支出、留下退款，等于把退回来的钱又当
+ * 收入冲减一次，净支出被扣两次（真实样本 62 笔里差了 181.77 元）。
+ * 两行都留，支出与退款互相抵消，净额为 0；只导入了其中一半时也不会虚增收入。
+ *
+ * 商户名不能要求完全相等：拼多多支出行的交易对方是「拼多多」，退款行是
+ * 「拼多多平台商户」，归一化后仍是两个键。金额必须完全相等才是硬条件。
+ */
+function merchantsMatch(a: string, b: string): boolean {
+  if (a === b) return true
+  const shorter = a.length <= b.length ? a : b
+  const longer = a.length <= b.length ? b : a
+  return shorter.length >= 2 && longer.includes(shorter)
+}
+
+/**
+ * 同批次存在配对退款时，把被标 `refunded` 的支出行保留下来。
+ *
+ * 没有配对就维持原判定（删掉）：单边出现的「已全额退款」支出，删掉是安全的，
+ * 保留反而会让一笔已经作废的消费留在账本里。
+ */
+function reconcilePairedRefunds(txns: Txn[], decisions: Decision[]): void {
+  if (txns.length < 2) return
+
+  // 先按金额分桶，避免每笔支出都扫一遍全部退款行
+  const refundKeysByAmount = new Map<number, string[]>()
+  for (const txn of txns) {
+    if (txn.flowType !== 'refund' || txn.merchantKey === '') continue
+    const list = refundKeysByAmount.get(txn.amountCents)
+    if (list === undefined) refundKeysByAmount.set(txn.amountCents, [txn.merchantKey])
+    else list.push(txn.merchantKey)
+  }
+  if (refundKeysByAmount.size === 0) return
+
+  for (let index = 0; index < txns.length; index += 1) {
+    const txn = txns[index]
+    const decision = decisions[index]
+    if (txn === undefined || decision === undefined) continue
+    if (txn.flowType !== 'expense' || decision.dropReason !== 'refunded') continue
+    if (txn.merchantKey === '') continue
+
+    const partners = refundKeysByAmount.get(txn.amountCents)
+    if (partners === undefined) continue
+    if (!partners.some((key) => merchantsMatch(key, txn.merchantKey))) continue
+
+    const next: Decision = {
+      ...decision,
+      action: 'accept',
+      confidence: 0.9,
+      reasonText: '已退款，同批有退款入账，保留以冲平',
+    }
+    delete next.dropReason
+    decisions[index] = next
+  }
+}
+
+// ============================================================
 // 批次
 // ============================================================
 
@@ -392,6 +455,9 @@ export async function importRecords(
     if (classified.subCategoryId !== undefined) txn.subCategoryId = classified.subCategoryId
     decisions.push(decideFor(txn, outcomes.get(txn.id), classified))
   }
+
+  // 成对退款在同一批里出现时，支出行不能删（见 reconcilePairedRefunds 注释）
+  reconcilePairedRefunds(txns, decisions)
 
   const failedRows = [...failed].sort((a, b) => a - b)
   const stats: ImportStats = {

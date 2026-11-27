@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { buildManualRecord, flowWordOf, validateManualEntry } from '../src/core/manual/record'
+import { importManualEntry } from '../src/core/manual/commit'
 import { importRecords } from '../src/core/pipeline'
 import { MemoryRepo } from '../src/core/store/memory-repo'
 
@@ -111,5 +112,38 @@ describe('buildManualRecord', () => {
       { parsers: [], now: () => NOW },
     )
     expect(result.txns[0]?.flowType).toBe('refund')
+  })
+})
+
+describe('importManualEntry 重复判定', () => {
+  it('同一笔记两次只入账一条', async () => {
+    const repo = new MemoryRepo()
+    const first = await importManualEntry(entry(), repo, { now: () => NOW })
+    expect(first.added).toBe(1)
+    expect(first.duplicate).toBe(false)
+
+    const second = await importManualEntry(entry(), repo, { now: () => NOW })
+    expect(second.added).toBe(0)
+    expect(second.duplicate).toBe(true)
+
+    expect(await repo.listEntries()).toHaveLength(1)
+    // 命中重复时连批次都不该建：否则审核页会冒出一条来历不明的待审
+    expect(await repo.listBatches()).toHaveLength(1)
+  })
+
+  it('改金额就是另一笔', async () => {
+    const repo = new MemoryRepo()
+    await importManualEntry(entry(), repo, { now: () => NOW })
+    const second = await importManualEntry(entry({ amount: '19' }), repo, { now: () => NOW })
+    expect(second.added).toBe(1)
+    expect(await repo.listEntries()).toHaveLength(2)
+  })
+
+  it('改商户就是另一笔', async () => {
+    const repo = new MemoryRepo()
+    await importManualEntry(entry(), repo, { now: () => NOW })
+    const second = await importManualEntry(entry({ merchant: 'Manner' }), repo, { now: () => NOW })
+    expect(second.added).toBe(1)
+    expect(await repo.listEntries()).toHaveLength(2)
   })
 })

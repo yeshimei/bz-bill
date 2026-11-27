@@ -43,6 +43,8 @@ export async function commitDecisions(
   const warnings: string[] = []
   /** 本次待写入集合里已占用的 dedupKey，防止批内重复写两条 */
   const pendingKeys = new Set<string>()
+  /** 无单号条目占用的指纹，作用同上 */
+  const pendingFingerprints = new Set<string>()
   let skipped = 0
 
   for (const decision of decisions) {
@@ -65,6 +67,20 @@ export async function commitDecisions(
         continue
       }
       pendingKeys.add(dedupKey)
+    } else {
+      // 空 dedupKey 不等于「一定不重复」：无单号记录只剩指纹这一道校验。
+      // 同一笔手记两次、审核页双击提交，都在这里拦住。
+      const fingerprint = txn.fingerprint
+      if (fingerprint !== '') {
+        if (
+          pendingFingerprints.has(fingerprint) ||
+          (await repo.findByFingerprint(fingerprint)) !== null
+        ) {
+          skipped += 1
+          continue
+        }
+        pendingFingerprints.add(fingerprint)
+      }
     }
 
     const timestamp = now()
