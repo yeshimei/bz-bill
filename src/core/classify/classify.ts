@@ -146,6 +146,64 @@ function classifyByTradeType(txn: Txn): ClassifyResult | null {
   return null
 }
 
+// ============================================================
+// 平台分类兜底（支付宝「交易分类」）
+// ============================================================
+
+/**
+ * 支付宝 2026 版导出多出来的「交易分类」→ 内置分类。
+ *
+ * 内置词典认的是商户名，对「米线」「绿尚鲜」「油酥烧饼」这种本地小店没辙：
+ * 真实账单里 89 笔支出只有 27 笔分类得出来。平台自己标的一级分类能全覆盖，
+ * 所以拿它做**最后兜底**——词典命中过就轮不到它。
+ *
+ * 只收语义明确的几个。「充值缴费」把话费和水电燃气混在一起、
+ * 「商业服务」「生活服务」太笼统，映射过去等于把错的分类写进账本，
+ * 这些一律不映射，让它落回「其他」。
+ */
+const PLATFORM_CATEGORY_RULES: readonly {
+  category: string
+  categoryId: string
+  subCategoryId?: string
+}[] = [
+  { category: '餐饮美食', categoryId: 'cat_food' },
+  { category: '日用百货', categoryId: 'cat_shopping', subCategoryId: 'cat_shopping_daily' },
+  { category: '服饰装扮', categoryId: 'cat_shopping', subCategoryId: 'cat_shopping_clothing' },
+  { category: '宠物', categoryId: 'cat_pet' },
+  { category: '文化休闲', categoryId: 'cat_entertainment' },
+  { category: '教育培训', categoryId: 'cat_education' },
+]
+
+/**
+ * 平台分类的置信度。
+ *
+ * 必须明显低于词典的 0.95：平台粒度粗、偶尔标错（烧饼店被标成「教育培训」）。
+ * 取 0.55 是让它落在审核页的橙色区——用户扫一眼能看到，但不至于像 0.95
+ * 那样直接沉进绿色区永远没人复核。
+ */
+const PLATFORM_CATEGORY_CONFIDENCE = 0.55
+
+function classifyByPlatformCategory(txn: Txn): ClassifyResult | null {
+  // 只有支付宝把这列当分类用。微信的 tradeType 是「转账」这种交易类型，
+  // 通用来源的「交易类型」也是平台自己的说法，都不能拿来当分类。
+  if (txn.sourceRef.source !== 'alipay') return null
+
+  const category = typeof txn.tradeType === 'string' ? txn.tradeType.trim() : ''
+  if (category === '') return null
+
+  const rule = PLATFORM_CATEGORY_RULES.find((item) => item.category === category)
+  if (rule === undefined) return null
+
+  return rule.subCategoryId === undefined
+    ? { categoryId: rule.categoryId, confidence: PLATFORM_CATEGORY_CONFIDENCE, origin: 'dict' }
+    : {
+        categoryId: rule.categoryId,
+        subCategoryId: rule.subCategoryId,
+        confidence: PLATFORM_CATEGORY_CONFIDENCE,
+        origin: 'dict',
+      }
+}
+
 export function classifyTransaction(
   txn: Txn,
   rules: Rule[],
@@ -211,6 +269,10 @@ export function classifyTransaction(
     const keyword = findLongestEntry(dict, merchant)
     if (keyword !== undefined) return dictResult(keyword, 0.85)
   }
+
+  // 平台自己标的一级分类（支付宝「交易分类」）：词典没收录的本地小店全靠它
+  const byPlatformCategory = classifyByPlatformCategory(txn)
+  if (byPlatformCategory !== null) return byPlatformCategory
 
   // 兜底
   return { categoryId: 'cat_other', confidence: 0.3, origin: 'fallback' }

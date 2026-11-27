@@ -68,7 +68,10 @@ export function resolveFlowType(shouZhi: string, status: string): FlowTypeResult
   if (isRefundStatus(statusText)) {
     return { flowType, dropReason: 'refunded' }
   }
-  if (statusText.includes('支付失败')) {
+  // 只认「支付失败」会漏掉支付宝的「还款失败」「转账失败」：真实账单里
+  // 失败的还款和成功的还款金额一模一样，漏判就是凭空多出几笔 523 元的流水。
+  // 任何「失败」都代表钱没动，统一按无效处理。
+  if (statusText.includes('失败')) {
     return { flowType, dropReason: 'invalid' }
   }
 

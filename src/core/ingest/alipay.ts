@@ -16,14 +16,26 @@ import { unzipSync } from 'fflate'
 import Papa from 'papaparse'
 
 import { parseAmountToCents } from '../normalize/money'
+import { normalizeNewlines } from './rows'
 
 import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
 
 const SOURCE: SourceId = 'alipay'
 
 /** 表头定位关键词：同时出现的行才可能是表头 */
-const TXN_ID_KEYWORD = '交易号'
 const AMOUNT_KEYWORD = '金额'
+
+/**
+ * 交易号列的几种写法。
+ *
+ * 老版导出是「交易号」，2026 版改成了「交易订单号」——后者**不含**「交易号」
+ * 这个子串，用旧的 `includes('交易号')` 会让新版账单的表头一行都命中不了，
+ * 嗅探直接 0 分，导入时只看到「认不出来源」。
+ */
+const TXN_ID_PATTERN = /交易号|交易订单号|支付宝交易号/
+
+/** 表头里可以作为「交易号」列的名字，按优先级 */
+const TXN_ID_COLUMNS: readonly string[] = ['交易号', '支付宝交易号', '交易订单号']
 
 const REPLACEMENT_CHAR = '\uFFFD'
 
@@ -116,10 +128,10 @@ function readInput(input: ParseInput): DecodedInput {
       return { text: null, warnings: ['zip 内没有找到 .csv 文件'] }
     }
     warnings.push(`已从 zip 中读取：${csv.name}`)
-    return { text: decodeBytes(csv.data), warnings }
+    return { text: normalizeNewlines(decodeBytes(csv.data)), warnings }
   }
 
-  return { text: decodeBytes(input.bytes), warnings }
+  return { text: normalizeNewlines(decodeBytes(input.bytes)), warnings }
 }
 
 // ============================================================
@@ -128,8 +140,14 @@ function readInput(input: ParseInput): DecodedInput {
 
 /** 按表头关键词打分，不依赖文件名 */
 function confidenceOfText(text: string): number {
-  if (!text.includes(TXN_ID_KEYWORD)) return 0
-  if (text.includes('商家订单号') && text.includes('商品名称')) return 0.95
+  if (text === '' || !TXN_ID_PATTERN.test(text)) return 0
+  // 商家订单号 + 商品名称/商品说明：支付宝账单的固定组合，其余 App 不会同时有
+  if (
+    text.includes('商家订单号') &&
+    (text.includes('商品名称') || text.includes('商品说明'))
+  ) {
+    return 0.95
+  }
   if (text.includes(AMOUNT_KEYWORD)) return 0.8
   return 0
 }
@@ -162,7 +180,15 @@ function splitLines(text: string): TextLines {
 }
 
 /** 真实表头独有的列名，用来把说明文字行和真表头区分开 */
-const HEADER_HINTS: readonly string[] = ['收/支', '交易状态', '交易对方', '商品名称']
+const HEADER_HINTS: readonly string[] = [
+  '收/支',
+  '交易状态',
+  '交易对方',
+  '商品名称',
+  '商品说明',
+  '交易分类',
+  '对方账号',
+]
 
 /**
  * 候选表头行的得分：同时含「交易号」「金额」且带分隔符是硬条件，
@@ -173,7 +199,7 @@ const HEADER_HINTS: readonly string[] = ['收/支', '交易状态', '交易对�
  * 但那时会走「没有金额列 / 没有数据行」的 warning 分支，不再整批抛错。
  */
 function scoreHeaderLine(line: string): number {
-  if (!line.includes(TXN_ID_KEYWORD) || !line.includes(AMOUNT_KEYWORD)) return -1
+  if (!TXN_ID_PATTERN.test(line) || !line.includes(AMOUNT_KEYWORD)) return -1
   if (!line.includes(',') && !line.includes('\t')) return -1
 
   let score = 1
@@ -269,6 +295,7 @@ function scanCsv(body: string, headerLineNo: number, delimiter: string): ScanRes
   Papa.parse<string[]>(body, {
     header: false,
     delimiter,
+    newline: '\n',
     skipEmptyLines: 'greedy',
     step: (results) => {
       const cursor = results.meta.cursor
@@ -355,7 +382,7 @@ export class AlipayParser implements Parser {
       )
       return { source: SOURCE, confidence, records: [], warnings, failedRows: [] }
     }
-    const txnIdCol = keys.findIndex((key) => key === '交易号' || key === '支付宝交易号')
+    const txnIdCol = keys.findIndex((key) => TXN_ID_COLUMNS.includes(key))
     if (txnIdCol < 0) {
       warnings.push('表头中没有「交易号」列，externalId 将为空')
     }

@@ -92,9 +92,26 @@ function toRows(data: unknown[]): string[][] {
   return rows
 }
 
+/**
+ * CRLF / 单独 CR → LF。
+ *
+ * 真实导出会**混用**行尾：支付宝账单前几行说明文字是 CRLF，表头与数据段是
+ * 单独 LF。papaparse 只取前 1024 字节猜一次行尾，猜成 CRLF 之后，后面所有
+ * LF 都会被当成字段内换行——整份账单被吞成「一行」，解析出 0 笔。
+ * 所以先统一行尾，再显式告诉 papaparse 用 `\n`。
+ */
+export function normalizeNewlines(text: string): string {
+  return text.replace(/\r\n?/g, '\n')
+}
+
 function parseCsvText(text: string): string[][] {
-  if (text.trim() === '') return []
-  const parsed = Papa.parse<string[]>(text, { header: false, skipEmptyLines: false })
+  const normalized = normalizeNewlines(text)
+  if (normalized.trim() === '') return []
+  const parsed = Papa.parse<string[]>(normalized, {
+    header: false,
+    skipEmptyLines: false,
+    newline: '\n',
+  })
   return toRows(parsed.data as unknown[])
 }
 

@@ -372,6 +372,27 @@ describe('resolveFlowType', () => {
     })
   })
 
+  // 真实支付宝账单里「还款失败」有两笔，和「还款成功」金额一模一样。
+  // 只认「支付失败」的话，这两笔会带着 523.00 混进流水。
+  it('不计收支 + 还款失败 → transfer + invalid', () => {
+    expect(resolveFlowType('不计收支', '还款失败')).toEqual({
+      flowType: 'transfer',
+      dropReason: 'invalid',
+    })
+  })
+
+  it('转账失败 / 扣款失败 同样算 invalid', () => {
+    expect(resolveFlowType('支出', '转账失败').dropReason).toBe('invalid')
+    expect(resolveFlowType('支出', '扣款失败').dropReason).toBe('invalid')
+  })
+
+  it('退款失败不误判成 refunded', () => {
+    expect(resolveFlowType('收入', '退款失败')).toEqual({
+      flowType: 'income',
+      dropReason: 'invalid',
+    })
+  })
+
   it('transfer + 交易关闭 → transfer + closed', () => {
     expect(resolveFlowType('/', '交易关闭')).toEqual({
       flowType: 'transfer',
