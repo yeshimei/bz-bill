@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 76" width="76" height="76" role="img" aria-label="bz bill">
+  <rect width="76" height="76" rx="18" fill="#1d5b4b"/>
+  <path d="M25 19h26v38l-6.5-4-6.5 4-6.5-4-6.5 4z" fill="none" stroke="#f6faf8" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M32 30h12M32 38h12M32 46h7" fill="none" stroke="#f6faf8" stroke-width="2.4" stroke-linecap="round"/>
+</svg>

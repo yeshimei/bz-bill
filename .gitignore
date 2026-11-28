@@ -29,6 +29,9 @@ samples/*
 AGENTS.md
 docs/*
 !docs/note-v*.md
+# README 用的产品截图与图标是「对外素材」，不是内部文档，跟着仓库走
+!docs/images/
+!docs/images/**
 prototype/
 *.patch
 tmp/

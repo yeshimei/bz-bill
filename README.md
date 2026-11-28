@@ -1,6 +1,190 @@
-# bz-bill
+<div align="center">
+  <img src="docs/images/mark.svg" width="76" height="76" alt="">
+  <h1>bz bill</h1>
+  <p><b>把平台导出的账单，洗成一本干净的账。</b><br>
+  <sub>支付宝 / 微信 / 银行流水 / 美团京东等，导入即查重；三档审核，AI 只建议不写库；<br>
+  账单按日 / 月 / 年翻，统计、导出、备份都在库内，数据全部本地。</sub></p>
 
-Obsidian 账单清洗器：把支付宝、微信等平台导出的账单导入、查重、分类、清洗后入库。
+  <p>
+    <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.5.0-1d5b4b?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.5.0+"></a>
+    <a href="https://github.com/yeshimei/bz-bill/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-bill?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="版本"></a>
+    <img src="https://img.shields.io/badge/PLATFORM-DESKTOP%20%2B%20MOBILE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="桌面 + 移动">
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-bill?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
+  </p>
+
+  <p>
+    <a href="https://github.com/yeshimei/bz"><img src="https://img.shields.io/badge/BZ-%E9%A2%9C%E5%80%BC%20%2B%20%E9%9B%86%E5%A4%A7%E6%88%90-7c3aed?style=flat-square&labelColor=1f1f1e" alt="BZ：颜值 + 集大成"></a>
+    <a href="https://github.com/yeshimei/bz-reader"><img src="https://img.shields.io/badge/BZ%20READER-%E9%98%85%E8%AF%BB-8a6a3a?style=flat-square&labelColor=1f1f1e" alt="BZ Reader：阅读"></a>
+    <a href="https://github.com/yeshimei/bz-review"><img src="https://img.shields.io/badge/BZ%20REVIEW-%E5%A4%8D%E4%B9%A0-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Review：复习"></a>
+  </p>
+
+  <p><sub><b>简体中文</b> · <a href="#english">English</a></sub></p>
+</div>
+
+
+<p align="center">
+  <img src="docs/images/home-desktop-light.webp" alt="首页：本月概览、四个入口、最近记的">
+</p>
+
+<p align="center"><b>账单 · 按日分组 · 搜索与筛选 · 点行改账</b></p>
+
+<p align="center">
+  <img src="docs/images/bills-desktop-light.webp" alt="账单页：按日分组，搜索、方向与分类筛选，点行改账">
+</p>
+
+<p align="center"><b>审核 · 三档分色 · 整组确认 · 逐笔改分类</b></p>
+
+<p align="center">
+  <img src="docs/images/review-desktop-light.webp" alt="审核页：绿区已自动分好类，黄区逐笔确认，底部一键入库">
+</p>
+
+<p align="center"><b>分析 · 花在哪、花给谁、固定支出、收支构成</b></p>
+
+<p align="center">
+  <img src="docs/images/insight-desktop-light.webp" alt="分析页：净支出、支出与收入、分类占比、日均">
+</p>
+
+<p align="center"><b>删除都有二次确认，和整页同一套样式</b></p>
+
+<p align="center">
+  <img src="docs/images/confirm-desktop-light.webp" alt="删除账单的确认弹窗：红底删除按钮，取消在左">
+</p>
+
+<p align="center"><b>移动端 · 亮色与暗色</b></p>
+
+<p align="center">
+  <img src="docs/images/home-mobile-light.webp" width="288" alt="移动端首页，亮色">
+  &nbsp;&nbsp;
+  <img src="docs/images/home-mobile-dark.webp" width="288" alt="移动端首页，暗色">
+</p>
+
+## 安装
+
+在社区市场安装（首次上架审核通过后可见）：
+
+1. 打开 **设置 → 第三方插件**，关闭安全模式。
+2. 点 **浏览**，搜索 **bz bill**，安装。
+3. 启用后左侧出现 bz 图标，从「主面板」开始。
+
+审核期间或搜不到时，用 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 添加本仓库，或手动下载 Release 里的 `main.js`、`manifest.json`、`styles.css`，放进 `<你的库>/.obsidian/plugins/bz-bill/` 后启用。
+
+## 它解决什么问题
+
+平台导出的账单是一张流水：一行一笔，字段各不相同，同一笔钱在支付宝、微信、银行各出现一次。直接扔进库，只会得到三份重复的表格。
+
+bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净**。
+
+- **跨源归一**：支付宝、微信、银行、美团京东等平台的字段先归到同一套模型，再谈统计。
+- **增量不重复**：同一笔账单反复导入不会变成三份，跨平台重复也能认出来。
+- **可回滚**：每次导入是一批，可以整批撤销；账目可以删，重新导入同一份还能补回来。
+
+## 功能
+
+| 类别 | 功能 |
+|---|---|
+| **导入** | 支付宝 CSV / ZIP（GBK 与 UTF-8 都认） |
+|  | 微信 CSV / XLSX / ZIP |
+|  | 银行流水 CSV / XLSX |
+|  | 美团、京东、淘宝、抖音等通用 CSV / XLSX，按表头猜列 |
+|  | 拖进视图、选文件，或把文件丢进「账单信箱」目录自动导入 |
+|  | 导入预览：列映射可改，没看懂的行单独列出，不拖垮整批 |
+|  | 截图记一笔：付款截图交给视觉模型认金额、日期、商户 |
+|  | 手动记一笔：商户从账本里搜，不用从头打 |
+| **查重** | 平台单号强匹配 → 内容指纹 → 相似度模糊匹配 |
+|  | 跨平台同一笔也能认出来，反复导入不会翻倍 |
+|  | 退款与原消费自动配对，统计时按净额算 |
+|  | 与已入库数据冲突的笔标红，不静默覆盖 |
+| **审核** | 每笔给出「录入 / 合并 / 删除」建议与置信度，按绿黄橙红分档 |
+|  | 绿区自动确认，黄区逐笔定分类，橙区合并与删除必须看一眼 |
+|  | 整组确认、按当前选择全部确认、切到别的待审批次 |
+|  | 勾「记住这个商户」写一条规则，下次直接分类 |
+|  | AI 认商户：按商户名问一次，不按笔数花钱 |
+|  | AI 复核整批：只标出分类分歧，不覆盖你已经选的 |
+|  | 坏行列表：哪些行没看懂、为什么，原样可查 |
+| **账单** | 日 / 月 / 年三种视图，年视图按月折叠 |
+|  | 搜索商户、备注、金额；按收入 / 支出 / 不计收支 / 待报销筛 |
+|  | 点分类条筛一类，多选批量改分类 |
+|  | 详情页改金额、日期、时间、商户、分类、备注、标签、报销状态 |
+|  | 删除二次确认；删掉的账重新导入同一份账单可以补回来 |
+|  | 导出 Markdown（按月分文件）、JSON、CSV；按月生成月报 |
+| **分析** | 任意期间：本月 / 上月 / 近 30 天 / 今年 / 全部 / 自定义 |
+|  | 净支出、支出与收入、日均（只按有支出的日子算） |
+|  | 花在哪：分类占比；花给谁：商户排行 |
+|  | 固定支出与订阅：同商户、固定间隔、金额波动 ≤10% |
+|  | 收支构成环形图；值得注意：退款找不到对应消费、某类占比异常 |
+|  | AI 对话：数字先由本地代码算好，模型只解释 |
+| **数据** | 账本存在插件目录，一行一笔 JSONL，可以自己备份、自己看 |
+|  | 备份成 zip / 从 zip 恢复；恢复前二次确认 |
+|  | 最近 8 次导入可逐批撤销；清空全部账目也有二次确认 |
+|  | 原始账单保留天数可调，到期自动清理，已入库的账不受影响 |
+|  | 支付方式自动归档成账户，填一次实际余额之后按流水推算 |
+|  | 分类：内置 69 个，可加自定义；规则可改分类、停用、删除 |
+
+## 它怎么判断重复
+
+1. **强 ID**：平台单号（微信交易单号、支付宝订单号、银行流水号）。有就优先信它。
+2. **指纹**：没有单号时，用「时间 + 金额 + 收支方向 + 归一化后的商户」算一个指纹。
+3. **模糊**：时间在同一窗口、金额相同、商户名相似，列为候选交给审核页判断。
+
+同一笔在支付宝和微信各导一次，会命中跨源规则；退款单独成行，但会与原消费配对，统计时冲减。
+
+## 数据存在哪
+
+```
+<你的库>/.obsidian/plugins/bz-bill/
+  store/txns/YYYY-MM.jsonl       账目，一行一笔
+  store/pending/<batchId>.jsonl  待审核的批次
+  store/batches.jsonl            导入批次
+  store/raw/<batchId>.jsonl      该批原始行（给「保留天数」清理）
+  store/rules.jsonl              商户规则
+  store/categories.jsonl         自定义分类
+  store/index/fingerprints.txt   去重索引，启动时从 JSONL 重建
+```
+
+- 附属文件默认放库内 `bz-bill-attachments/`（截图、收据），路径可改。
+- 备份 zip 默认写进库内 `bz-bill-backup/`，可随 vault 同步，也可以单独拷走。
+- 导出的 Markdown 写在库内 `账单/`，月报在 `账单/报告/`。
+
+## 隐私与网络
+
+- 解析、归一化、查重、分类、统计、导出**全部在本地**，不联网。
+- 只有你主动用 AI 功能时才会发请求：请求走你自己配置的 OpenAI 兼容端点，插件没有自建服务器，Key 只存本地、只作为请求头发往该端点。
+- AI 分类只发商户名与金额方向，不发整份账单；截图识别发你选的那张图；账本问答发统计摘要，不发逐笔明细。
+- 不统计、不上报、不弹广告。
+
+## AI 怎么工作
+
+- **只建议，不写库**：AI 认商户、认截图、标分歧，最终写库的是确定性代码；模型出错不会污染账本。
+- **一个模型**：认商户、读截图、回答账本问题都用同一套配置（端点 + Key + 模型名），少一个配错的地方。
+- **缓存**：同一商户只问一次，结果按商户名缓存，重复导入不重复花钱。
+- **可以完全不用**：不填 Key，审核、账单、统计、导出照常可用，只是没有 AI 辅助。
+
+## 界面语言
+
+跟随 Obsidian 的语言，也可以在 **设置 → 通用 → 界面语言** 里手动指定简体中文或 English。切换后当前面板立即重绘。
+
+## 常见问题
+
+- **支持哪些平台？** 支付宝、微信、银行流水，以及美团、京东、淘宝、抖音等通用表格；认不出列的可以在导入预览里手动映射。
+- **会改我的 Obsidian 笔记吗？** 不会。插件只写自己的数据目录和你主动导出的 `账单/`。
+- **能和其他记账插件一起用吗？** 能。bz bill 不接管 Obsidian 的任何原生视图，数据也不和别的插件共享。
+- **换电脑怎么办？** 库同步过去，账本跟着走；备份 zip 也可以单独拷。
+- **手机上要单独装吗？** 不用，同一个包，桌面与移动都在。
+- **设置里的「授权」是付费吗？** 目前所有功能都能用，不需要激活码；那里是给以后的高级版留的位置。
+
+## 插件推荐
+
+- [bz](https://github.com/yeshimei/bz) —— 日记、备忘，收藏，归物、读书观影、游戏、剪藏、番茄钟，复习、安全加密（密码本 + 保险库），AI 知识库（知识盒 + 第二大脑），工具坞，还有一只桌宠猫
+- [bz Reader](https://github.com/yeshimei/bz-reader) —— 把 Obsidian 变成一个能读书的地方：多格式、多语言、AI 追问与全书问答、离线听书
+- [bz Review](https://github.com/yeshimei/bz-review) —— 把制卡、整卡交给 AI，内置 FSRS，按记忆稳定性动态排期
+
+## 支持作者
+
+插件的开发、维护都是作者一个人在做。如果它帮你省下了对账的时间，给这个仓库点个 star，或者请作者喝杯咖啡：
+
+<p align="center">
+  <a href="https://wzyp.cn/shop/IFCEI5I3"><img src="https://img.shields.io/badge/%E6%88%90%E4%B8%BA%E8%B5%9E%E5%8A%A9%E4%BA%BA-1d5b4b?style=flat-square" alt="成为赞助人"></a>
+</p>
 
 ## 开发
 
@@ -11,9 +195,90 @@ npm test
 node esbuild.config.mjs production
 ```
 
-构建产物 `main.js` 由 esbuild 生成，不进 git。
+构建产物 `main.js` 由 esbuild 生成，不进 git。报告、截图、真实账单样本留在 `D:\Obsidian\bz-private\` 与本地 `samples/`（已 gitignore）。
 
-## 仓库边界
+## 许可
 
-本仓库按 BZ reader 保密协议执行：只放代码、工程配置、`manifest.json`、`README`/`LICENSE` 与 Release notes。
-内部设计文档、验收报告、过程截图、真实账单样本、密钥一律不进任何 git 仓库，留在 `D:\Obsidian\bz-private\` 与本地 `samples/`（已 gitignore）。
+本项目以 [MIT](LICENSE) 许可发布。
+
+---
+
+<a name="english" id="english"></a>
+
+## English
+
+<p align="center">
+  <img src="docs/images/mark.svg" width="56" height="56" alt="">
+</p>
+
+<p align="center"><b>Turn platform exports into one clean ledger.</b><br>
+<sub>Import Alipay / WeChat / bank / Meituan &amp; JD bills, dedupe across sources, review in tiers,<br>
+browse by day, month or year, and keep every number local to your vault.</sub></p>
+
+### Installation
+
+Install from the community directory (visible once the initial review passes):
+
+1. Open **Settings → Community plugins** and turn off Restricted mode.
+2. Click **Browse**, search for **bz bill**, and install.
+3. Enable it — a bz icon appears in the left ribbon; start from the dashboard.
+
+While the review is pending, install with [BRAT](https://github.com/TfTHacker/obsidian42-brat), or download `main.js`, `manifest.json` and `styles.css` from the Release and place them in `<your vault>/.obsidian/plugins/bz-bill/`, then enable the plugin.
+
+### What it does
+
+Platform exports are raw transaction lists, and the same payment shows up in Alipay, WeChat and your bank. bz bill does not try to be a bookkeeping app; it cleans the stream:
+
+- **Normalise across sources** — every platform's columns map onto one model before any stats are computed.
+- **Incremental, never duplicated** — re-importing the same export does not double your ledger; cross-platform duplicates are recognised too.
+- **Rollback by design** — each import is a batch you can undo, and a deleted entry comes back when you re-import the same bill.
+
+### Features
+
+| Group | Feature |
+|---|---|
+| **Import** | Alipay CSV / ZIP (GBK and UTF-8) |
+|  | WeChat CSV / XLSX / ZIP |
+|  | Bank statements CSV / XLSX |
+|  | Generic CSV / XLSX from Meituan, JD, Taobao, Douyin — columns guessed from headers |
+|  | Drag into the view, pick a file, or drop files into an inbox folder for automatic import |
+|  | Import preview: remap columns, see unreadable rows without failing the whole batch |
+|  | Snapshot entry: let a vision model read amount, date and merchant from a payment screenshot |
+|  | Manual entry: search merchants from your ledger instead of retyping |
+| **Dedupe** | Platform ID → content fingerprint → fuzzy match |
+|  | The same payment across platforms is recognised; re-imports never double |
+|  | Refunds pair with their original purchase and count net |
+|  | Conflicts with stored entries are flagged, never silently overwritten |
+| **Review** | Every row gets an accept / merge / drop suggestion with confidence, grouped green / yellow / orange / red |
+|  | Green is confirmed automatically; yellow needs a category; orange (merge / drop) always needs a look |
+|  | Confirm a group, confirm the current selection, switch between pending batches |
+|  | "Remember this merchant" writes a rule for next time |
+|  | AI merchant lookup: one question per merchant, not per transaction |
+|  | AI batch review: flags category disagreements without overwriting your choices |
+|  | Failed-row list: what could not be read, and why |
+| **Bills** | Day / month / year views, months fold in the year view |
+|  | Search merchant, note and amount; filter by income / expense / not counted / pending reimbursement |
+|  | Tap a category chip to filter; multi-select for batch recategorise |
+|  | Detail page edits amount, date, time, merchant, category, note, tags and reimbursement |
+|  | Deleting asks twice; re-importing the same bill brings the entry back |
+|  | Export Markdown (one file per month), JSON, CSV; monthly report |
+| **Insights** | Any range: this month / last month / last 30 days / this year / all / custom |
+|  | Net spend, expense and income, daily average over days with spending |
+|  | Where it went (categories) and who got it (merchants) |
+|  | Recurring and subscriptions: same merchant, fixed interval, amount variance ≤10% |
+|  | Composition donut; notices such as a refund with no matching purchase |
+|  | AI chat: numbers are computed locally first, the model only explains them |
+| **Data** | Ledger lives in the plugin folder as line-delimited JSONL you can inspect and back up |
+|  | Backup to zip / restore from zip, both behind a confirmation |
+|  | Undo any of the last 8 imports; clearing every entry asks first |
+|  | Raw-row retention in days, pruned automatically without touching stored entries |
+|  | Payment methods grouped into accounts; enter one real balance and the rest is derived |
+|  | 69 built-in categories plus your own; rules can be retargeted, disabled or deleted |
+
+### Data and privacy
+
+Everything — parsing, normalisation, dedupe, classification, stats, export — runs locally. Network access only happens when you use an AI feature, and requests go to the OpenAI-compatible endpoint you configure; there is no vendor server, and the API key stays in your vault. Nothing is collected or reported.
+
+### Licence
+
+[MIT](LICENSE).
