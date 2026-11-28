@@ -6,16 +6,21 @@
  *   · **授权**在这里，回答「现在算不算付费版」——要看过期、停用名单、
  *     试用版本门，其中停用名单必须联网核对一次。
  *
- * 首次激活强制联网：离线能验签只说明码没被改，不能说明没被封。拉不到名单
- * 一律拒（fail: offline），宁可让用户重试，也不放一个可能已被封的码进来。
+ * 三条硬口径（2026-11-28 与 Reader / Review 对齐）：
+ *   1. **只存码，不存结论**：localStorage 里只留码原文与激活时刻，payload
+ *      每次从码里现解。否则手改一个 exp 就等于永久激活。
+ *   2. **启动必须真验签**：同步判定骗得过改文件，骗不过一次 ECDSA 验签。
+ *   3. **首次激活强制联网**：离线验签只说明码没被改，不能说明没被封。
+ *      拉不到名单一律拒（fail: offline），不给任何缓存 / 内置兜底。
  *
  * 功能限制用能力位 `can(cap)`：现在**全放行**，等确定了哪些功能进高级版，
  * 改 `CAPABILITIES` 那张表就行——调用点已经全部走 `can()`，不用再翻一遍代码。
  */
 
 import { locale, t } from '../i18n/strings'
-import { checkRevoked, markRevoked, revokedCode } from './revoked'
-import { isTrialCode, verifyLicense, type LicensePayload } from './verify'
+import { checkRevoked, builtinRevokedHit, markRevoked, revokedCode, revokedLastFailure } from './revoked'
+import { isTrialCode, parseLicense, verifyLicense, type LicensePayload } from './verify'
+import { trustedNow } from './trusted-clock'
 
 /** 插件版本（试用码要求最新版）；未设置时不做版本门 */
 let pluginVersion = ''
@@ -31,12 +36,16 @@ export function setEntitlementVersions(current: string, latest = ''): void {
 export interface LicenseState {
   /** 已验签的码原文；空串 = 没激活 */
   code: string
+  /** 从码里现解的 payload，**不落盘** */
   payload: LicensePayload | null
   /** 激活成功的时刻（0 = 没激活过） */
   activatedAt: number
 }
 
 const EMPTY: LicenseState = { code: '', payload: null, activatedAt: 0 }
+
+/** 启动验签结论。同步判定只看它；pending = 还没验，按未解锁处理 */
+let verifyState: 'pending' | 'ok' | 'failed' = 'pending'
 
 /** 激活失败的原因：给界面挑话术，不给用户看「invalid」这种词 */
 export type ActivateFail = 'format' | 'invalid' | 'offline' | 'revoked' | 'expired'
@@ -63,6 +72,26 @@ export interface LicenseStorage {
   setItem(key: string, value: string): void
 }
 
+/**
+ * 正式存储后端（2026-11-28）：指向 data.json，与 Reader / Review 同口径。
+ *
+ * localStorage 只是兜底：清缓存、换机、同步时不至于丢码。宿主启动时注入，
+ * 传 null 退回只写 localStorage（纯函数测试用）。
+ */
+export interface LicenseBackend {
+  read(): unknown
+  write(raw: { code: string; activatedAt: number }): void
+}
+
+let backend: LicenseBackend | null = null
+
+/** 换后端 = 换了一份授权来源：验签结论不能跟着串过去 */
+export function setLicenseBackend(b: LicenseBackend | null): void {
+  backend = b
+  cached = null
+  verifyState = 'pending'
+}
+
 let storageOverride: LicenseStorage | null = null
 
 function store(): LicenseStorage | null {
@@ -76,18 +105,44 @@ function store(): LicenseStorage | null {
 
 let cached: LicenseState | null = null
 
+/**
+ * 读状态。**只信码原文**：payload 从码里现解，不读落盘的那份。
+ *
+ * 这是 2026-11-28 修的绕过：以前把 payload 一起存下来、启动直接信它，
+ * 手改一个 `{exp:0}` 就能永久激活，连签名都不用伪造。
+ */
 function readState(): LicenseState {
+  /* 先读 data.json：它是真相，localStorage 只是换机 / 清缓存后的兜底 */
+  try {
+    const raw = backend?.read()
+    if (raw && typeof raw === 'object') {
+      const o = raw as { code?: unknown; activatedAt?: unknown }
+      const code = typeof o.code === 'string' ? o.code.trim() : ''
+      if (code) {
+        return {
+          code,
+          payload: parseLicense(code)?.payload ?? null,
+          activatedAt:
+            typeof o.activatedAt === 'number' && Number.isFinite(o.activatedAt)
+              ? o.activatedAt
+              : 0,
+        }
+      }
+    }
+  } catch {
+    /* 读文件失败：退回 localStorage */
+  }
   try {
     const raw = store()?.getItem(LICENSE_STATE_KEY)
     if (!raw) return EMPTY
-    const o = JSON.parse(raw) as Partial<LicenseState> | null
-    const payload = o?.payload
-    if (typeof o?.code !== 'string' || !payload || typeof payload !== 'object') return EMPTY
+    const o = JSON.parse(raw) as { code?: unknown; activatedAt?: unknown } | null
+    const code = typeof o?.code === 'string' ? o.code.trim() : ''
+    if (!code) return EMPTY
     return {
-      code: o.code,
-      payload,
+      code,
+      payload: parseLicense(code)?.payload ?? null,
       activatedAt:
-        typeof o.activatedAt === 'number' && Number.isFinite(o.activatedAt) ? o.activatedAt : 0,
+        typeof o?.activatedAt === 'number' && Number.isFinite(o.activatedAt) ? o.activatedAt : 0,
     }
   } catch {
     return EMPTY
@@ -97,7 +152,16 @@ function readState(): LicenseState {
 function commit(next: LicenseState): LicenseState {
   cached = next
   try {
-    store()?.setItem(LICENSE_STATE_KEY, JSON.stringify(next))
+    backend?.write({ code: next.code, activatedAt: next.activatedAt })
+  } catch {
+    /* 宿主写内存失败不该拦住翻页 */
+  }
+  try {
+    /* 镜像只落码与时刻；结论每次重算 */
+    store()?.setItem(
+      LICENSE_STATE_KEY,
+      JSON.stringify({ code: next.code, activatedAt: next.activatedAt }),
+    )
   } catch {
     /* 写不进去：本次会话内存里还有 */
   }
@@ -127,7 +191,9 @@ function expired(payload: LicensePayload | null, now = Date.now()): boolean {
  * 只有试用码受约束：它本来就只发给「愿意帮忙试新版」的人，版本对不上就
  * 说明用户还停在旧版。买断 / 赞助人码永远不受影响。
  *
- * 没拿到最新版本号时返回 'unknown'——不能因为自己没查过更新就判人家过期。
+ * 拿不到最新版号时返回 'unknown'，**同样不放行**——与 Reader / Review
+ * 同口径。Bill 目前在首个 Release 之前不发放试用码，所以这条不会误伤
+ * 已付费用户；等有了更新检查再开试用。
  */
 function trialGate(): 'none' | 'outdated' | 'unknown' {
   if (!latestVersion || !pluginVersion) return 'unknown'
@@ -136,20 +202,38 @@ function trialGate(): 'none' | 'outdated' | 'unknown' {
 }
 
 /** 这枚码现在算不算付费版 */
-export function isPaid(now = Date.now()): boolean {
+export function isPaid(now = trustedNow()): boolean {
+  if (verifyState !== 'ok') return false
   const state = getLicenseState()
   if (!state.payload) return false
   if (expired(state.payload, now)) return false
   /* 名单命中的码只降级不清码：用户还能在设置页看到自己的码与申诉入口 */
-  if (revokedCode() === state.code) return false
-  if (isTrialCode(state.payload) && trialGate() === 'outdated') return false
+  const dead = revokedCode().trim()
+  if (dead && dead === state.code.trim()) return false
+  if (builtinRevokedHit(state.code)) return false
+  if (isTrialCode(state.payload) && trialGate() !== 'none') return false
   return true
 }
 
 /** 榜单行上的一行字：基础版 / 高级版 / 赞助人 / 到期日 */
-export function licenseTierText(now = Date.now()): string {
+export function licenseTierText(now = trustedNow()): string {
   const state = getLicenseState()
-  if (!state.payload || !isPaid(now)) return t('lic.tier.free')
+  const dead = revokedCode().trim()
+  if (state.code && (dead === state.code.trim() || builtinRevokedHit(state.code))) {
+    return t('lic.tier.revoked')
+  }
+  if (!state.payload) return t('lic.tier.free')
+  if (expired(state.payload, now)) {
+    return isTrialCode(state.payload) ? t('lic.tier.trialExpired') : t('lic.tier.free')
+  }
+  if (isTrialCode(state.payload)) {
+    const gate = trialGate()
+    if (gate === 'outdated') {
+      return t('lic.tier.trialOutdated', { now: pluginVersion, latest: latestVersion })
+    }
+    if (gate === 'unknown') return t('lic.tier.trialNeedLatest')
+  }
+  if (!isPaid(now)) return t('lic.tier.free')
 
   const name = typeof state.payload.name === 'string' ? state.payload.name.trim() : ''
   const suffix =
@@ -168,13 +252,17 @@ function dateText(ms: number): string {
 }
 
 /** 给探针看的事实：为什么现在不是付费版，要分得出来 */
-export function licenseFacts(now = Date.now()): LicenseFacts {
+export function licenseFacts(now = trustedNow()): LicenseFacts {
   const state = getLicenseState()
   const activatedAt = state.activatedAt
-  if (!state.payload) return { paid: false, reason: 'none', activatedAt }
+  if (!state.code) return { paid: false, reason: 'none', activatedAt }
 
+  const dead = revokedCode().trim()
+  if (dead === state.code.trim() || builtinRevokedHit(state.code)) {
+    return { paid: false, reason: 'revoked', activatedAt }
+  }
+  if (verifyState !== 'ok' || !state.payload) return { paid: false, reason: 'invalid', activatedAt }
   if (expired(state.payload, now)) return { paid: false, reason: 'expired', activatedAt }
-  if (revokedCode() === state.code) return { paid: false, reason: 'revoked', activatedAt }
   if (isTrialCode(state.payload)) {
     const gate = trialGate()
     if (gate === 'outdated') return { paid: false, reason: 'invalid', activatedAt }
@@ -212,21 +300,65 @@ export function can(cap: Capability): boolean {
 }
 
 // ============================================================
+// 启动重验
+// ============================================================
+
+/**
+ * 启动时真验一遍码（2026-11-28 与 Reader / Review 对齐）。
+ *
+ * 为什么非要有：`isPaid()` 是同步的，只能读已解析的 payload；如果不
+ * 重新验签，改 localStorage 里那份 payload 就能伪造授权。
+ *
+ * 失败处理与 Reader 同口径：
+ *   invalid / format / no-pubkey → 码是假的，清掉；
+ *   expired                     → 签名是真的，保留码只降级；
+ *   env-error                   → 码不动，但也不放行（verifyState = failed）。
+ */
+export async function revalidateLicense(): Promise<void> {
+  const code = currentLicenseCode()
+  if (!code) {
+    verifyState = 'ok'
+    return
+  }
+  const res = await verifyLicense(code, trustedNow())
+  if (res.ok) {
+    verifyState = 'ok'
+    return
+  }
+  if (res.reason === 'expired') {
+    verifyState = 'ok'
+    return
+  }
+  if (res.reason === 'invalid' || res.reason === 'format' || res.reason === 'no-pubkey') {
+    verifyState = 'failed'
+    commit(EMPTY)
+    return
+  }
+  verifyState = 'failed'
+}
+
+// ============================================================
 // 激活
 // ============================================================
 
 /**
  * 激活一枚码。
  *
- * 顺序不能换：先验签（离线、便宜、能分辨格式错），再核名单（联网、慢、
- * 拉不到就拒），最后才落状态。任何一步失败都不写存储——半吊子的状态比
- * 没状态更难排查。
+ * 顺序与 Reader / Review 完全一致：
+ *   本地判死 → 验签（可信时间）→ 联网核名单 → 试用版本门 → 落状态。
+ * 任何一步失败都不写存储——半吊子的状态比没状态更难排查。
  */
 export async function activateLicense(code: string): Promise<ActivateResult> {
   const clean = code.trim()
   if (!clean) return { ok: false, fail: 'format', message: t('lic.noCode') }
 
-  const checked = await verifyLicense(clean)
+  /* 本地已判死的码：断网也贴不回来，不必再等一次网络 */
+  if (revokedCode().trim() === clean) {
+    return { ok: false, fail: 'revoked', message: t('lic.err.revoked') }
+  }
+
+  /* 激活也走可信时间：先把系统时间调回到期日之前再贴码，高水位会拦住 */
+  const checked = await verifyLicense(clean, trustedNow())
   if (!checked.ok) {
     const fail: ActivateFail =
       checked.reason === 'expired'
@@ -238,13 +370,30 @@ export async function activateLicense(code: string): Promise<ActivateResult> {
   }
 
   const verdict = await checkRevoked(clean)
-  if (verdict === 'unknown') {
-    return { ok: false, fail: 'offline', message: t('lic.err.offline') }
-  }
   if (verdict === 'hit') {
     return { ok: false, fail: 'revoked', message: t('lic.err.revoked') }
   }
+  if (verdict === 'unknown') {
+    return {
+      ok: false,
+      fail: 'offline',
+      message:
+        revokedLastFailure() === 'offline' ? t('lic.err.offline') : t('lic.err.source'),
+    }
+  }
 
+  if (isTrialCode(checked.payload) && trialGate() !== 'none') {
+    return {
+      ok: false,
+      fail: 'invalid',
+      message:
+        trialGate() === 'outdated'
+          ? t('lic.outdated', { now: pluginVersion, latest: latestVersion })
+          : t('lic.needLatest'),
+    }
+  }
+
+  verifyState = 'ok'
   const state = commit({
     code: clean,
     payload: checked.payload ?? null,
@@ -254,12 +403,13 @@ export async function activateLicense(code: string): Promise<ActivateResult> {
 }
 
 /**
- * 重新核对已激活的码（启动时调一次）。
+ * 启动时核对：先真验签，再查停用名单。
  *
  * 名单命中 → `revoked` 模块会记下来，`isPaid()` 立刻变 false；解封后
  * 名单里没了也会跟着清。拉不到不动任何状态：没结论不等于已被封。
  */
 export async function refreshLicense(): Promise<void> {
+  await revalidateLicense()
   const code = currentLicenseCode()
   if (!code) return
   await checkRevoked(code)
@@ -269,6 +419,7 @@ export async function refreshLicense(): Promise<void> {
 
 export function _resetEntitlementForTests(): void {
   cached = null
+  verifyState = 'pending'
   pluginVersion = ''
   latestVersion = ''
 }
@@ -276,6 +427,7 @@ export function _resetEntitlementForTests(): void {
 export function _setEntitlementStorageForTests(s: LicenseStorage | null): void {
   storageOverride = s
   cached = null
+  verifyState = 'pending'
 }
 
 /** 把当前码直接标成已封（模拟名单命中，不联网） */

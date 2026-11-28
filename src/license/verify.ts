@@ -151,7 +151,7 @@ function dateText(ms: number): string {
 }
 
 /** 验一枚激活码。任何一步不过都给人话，不抛。 */
-export async function verifyLicense(code: string): Promise<LicenseCheck> {
+export async function verifyLicense(code: string, now: number = Date.now()): Promise<LicenseCheck> {
   if (!code.trim()) return { ok: false, reason: 'empty', message: t('lic.noCode') }
 
   const parsed = parseLicense(code)
@@ -182,7 +182,7 @@ export async function verifyLicense(code: string): Promise<LicenseCheck> {
     }
 
     const exp = parsed.payload.exp ?? 0
-    if (exp && Date.now() > exp) {
+    if (exp && now > exp) {
       return { ok: false, reason: 'expired', message: t('lic.expired', { date: dateText(exp) }) }
     }
 

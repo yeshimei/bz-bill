@@ -20,10 +20,10 @@ import type { Category, Rule } from '../core/model/types'
 import {
   activateLicense,
   getLicenseState,
-  isPaid,
+  licenseFacts,
   licenseTierText,
-  refreshLicense,
 } from '../license/entitlement'
+import { refreshRevoked, revokedCheckedAt, revokedLastFailure } from '../license/revoked'
 import type BzBillPlugin from '../main'
 import { AccountBalanceModal } from './account-balance-modal'
 import { confirmAction } from './confirm-modal'
@@ -52,6 +52,12 @@ export interface BzBillSettings {
   inboxAutoAi: boolean
   /** 截图/收据附件的库内目录 */
   attachmentDir: string
+  /** 已激活的码原文（data.json 是真相；localStorage 只是兜底） */
+  licenseKey: string
+  /** 激活时刻（毫秒，0 = 没激活过） */
+  licenseActivatedAt: number
+  /** 停用名单的本地标记（码 / 版本 / 核对时刻）；形状由 license/revoked 解释 */
+  revokedMark: unknown
 }
 
 export const DEFAULT_SETTINGS: BzBillSettings = {
@@ -65,6 +71,9 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   inboxDir: 'bz-bill-inbox',
   inboxAutoAi: false,
   attachmentDir: 'bz-bill-attachments',
+  licenseKey: '',
+  licenseActivatedAt: 0,
+  revokedMark: null,
 }
 
 export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): void {
@@ -572,6 +581,13 @@ function flatCategoryOptions(plugin: BzBillPlugin): { value: string; label: stri
   return out
 }
 
+/** 核对时刻：本地时区的「YYYY-MM-DD HH:mm」，不显示秒 */
+function checkedAtText(ms: number): string {
+  const d = new Date(ms)
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 /**
  * 授权：当前档位 + 激活码输入 + 重新核对。
  *
@@ -583,7 +599,26 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin): void {
   card.createDiv({ cls: 'bz-set-note', text: t('settings.license.note') })
 
   const state = getLicenseState()
-  const revoked = state.code !== '' && state.payload !== null && !isPaid()
+  /* 只有「名单命中」才叫停用；过期 / 试用版本不符都别吓用户（2026-11-28） */
+  const revoked = licenseFacts().reason === 'revoked'
+
+  /** 核对一次并给出人话；失败时按「本机没网」/「源不可达」分开说 */
+  const recheck = async (): Promise<void> => {
+    const code = getLicenseState().code
+    if (!code) return
+    const verdict = await refreshRevoked(code, { force: true })
+    if (verdict === 'hit') new Notice(t('notice.license.revoked'))
+    else if (verdict === 'clear') new Notice(t('notice.license.rechecked'))
+    else
+      new Notice(
+        t(
+          revokedLastFailure() === 'offline'
+            ? 'notice.license.recheckOffline'
+            : 'notice.license.recheckSource',
+        ),
+      )
+    renderSettings(container, plugin)
+  }
 
   new Setting(card)
     .setName(t('settings.license.tier.name'))
@@ -591,10 +626,37 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin): void {
     .addButton((btn) => {
       btn.setButtonText(t('settings.license.refresh')).onClick(async () => {
         btn.setDisabled(true)
-        await refreshLicense()
-        renderSettings(container, plugin)
+        await recheck()
+        btn.setDisabled(false)
       })
     })
+
+  /* 上次核对（2026-11-28）：封 / 解封不是立刻可见，用户需要知道最后一次
+     成功拉到名单是什么时候；失败时把原因写清，并在原地给一枚重试。 */
+  if (state.code) {
+    const row = new Setting(card).setName(t('settings.license.lastCheck'))
+    const at = revokedCheckedAt()
+    const fail = revokedLastFailure()
+    const when = at
+      ? t('settings.license.checkedAt', { time: checkedAtText(at) })
+      : t('settings.license.checkedNever')
+    row.setDesc(
+      fail
+        ? `${when} · ${t(
+            fail === 'offline' ? 'settings.license.fail.offline' : 'settings.license.fail.source',
+          )}`
+        : when,
+    )
+    if (fail) {
+      row.addButton((btn) => {
+        btn.setButtonText(t('settings.license.retry')).onClick(async () => {
+          btn.setDisabled(true)
+          await recheck()
+          btn.setDisabled(false)
+        })
+      })
+    }
+  }
 
   let draft = state.code
   new Setting(card)

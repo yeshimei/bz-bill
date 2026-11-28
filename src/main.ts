@@ -39,8 +39,12 @@ import type { BackupResult, RestoreResult } from './platform/obsidian-backup'
 import { hostLanguageCode, initLocale } from './i18n/index'
 import { categoryDisplayName } from './i18n/labels'
 import { t } from './i18n/strings'
-import { refreshLicense, setEntitlementVersions } from './license/entitlement'
-import { setRevokedHttp } from './license/revoked'
+import {
+  refreshLicense,
+  setEntitlementVersions,
+  setLicenseBackend,
+} from './license/entitlement'
+import { setRevokedBackend, setRevokedHttp } from './license/revoked'
 import { createRevokedHttp } from './platform/license-http'
 import { EntryModal } from './ui/entry-modal'
 import { ImportPreviewModal, type ImportChoice } from './ui/import-preview-modal'
@@ -117,11 +121,31 @@ export default class BzBillPlugin extends Plugin {
 
   override async onload(): Promise<void> {
     await this.loadSettings()
+    // 授权只落码原文：data.json 是真相，localStorage 只是换机 / 清缓存后的兜底
+    setLicenseBackend({
+      read: () => ({
+        code: this.settings.licenseKey,
+        activatedAt: this.settings.licenseActivatedAt,
+      }),
+      write: (raw) => {
+        this.settings.licenseKey = raw.code
+        this.settings.licenseActivatedAt = raw.activatedAt
+        void this.saveSettings()
+      },
+    })
     // 界面文案在渲染时现取，必须在建任何视图之前把语言定下来
     initLocale(this.settings.language, hostLanguageCode())
 
     // 停用名单要联网核对：core 不碰 obsidian，真正的 requestUrl 在平台层注入
     setRevokedHttp(createRevokedHttp())
+    /* 停用标记也落正式数据：只清 localStorage 不该让「已判死」消失 */
+    setRevokedBackend({
+      read: () => this.settings.revokedMark,
+      write: (raw) => {
+        this.settings.revokedMark = raw
+        void this.saveSettings()
+      },
+    })
     setEntitlementVersions(this.manifest.version)
     // 启动时核对一次（24 小时内不重复）。拉不到就放着，不能因此把人降级
     void refreshLicense()

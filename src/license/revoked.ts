@@ -14,6 +14,7 @@
  */
 
 import { b64urlToBytes, parseLicense, verifySignedBytes } from './verify'
+import { BUILTIN_REVOKED_IDS, BUILTIN_REVOKED_UPDATED_AT } from './revoked-builtin'
 
 /** 两条下载通道：GitHub raw 主源、码云 raw 国内直连 */
 export const REVOKED_URLS: readonly string[] = [
@@ -48,13 +49,60 @@ export interface RevokedDoc {
   ids: string[]
   hashes: string[]
   sig: string
+  /** 签名覆盖的原文数组（2026-11-28，与 Reader / Review 同口径） */
+  signIds?: string[]
+  signHashes?: string[]
 }
 
-/** 拉一条 URL 的文本；null = 拉不到 */
-export type RevokedHttp = (url: string, timeoutMs: number) => Promise<string | null>
+/** 拉一条 URL 的文本；对象 = 明确失败原因；null = 没拿到 */
+export type RevokedHttp = (
+  url: string,
+  timeoutMs: number,
+) => Promise<string | RevokedHttpError | null>
 
 /** clear = 名单拉到了且没有这枚码；hit = 命中；unknown = 没拉到 / 验签不过 / 旧名单；skipped = 24 小时内已经查过 */
 export type RevokedVerdict = 'clear' | 'hit' | 'unknown' | 'skipped'
+
+/** 拉取失败的结构化原因：offline = 本机没网；source = 源回了但不可用 / 超时 */
+export type RevokedFail = 'offline' | 'source'
+
+export interface RevokedHttpError {
+  error: RevokedFail
+}
+
+/** 上次核对失败的原因（内存态，设置页用）；核对成功即清零 */
+let lastFailure: RevokedFail | null = null
+
+export function revokedLastFailure(): RevokedFail | null {
+  return lastFailure
+}
+
+/** 本机是否明确处于断网状态（拿不到浏览器 API 就当没断） */
+function offlineNow(): boolean {
+  try {
+    return typeof navigator !== 'undefined' && navigator.onLine === false
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 把请求异常归成「本机没网」或「源不可达」。
+ *
+ * 只认明确的断网错误码；其余一律算源的问题——宁可让用户看「源不可达」，
+ * 也不要在有网时冤枉他的网络。宿主下载层（platform/license-http）也用它。
+ */
+export function revokedFailureOf(error: unknown): RevokedFail {
+  const msg = error instanceof Error ? `${error.name} ${error.message}` : String(error)
+  if (
+    /ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ENOTFOUND|EAI_AGAIN|ERR_NETWORK_CHANGED|ERR_ADDRESS_UNREACHABLE|ERR_PROXY_CONNECTION_FAILED/i.test(
+      msg,
+    )
+  ) {
+    return 'offline'
+  }
+  return offlineNow() ? 'offline' : 'source'
+}
 
 interface State {
   /** 已被判死的码原文；空 = 没有 */
@@ -90,29 +138,68 @@ function store(): LicenseStorage | null {
 let cached: State | null = null
 let inflight: Promise<RevokedVerdict> | null = null
 
+/**
+ * 正式存储后端（2026-11-28）：指向 data.json，与授权状态同口径。
+ *
+ * 只清 localStorage 不该让「已判死」这件事消失：换机、清缓存、同步时
+ * 至少还有一份正式数据。宿主启动时注入；纯函数测试传 null 退回 localStorage。
+ */
+export interface RevokedBackend {
+  read(): unknown
+  write(raw: { code: string; at: number; checkedAt: number; deadAt: number }): void
+}
+
+let backend: RevokedBackend | null = null
+
+export function setRevokedBackend(b: RevokedBackend | null): void {
+  backend = b
+  cached = null
+}
+
 /* ── 本地状态 ─────────────────────────────────────────────── */
 
+function stateOf(o: Partial<State> | null | undefined): State {
+  return {
+    code: typeof o?.code === 'string' ? o.code : '',
+    at: typeof o?.at === 'number' && Number.isFinite(o.at) && o.at > 0 ? o.at : 0,
+    checkedAt:
+      typeof o?.checkedAt === 'number' && Number.isFinite(o.checkedAt) && o.checkedAt > 0
+        ? o.checkedAt
+        : 0,
+    deadAt:
+      typeof o?.deadAt === 'number' && Number.isFinite(o.deadAt) && o.deadAt > 0 ? o.deadAt : 0,
+  }
+}
+
 function readState(): State {
+  /* 先读 data.json：它是真相，localStorage 只是换机 / 清缓存后的兜底 */
+  try {
+    const raw = backend?.read()
+    /* 对象即真相（哪怕是全零：那表示已清空，不能让旧 localStorage 复活） */
+    if (raw && typeof raw === 'object') return stateOf(raw as Partial<State>)
+  } catch {
+    /* 读文件失败：退回 localStorage */
+  }
   try {
     const raw = store()?.getItem(REVOKED_STATE_KEY)
     if (!raw) return EMPTY
-    const o = JSON.parse(raw) as Partial<State> | null
-    return {
-      code: typeof o?.code === 'string' ? o.code : '',
-      at: typeof o?.at === 'number' && Number.isFinite(o.at) && o.at > 0 ? o.at : 0,
-      checkedAt:
-        typeof o?.checkedAt === 'number' && Number.isFinite(o.checkedAt) && o.checkedAt > 0
-          ? o.checkedAt
-          : 0,
-      deadAt:
-        typeof o?.deadAt === 'number' && Number.isFinite(o.deadAt) && o.deadAt > 0 ? o.deadAt : 0,
-    }
+    return stateOf(JSON.parse(raw) as Partial<State> | null)
   } catch {
     return EMPTY
   }
 }
 
 function writeState(s: State): void {
+  try {
+    backend?.write({
+      code: s.code,
+      at: s.at,
+      checkedAt: s.checkedAt,
+      deadAt: s.deadAt,
+    })
+  } catch {
+    /* 宿主写内存失败不该拦住判定 */
+  }
   try {
     store()?.setItem(REVOKED_STATE_KEY, JSON.stringify(s))
   } catch {
@@ -181,10 +268,11 @@ export function clearRevoked(): void {
  * 验签时用大写重算就永远过不去。
  */
 export function revokedSignText(
-  doc: Pick<RevokedDoc, 'v' | 'updatedAt' | 'ids' | 'hashes'>,
+  doc: Pick<RevokedDoc, 'v' | 'updatedAt' | 'ids' | 'hashes' | 'signIds' | 'signHashes'>,
 ): string {
-  const ids = doc.ids.map((x) => x.trim().toUpperCase()).sort()
-  const hashes = doc.hashes.map((x) => x.trim().toLowerCase()).sort()
+  /* 验签用原文数组：过滤只用于匹配（2026-11-28） */
+  const ids = (doc.signIds ?? doc.ids).map((x) => x.trim().toUpperCase()).sort()
+  const hashes = (doc.signHashes ?? doc.hashes).map((x) => x.trim().toLowerCase()).sort()
   return ['bzr-revoked', String(doc.v), String(doc.updatedAt), ids.join(','), hashes.join(',')].join(
     '\n',
   )
@@ -219,21 +307,25 @@ export function parseRevoked(raw: unknown): RevokedDoc | null {
   if (!Array.isArray(o.ids) || !Array.isArray(o.hashes)) return null
   if (typeof o.sig !== 'string' || !o.sig) return null
 
-  const ids: string[] = []
+  const signIds: string[] = []
   for (const x of o.ids) {
-    if (typeof x !== 'string') continue
-    const id = x.trim().toUpperCase()
+    if (typeof x === 'string') signIds.push(x.trim().toUpperCase())
+  }
+  const ids: string[] = []
+  for (const id of signIds) {
     if (!ID_RE.test(id) || ids.includes(id)) continue
     ids.push(id)
   }
-  const hashes: string[] = []
+  const signHashes: string[] = []
   for (const x of o.hashes) {
-    if (typeof x !== 'string') continue
-    const h = x.trim().toLowerCase()
+    if (typeof x === 'string') signHashes.push(x.trim().toLowerCase())
+  }
+  const hashes: string[] = []
+  for (const h of signHashes) {
     if (!HASH_RE.test(h) || hashes.includes(h)) continue
     hashes.push(h)
   }
-  return { v: 1, updatedAt: o.updatedAt, ids, hashes, sig: o.sig }
+  return { v: 1, updatedAt: o.updatedAt, ids, hashes, sig: o.sig, signIds, signHashes }
 }
 
 /** 验签。任何异常都算「不过」，不能把「验不了」当成「验过了」 */
@@ -263,6 +355,21 @@ export async function revokedHit(code: string, doc: RevokedDoc): Promise<boolean
   return doc.hashes.includes(await codeHash(code))
 }
 
+/**
+ * 内置名单命中（离线兜底，与 Reader / Review 同口径）。
+ *
+ * 断网、清 localStorage、屏蔽两个域名都绕不过它；设备联网拿到不早于
+ * `BUILTIN_REVOKED_UPDATED_AT` 的线上名单后自动让位（解封出口）。
+ */
+export function builtinRevokedHit(code: string): boolean {
+  if (!BUILTIN_REVOKED_UPDATED_AT) return false
+  if (revokedSeenAt() >= BUILTIN_REVOKED_UPDATED_AT) return false
+  const payload = parseLicense(code)?.payload
+  const id = typeof payload?.id === 'string' ? payload.id.trim().toUpperCase() : ''
+  if (!id) return false
+  return BUILTIN_REVOKED_IDS.includes(id)
+}
+
 /* ── 拉取 ─────────────────────────────────────────────────── */
 
 /** `?t=` 破缓存：两个域名各自会缓存一份，旧名单会把已封的码救活 */
@@ -287,17 +394,34 @@ let http: RevokedHttp = async () => null
  * 且 `updatedAt` 最大的那一份。
  */
 async function pull(timeoutMs: number): Promise<RevokedDoc | null> {
-  const texts = await Promise.all(
-    REVOKED_URLS.map((u) => http(bust(u), timeoutMs).catch(() => null)),
+  const results = await Promise.all(
+    REVOKED_URLS.map((u) =>
+      http(bust(u), timeoutMs).catch((error: unknown) => ({ error: revokedFailureOf(error) })),
+    ),
   )
+  let sawOffline = false
+  let sawSource = false
   let best: RevokedDoc | null = null
-  for (const text of texts) {
-    if (text == null) continue
-    const doc = parseRevoked(text)
-    if (!doc) continue
-    if (!(await verifyRevoked(doc))) continue
-    if (!best || doc.updatedAt > best.updatedAt) best = doc
+  for (const result of results) {
+    if (typeof result === 'string') {
+      const doc = parseRevoked(result)
+      if (!doc) {
+        sawSource = true
+        continue
+      }
+      if (!(await verifyRevoked(doc))) {
+        sawSource = true
+        continue
+      }
+      if (!best || doc.updatedAt > best.updatedAt) best = doc
+    } else if (result?.error === 'offline') {
+      sawOffline = true
+    } else {
+      sawSource = true
+    }
   }
+  /* 只有「所有源都明确报断网」才归到本机；混着超时 / 坏数据就是源的问题 */
+  lastFailure = best ? null : sawOffline && !sawSource ? 'offline' : 'source'
   return best
 }
 
@@ -322,7 +446,10 @@ export async function checkRevoked(
 
   const seen = revokedSeenAt()
   /* 旧名单：拿一份几天前的合法名单回来就能让已封的码复活，直接丢掉 */
-  if (doc.updatedAt < seen) return 'unknown'
+  if (doc.updatedAt < seen) {
+    lastFailure = 'source'
+    return 'unknown'
+  }
 
   /* 拉到可用的名单 = 这次核对成功：版本号与「上次核对时间」一起更新。
      24 小时节流只看 checkedAt，所以失败（网络/验签/旧名单）不会把下一次
@@ -373,6 +500,7 @@ export function _resetRevokedForTests(): void {
   cached = null
   inflight = null
   http = async () => null
+  lastFailure = null
 }
 
 /** 换掉 HTTP 通道（传 null 恢复「没有网络」） */

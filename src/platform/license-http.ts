@@ -4,29 +4,44 @@
  * core 的 `license/revoked` 不 import obsidian，所以真正的 `requestUrl`
  * 在这里注入。为什么不用 `fetch`：Obsidian 渲染进程有 CORS 限制，GitHub raw
  * 与码云 raw 都不带 CORS 头，`fetch` 会被浏览器拦掉；`requestUrl` 走主进程。
+ *
+ * 失败要分两种（2026-11-28）：本机没网 / 源不可达。设置页对这两句话给的
+ * 下一步完全不同，所以这里不吞掉异常，交给 `revokedFailureOf` 归类。
  */
 
 import { requestUrl } from 'obsidian'
 
-import type { RevokedHttp } from '../license/revoked'
+import {
+  revokedFailureOf,
+  type RevokedHttp,
+  type RevokedHttpError,
+} from '../license/revoked'
 
-/** 拉一条 URL 的文本；超时、非 2xx、抛错一律返回 null（= 这次没结论） */
+/** 拉一条 URL 的文本；对象 = 失败原因；null = 没拿到（保留给「没有网络」的默认通道） */
 export function createRevokedHttp(): RevokedHttp {
-  return async (url: string, timeoutMs: number): Promise<string | null> => {
+  return async (url: string, timeoutMs: number): Promise<string | RevokedHttpError | null> => {
     let timer: ReturnType<typeof setTimeout> | null = null
     try {
-      const timeout = new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), timeoutMs)
+      /* 超时算源不可达：本机没网时通常直接报错，不会拖满超时 */
+      const timeout = new Promise<RevokedHttpError>((resolve) => {
+        timer = setTimeout(() => resolve({ error: 'source' }), timeoutMs)
       })
       const req = requestUrl({ url, method: 'GET', throw: false })
         .then((resp) => {
-          if (!resp || resp.status < 200 || resp.status >= 300) return null
+          if (!resp || resp.status < 200 || resp.status >= 300) {
+            return {
+              error:
+                typeof navigator !== 'undefined' && navigator.onLine === false
+                  ? ('offline' as const)
+                  : ('source' as const),
+            }
+          }
           return resp.text
         })
-        .catch(() => null)
+        .catch((error: unknown) => ({ error: revokedFailureOf(error) }))
       return await Promise.race([req, timeout])
-    } catch {
-      return null
+    } catch (error) {
+      return { error: revokedFailureOf(error) }
     } finally {
       if (timer !== null) clearTimeout(timer)
     }
