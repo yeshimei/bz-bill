@@ -15,12 +15,18 @@
 
 import { b64urlToBytes, parseLicense, verifySignedBytes } from './verify'
 import { BUILTIN_REVOKED_IDS, BUILTIN_REVOKED_UPDATED_AT } from './revoked-builtin'
+import { TIMEOUT_JSON_MS, proxyUrl } from './remote-source'
 
-/** 两条下载通道：GitHub raw 主源、码云 raw 国内直连 */
-export const REVOKED_URLS: readonly string[] = [
-  'https://raw.githubusercontent.com/yeshimei/bz-bill/master/docs/revoked.json',
-  'https://gitee.com/ntbl/bz-bill/raw/master/docs/revoked.json',
-]
+/**
+ * 三条下载通道，顺序即优先级：GitHub raw 主源 → GitHub 反代 → 码云 raw。
+ *
+ * 与另外两个插件（bz Reader / bz Review）同一套。国内直连 GitHub raw 常
+ * 失败，只有两源时一次启动能卡十几秒；反代补上中间那一段。
+ */
+const GITHUB_RAW = 'https://raw.githubusercontent.com/yeshimei/bz-bill/master/docs/revoked.json'
+const GITEE_RAW = 'https://gitee.com/ntbl/bz-bill/raw/master/docs/revoked.json'
+
+export const REVOKED_URLS: readonly string[] = [GITHUB_RAW, proxyUrl(GITHUB_RAW), GITEE_RAW]
 
 /** 本地状态键。带版本号：将来换结构时老状态自动作废 */
 export const REVOKED_STATE_KEY = 'bz-bill:revoked:v1'
@@ -28,16 +34,16 @@ export const REVOKED_STATE_KEY = 'bz-bill:revoked:v1'
 /**
  * 自动核对的间隔：只在启动时查一次，**24 小时内不重复**。
  *
- * 反复启停 Obsidian、切库、插件重载都不该把两个 CDN 当接口刷。用户想立刻
+ * 反复启停 Obsidian、切库、插件重载都不该把三条 CDN 当接口刷。用户想立刻
  * 生效就点设置页那枚「核对」——那条路 force，不走这个间隔。
  */
 export const REVOKED_CHECK_GAP_MS = 24 * 60 * 60 * 1000
 
 /** 激活时等名单的上限。激活是用户主动等待，可以比后台宽 */
-export const REVOKED_ACTIVATE_TIMEOUT_MS = 8_000
+export const REVOKED_ACTIVATE_TIMEOUT_MS = TIMEOUT_JSON_MS
 
 /** 后台拉取的超时。拉不到不打扰任何人 */
-const FETCH_TIMEOUT_MS = 4_000
+const FETCH_TIMEOUT_MS = TIMEOUT_JSON_MS
 
 /** 老码摘要长度（sha256 十六进制前 16 位 = 64 bit，够防撞） */
 const HASH_LEN = 16
@@ -387,7 +393,7 @@ function bust(url: string): string {
 let http: RevokedHttp = async () => null
 
 /**
- * 两个源并发，都拿回来再挑。
+ * 三条源并发，都拿回来再挑。
  *
  * 不走「先回者胜」：停用名单的正确性比速度重要——若一个源被污染成旧名单
  * （或一份伪造的旧内容），先回者胜会把已封的码放出来。这里只认验签通过
@@ -430,7 +436,7 @@ async function pull(timeoutMs: number): Promise<RevokedDoc | null> {
 /**
  * 拉一次名单并判定这枚码。**激活入口用它，不节流**。
  *
- * unknown 的语义是「这次没结论」，不是「这枚码有问题」：网络挂了、两个源
+ * unknown 的语义是「这次没结论」，不是「这枚码有问题」：网络挂了、三条源
  * 都没回、验签不过、拿到的比本地见过的还旧——全都归这里。调用方按「必须
  * 联网」处理，但不要在界面上说「码无效」。
  */

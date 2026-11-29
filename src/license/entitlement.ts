@@ -18,6 +18,7 @@
  */
 
 import { locale, t } from '../i18n/strings'
+import { compareVersions } from '../core/version'
 import { checkRevoked, builtinRevokedHit, markRevoked, revokedCode, revokedLastFailure } from './revoked'
 import { isTrialCode, parseLicense, verifyLicense, type LicensePayload } from './verify'
 import { trustedNow } from './trusted-clock'
@@ -192,13 +193,12 @@ function expired(payload: LicensePayload | null, now = Date.now()): boolean {
  * 说明用户还停在旧版。买断 / 赞助人码永远不受影响。
  *
  * 拿不到最新版号时返回 'unknown'，**同样不放行**——与 Reader / Review
- * 同口径。Bill 目前在首个 Release 之前不发放试用码，所以这条不会误伤
- * 已付费用户；等有了更新检查再开试用。
+ * 同口径。版本号按段比而不是按字符串比：`0.0.10` 会被字符串判成比
+ * `0.0.9` 旧，那样升到新版的人反而进不来。
  */
 function trialGate(): 'none' | 'outdated' | 'unknown' {
   if (!latestVersion || !pluginVersion) return 'unknown'
-  if (latestVersion === pluginVersion) return 'none'
-  return 'outdated'
+  return compareVersions(latestVersion, pluginVersion) > 0 ? 'outdated' : 'none'
 }
 
 /** 这枚码现在算不算付费版 */

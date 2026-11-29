@@ -45,7 +45,11 @@ import {
   setLicenseBackend,
 } from './license/entitlement'
 import { setRevokedBackend, setRevokedHttp } from './license/revoked'
+import { ensureLatestVersion } from './license/plugin-update'
+import { probeSources } from './license/remote-source'
 import { createRevokedHttp } from './platform/license-http'
+import { refreshChangelog } from './data/changelog'
+import { refreshPatrons } from './data/patrons'
 import { EntryModal } from './ui/entry-modal'
 import { ImportPreviewModal, type ImportChoice } from './ui/import-preview-modal'
 import type { PaneId } from './ui/pane'
@@ -149,6 +153,26 @@ export default class BzBillPlugin extends Plugin {
     setEntitlementVersions(this.manifest.version)
     // 启动时核对一次（24 小时内不重复）。拉不到就放着，不能因此把人降级
     void refreshLicense()
+
+    /* 三源探活：后台并发跑一次，不挡首屏。10 分钟内重复调用直接返回，
+       结果只用来「先试哪条源」，不影响功能有没有。 */
+    void probeSources()
+    /* 支持者名单与更新日志：24 小时内成功拉到过就直接用缓存，不再发请求；
+       没拉到（断网 / 三条源都不通）什么都不写，下次启动接着试。 */
+    void refreshPatrons()
+    void refreshChangelog()
+    /* 更新检查：24 小时最多查一次，有新版就出提示条，失败静默。
+       拿到线上版本号后回灌给授权层——试用码的版本门要用它判「是不是最新版」。 */
+    void ensureLatestVersion().then((latest) => {
+      if (!latest) return
+      setEntitlementVersions(this.manifest.version, latest)
+      /* 提示条是外壳渲染时算的，而这次检查多半回来得比渲染晚：
+         逐窗补插一条，否则用户得等下次开窗才知道有新版本。 */
+      for (const leaf of this.app.workspace.getLeavesOfType(SHELL_VIEW_TYPE)) {
+        const view = leaf.view
+        if (view instanceof ShellView) view.showUpdateBar()
+      }
+    })
 
     this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
 

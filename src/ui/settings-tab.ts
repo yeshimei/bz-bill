@@ -24,8 +24,11 @@ import {
   licenseTierText,
 } from '../license/entitlement'
 import { refreshRevoked, revokedCheckedAt, revokedLastFailure } from '../license/revoked'
+import { checkLatestVersionNow, hasUpdate, readUpdateState } from '../license/plugin-update'
 import type BzBillPlugin from '../main'
 import { AccountBalanceModal } from './account-balance-modal'
+import { ChangelogModal } from './changelog-modal'
+import { SupportModal } from './support-modal'
 import { confirmAction } from './confirm-modal'
 import { formatCents } from './format'
 import { Pane, type ShellHost } from './pane'
@@ -407,6 +410,78 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         })
     })
   danger.setClass('bz-set-danger')
+
+  renderAbout(container, plugin)
+}
+
+/**
+ * 关于：版本、更新日志、支持者名单。
+ *
+ * 三件事收在同一个分区里，与 bz Reader 的「关于」组同一套：
+ *   · 当前版本常显；联网查到过最新版就一起写出来，用户不用点也知道差几版；
+ *   · 「检查更新」是用户主动要最新结果，跳过 24 小时节流，失败也要说话
+ *     （自动检查那条路是静默的，两件事不能混）；
+ *   · 日志与名单都是弹窗，打开时各自静默刷一次。
+ */
+function renderAbout(container: HTMLElement, plugin: BzBillPlugin): void {
+  container.createEl('h3', { text: t('settings.section.about') })
+  const box = container.createDiv({ cls: 'bz-set-card' })
+
+  const current = plugin.manifest.version
+  const state = readUpdateState()
+
+  /** 一句「现在是什么版本」：查到过线上版本号就连它一起写 */
+  const versionDesc = (): string => {
+    const latest = state.latest.trim()
+    if (!latest) return t('about.version.only', { now: current })
+    if (hasUpdate(current, latest)) return t('about.version.newer', { now: current, latest })
+    return t('about.version.latest', { now: current, latest })
+  }
+
+  new Setting(box)
+    .setName(t('about.version.name'))
+    .setDesc(versionDesc())
+    .addButton((btn) => {
+      btn.setButtonText(t('about.check')).onClick(async () => {
+        btn.setDisabled(true)
+        btn.setButtonText(t('about.checking'))
+        try {
+          const latest = await checkLatestVersionNow()
+          if (!latest) {
+            new Notice(t('about.checkFailed'))
+            return
+          }
+          new Notice(
+            hasUpdate(current, latest)
+              ? t('about.checkNew', { latest })
+              : t('about.checkOk', { now: current }),
+          )
+        } finally {
+          btn.setDisabled(false)
+          btn.setButtonText(t('about.check'))
+        }
+        /* 重绘整页：版本描述要用刚查到的新数字，不能停在旧值上 */
+        renderSettings(container, plugin)
+      })
+    })
+
+  new Setting(box)
+    .setName(t('about.changelog.name'))
+    .setDesc(t('about.changelog.desc'))
+    .addButton((btn) => {
+      btn.setButtonText(t('about.open')).onClick(() => {
+        new ChangelogModal(plugin.app).open()
+      })
+    })
+
+  new Setting(box)
+    .setName(t('about.support.name'))
+    .setDesc(t('about.support.desc'))
+    .addButton((btn) => {
+      btn.setButtonText(t('about.open')).onClick(() => {
+        new SupportModal(plugin.app).open()
+      })
+    })
 }
 
 export class SettingsPane extends Pane {

@@ -11,6 +11,8 @@
 .bz-entry,
 .bz-settings,
 .bz-shell,
+.bz-log,
+.bz-sup,
 .modal.bz-confirm-modal,
 .bz-confirm {
   --bz-paper: var(--background-primary);
@@ -69,6 +71,8 @@
 .theme-dark .bz-entry,
 .theme-dark .bz-settings,
 .theme-dark .bz-shell,
+.theme-dark .bz-log,
+.theme-dark .bz-sup,
 .theme-dark .modal.bz-confirm-modal,
 .theme-dark .bz-confirm {
   /* 深墨绿在暗色底上看不清，换浅薄荷；其余颜色跟随主题，这里不重复定义 */
@@ -5554,5 +5558,457 @@ button.bz-year-month-enter {
 
   .bz-year-bars {
     gap: 3px;
+  }
+}
+
+/* ==========================================================================
+   更新提示条
+   顶栏下面一条细提示：有新版本时才出现，否则连元素都不建（不占高度）。
+   底色用 accent-soft 而不是整块 accent：它是提示，不是主按钮。
+   ========================================================================== */
+
+.bz-updbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px clamp(14px, 2.4vw, 24px);
+  background: var(--bz-accent-soft);
+  border-bottom: 1px solid var(--bz-line);
+  color: var(--bz-ink);
+}
+
+.bz-updbar-txt {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.bz-updbar-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.bz-updbar-now {
+  font-size: 12px;
+  color: var(--bz-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-updbar-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+/* 「忽略」是三级动作：不加背景，免得和「去下载」抢注意力 */
+.bz-updbar-ignore {
+  background: transparent;
+  border-color: transparent;
+  color: var(--bz-muted);
+}
+
+.bz-updbar-ignore:hover {
+  background: var(--bz-surface-soft);
+  color: var(--bz-ink);
+}
+
+/* ==========================================================================
+   更新日志弹窗
+   版式照 bz Reader 的日志窗：抬头一句 kicker，下面按版本竖排，
+   每版三段（新增 / 改进 / 修复），每条左边一枚域名小标签。
+   ========================================================================== */
+
+/* 与支持弹窗同一个坑：列表长了会把「知道了」顶到弹窗外面。
+   整窗纵向 flex，列表自己滚，页脚常驻。 */
+.bz-log {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(85vh - 96px);
+  overflow: hidden;
+  color: var(--bz-ink);
+}
+
+.bz-log-head {
+  flex: 0 0 auto;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--bz-line);
+  margin-bottom: 4px;
+}
+
+.bz-log-kicker {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--bz-muted);
+}
+
+.bz-log-title {
+  margin-top: 4px;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.bz-log-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin-top: 6px;
+}
+
+.bz-log-rel {
+  padding: 14px 0 6px;
+  border-bottom: 1px solid var(--bz-line);
+}
+
+.bz-log-rel:last-child {
+  border-bottom: none;
+}
+
+.bz-log-rel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.bz-log-ver {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--bz-accent);
+}
+
+.bz-log-date {
+  font-size: 12px;
+  color: var(--bz-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-log-sec {
+  margin-top: 10px;
+}
+
+.bz-log-sec-label {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bz-faint);
+  margin-bottom: 4px;
+}
+
+.bz-log-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bz-log-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  margin: 0;
+  padding: 0;
+}
+
+.bz-log-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bz-accent-soft);
+  color: var(--bz-accent);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bz-log-text {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--bz-ink);
+  word-break: break-word;
+}
+
+/* 行内链接做成文字按钮：<a> 会被 Obsidian 交给阅读视图，移动端常点了没反应 */
+.bz-log-link {
+  margin-left: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--bz-accent);
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.bz-log-link:hover {
+  color: var(--bz-accent-deep);
+  background: none;
+}
+
+.bz-log-note {
+  padding: 26px 0;
+  text-align: center;
+  color: var(--bz-muted);
+  font-size: 13px;
+}
+
+.bz-log-note-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.bz-log-foot {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 14px;
+}
+
+/* ==========================================================================
+   支持作者弹窗（含支持者名单）
+   ========================================================================== */
+
+/* 整窗改成纵向 flex：名单区自己滚，页脚必须常驻可见。
+   2026-11-29 真机抓到的坑：只给名单区 max-height，其余块照旧撑高，
+   合计比弹窗高 59px，页脚的「知道了」直接被顶到弹窗外面——单测看不出来。 */
+.bz-sup {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(85vh - 96px);
+  overflow: hidden;
+}
+
+.bz-sup-hd {
+  flex: 0 0 auto;
+  padding-bottom: 12px;
+}
+
+.bz-sup-kicker {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--bz-muted);
+}
+
+.bz-sup-lead {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--bz-ink);
+}
+
+.bz-sup-code {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 0 16px;
+  border-bottom: 1px solid var(--bz-line);
+}
+
+.bz-sup-code-box {
+  width: 132px;
+  height: 132px;
+  padding: 5px;
+  border-radius: var(--bz-r-md);
+  border: 1px solid var(--bz-line);
+  background: #ffffff;
+  box-shadow: var(--bz-shadow-sm);
+}
+
+.bz-sup-qr {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  border-radius: 4px;
+}
+
+.bz-sup-ways {
+  margin: 0;
+  font-size: 12px;
+  color: var(--bz-muted);
+}
+
+.bz-sup-exits {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* 分隔点：不可点，只把两条支持路径隔开 */
+.bz-sup-exit-sep {
+  color: var(--bz-faint);
+  font-size: 12px;
+  user-select: none;
+}
+
+.bz-sup-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 0 0;
+}
+
+.bz-sup-list-hd {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--bz-line);
+}
+
+.bz-sup-list-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bz-sup-count {
+  font-size: 12px;
+  color: var(--bz-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-sup-list-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.bz-sup-names {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.bz-sup-item {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 6px;
+  align-items: start;
+  padding: 9px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--bz-line);
+}
+
+.bz-sup-item:last-child {
+  border-bottom: none;
+}
+
+.bz-sup-no {
+  font-size: 11px;
+  line-height: 1.9;
+  color: var(--bz-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-sup-who-col {
+  min-width: 0;
+}
+
+.bz-sup-who-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bz-sup-who {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--bz-ink);
+  word-break: break-word;
+}
+
+.bz-sup-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--bz-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-sup-amt {
+  color: var(--bz-accent);
+}
+
+.bz-sup-msg {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--bz-muted);
+  word-break: break-word;
+}
+
+.bz-sup-empty {
+  padding: 26px 0;
+  text-align: center;
+  color: var(--bz-muted);
+  font-size: 13px;
+}
+
+.bz-sup-empty-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.bz-sup-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  margin-top: 12px;
+  border-top: 1px solid var(--bz-line);
+}
+
+.bz-sup-note {
+  font-size: 12px;
+  color: var(--bz-muted);
+}
+
+@media (max-width: 760px) {
+  .bz-updbar {
+    gap: 8px;
+  }
+
+  .bz-updbar-acts {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .bz-sup-code-box {
+    width: 112px;
+    height: 112px;
+  }
+
+  .bz-sup {
+    max-height: calc(100vh - 140px);
   }
 }

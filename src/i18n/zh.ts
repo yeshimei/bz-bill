@@ -1024,6 +1024,59 @@ export const ZH = {
   'settings.license.activating': '正在联网核对…',
   'settings.license.revokedNote': '这枚码已被停用，已降回基础版。',
   'settings.license.failed': '激活失败：{reason}',
+
+  // ── 设置页 · 关于 ───────────────────────────────────────
+  'settings.section.about': '关于',
+  'about.version.name': '插件版本',
+  'about.version.only': '当前 v{now}',
+  'about.version.newer': '当前 v{now} · 最新 v{latest}',
+  'about.version.latest': '当前 v{now} · 已是最新',
+  'about.check': '检查更新',
+  'about.checking': '检查中…',
+  'about.checkNew': '有新版本 v{latest}，去下载后从「设置 → 第三方插件」里更新。',
+  'about.checkOk': '已经是最新版本（v{now}）。',
+  'about.checkFailed': '检查失败：下载源暂时不可达，稍后重试。',
+  'about.changelog.name': '更新日志',
+  'about.changelog.desc': '每一版加了什么、改了什么、修了什么',
+  'about.support.name': '支持者名单',
+  'about.support.desc': '打赏过的人，以及「成为赞助人」与仓库入口',
+  'about.open': '打开',
+
+  // ── 更新日志弹窗 ───────────────────────────────────────
+  'changelog.kicker': '更新日志',
+  'changelog.title': '更新日志',
+  'changelog.added': '新增',
+  'changelog.improved': '改进',
+  'changelog.fixed': '修复',
+  'changelog.loading': '日志加载中…',
+  'changelog.loadFailed': '日志没加载出来',
+  'changelog.retry': '重试',
+  'changelog.empty': '还没有更新日志',
+  'changelog.qq': 'QQ 频道',
+  'changelog.close': '知道了',
+
+  // ── 支持作者 ───────────────────────────────────────────
+  'support.title': '支持作者',
+  'support.lead': '这个插件和这些教程都是一个人在做。',
+  'support.ways': '微信扫码',
+  'support.sponsor': '成为赞助人',
+  'support.star': '给个 Star',
+  'support.note': '打赏后会出现在这份名单里。',
+  'support.list': '支持者',
+  'support.empty': '还没有人打赏',
+  'support.loading': '名单加载中…',
+  'support.loadFailed': '名单没加载出来',
+  'support.retry': '重试',
+  'support.amountPatron': '赞助人',
+  'support.codeAlt': '微信赞赏码',
+  'support.done': '知道了',
+
+  // ── 更新提示条 ─────────────────────────────────────────
+  'update.banner': '有新版本 v{latest}',
+  'update.current': '当前 v{now}',
+  'update.changelog': '看日志',
+  'update.download': '去下载',
+  'update.ignore': '忽略这一版',
 }
 
 /** 全部可用文案 key。英文包必须逐条覆盖，漏一条 `tsc` 报错。 */

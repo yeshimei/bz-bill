@@ -16,6 +16,7 @@ import {
   type RevokedHttp,
   type RevokedHttpError,
 } from '../license/revoked'
+import { noteServerDateHeader } from '../license/trusted-clock'
 
 /** 拉一条 URL 的文本；对象 = 失败原因；null = 没拿到（保留给「没有网络」的默认通道） */
 export function createRevokedHttp(): RevokedHttp {
@@ -36,6 +37,9 @@ export function createRevokedHttp(): RevokedHttp {
                   : ('source' as const),
             }
           }
+          /* 核对名单每天都会联网，顺带把服务器时间灌进可信时钟：
+             这是「本地时间被调过」的一条免费校准通道，不额外发请求。 */
+          noteServerDateHeader(resp.headers)
           return resp.text
         })
         .catch((error: unknown) => ({ error: revokedFailureOf(error) }))

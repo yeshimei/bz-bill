@@ -11,12 +11,14 @@ import { ItemView, type WorkspaceLeaf } from 'obsidian'
 import { t, type MsgKey } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import { BillsPane } from './bills-view'
+import { ChangelogModal } from './changelog-modal'
 import { ChatPane } from './chat-view'
 import { HomePane } from './home-view'
 import { InsightPane } from './insight-view'
 import { Pane, type PaneId, type ShellHost } from './pane'
 import { ReviewPane } from './review-view'
 import { SettingsPane } from './settings-tab'
+import { mountUpdateBar } from './update-bar'
 
 export const SHELL_VIEW_TYPE = 'bz-bill-shell'
 
@@ -282,6 +284,12 @@ export class ShellView extends ItemView implements ShellHost {
     settingsElement.dataset.pane = 'settings'
     this.paneEls.set('settings', settingsElement)
 
+    /* 更新提示条：只在「线上比本机新、且这一版还没被忽略」时插一条，
+       其余时候连元素都不建（不多占一行高度）。 */
+    mountUpdateBar(root, panesHost, this.plugin.manifest.version, (version) => {
+      new ChangelogModal(this.app, { version }).open()
+    })
+
     this.registerDomEvent(document, 'click', (event) => {
       if (this.moreMenu === null || this.moreMenu.isShown() === false) return
       const target = event.target as Node | null
@@ -296,6 +304,22 @@ export class ShellView extends ItemView implements ShellHost {
     if (this.moreMenu === null) return
     if (this.moreMenu.isShown()) this.moreMenu.hide()
     else this.moreMenu.show()
+  }
+
+  /**
+   * 补插更新提示条。
+   *
+   * 后台的版本检查通常比外壳渲染晚一步回来：那时 `renderShell` 早就跑完了，
+   * 光靠渲染时算一次的话，用户要等到下次开窗才看得见「有新版本」。
+   * 这里只补一条提示，不重建页面、不动正在编辑的内容；已经有条时直接返回。
+   */
+  showUpdateBar(): void {
+    const root = this.contentEl
+    if (!root.hasClass('bz-shell') || root.querySelector('.bz-updbar') !== null) return
+    const panesHost = root.querySelector<HTMLElement>('.bz-panes')
+    mountUpdateBar(root, panesHost, this.plugin.manifest.version, (version) => {
+      new ChangelogModal(this.app, { version }).open()
+    })
   }
 
   /** 顶栏「待审核 N」跟着账本状态走，别写死一个数字骗人 */
