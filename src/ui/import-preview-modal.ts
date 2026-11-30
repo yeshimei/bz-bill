@@ -63,6 +63,8 @@ export class ImportPreviewModal extends Modal {
 
   /** 卸载登记（见 ui/modal-registry）：插件禁用 / 重载时统一关掉 */
   private untrack: () => void = () => undefined
+  /** 预览是异步的：关闭后再 resolve，不能把内容写回已关闭的弹层 */
+  private closed = false
 
   override async onOpen(): Promise<void> {
     this.untrack = trackModal(this)
@@ -70,11 +72,14 @@ export class ImportPreviewModal extends Modal {
     this.contentEl.addClass('bz-entry', 'bz-preview')
     this.renderLoading()
 
+    this.closed = false
     this.infos = await Promise.all(this.files.map((file) => previewOf(file)))
+    if (this.closed) return
     this.render()
   }
 
   override onClose(): void {
+    this.closed = true
     this.untrack()
     this.untrack = () => undefined
     this.contentEl.empty()

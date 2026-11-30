@@ -261,9 +261,9 @@ export class ReviewPane extends Pane {
       footnote: t('revi.empty.import.footnote'),
     })
 
-    root.addEventListener('dragover', this.onDragOver)
     if (!this.dropBound) {
       this.dropBound = true
+      root.addEventListener('dragover', this.onDragOver)
       root.addEventListener('drop', this.onDrop)
     }
   }
@@ -306,6 +306,16 @@ export class ReviewPane extends Pane {
 
   /** 决策变更落盘（防抖 300ms）：改一笔写一次盘，1000 笔会卡 */
   private persistTimer: number | null = null
+
+  override onunload(): void {
+    if (this.persistTimer !== null) {
+      window.clearTimeout(this.persistTimer)
+      this.persistTimer = null
+      // 用户刚改完决策就切页/重载：防抖还没落地，立刻补写一次，别丢审核结果
+      void this.plugin.persistImport()
+    }
+    super.onunload()
+  }
 
   /**
    * 决策状态变了就落盘。
@@ -948,7 +958,7 @@ export class ReviewPane extends Pane {
     const rows = group.txnIds
       .map((id) => this.txns.get(id))
       .filter((txn): txn is Txn => txn !== undefined)
-      .sort((a, b) => (a.occurredAt < b.occurredAt ? -1 : 1))
+      .sort((a, b) => (a.occurredAt < b.occurredAt ? -1 : a.occurredAt > b.occurredAt ? 1 : 0))
 
     let drawn = false
     toggle.addEventListener('click', () => {

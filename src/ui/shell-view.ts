@@ -62,6 +62,8 @@ export class ShellView extends ItemView implements ShellHost {
   private reviewPill: HTMLButtonElement | null = null
   private pillLabel: HTMLSpanElement | null = null
   private moreMenu: HTMLElement | null = null
+  /** document 的 click-away 监听只注册一次，切语言重建外壳不重复挂 */
+  private clickAwayBound = false
   /** 数据自上次绘制后变过：切回来时补一次重绘 */
   private dirty = new Set<PaneId>()
   private current: PaneId = 'home'
@@ -290,12 +292,17 @@ export class ShellView extends ItemView implements ShellHost {
       new ChangelogModal(this.app, { version }).open()
     })
 
-    this.registerDomEvent(document, 'click', (event) => {
-      if (this.moreMenu === null || this.moreMenu.isShown() === false) return
-      const target = event.target as Node | null
-      if (target !== null && this.moreMenu.contains(target)) return
-      this.moreMenu.hide()
-    })
+    // 切语言会重建外壳，但 registerDomEvent 挂在视图上、不会随 renderShell
+    // 自动注销。只注册一次，闭包读 this.moreMenu 的最新值即可。
+    if (!this.clickAwayBound) {
+      this.clickAwayBound = true
+      this.registerDomEvent(document, 'click', (event) => {
+        if (this.moreMenu === null || this.moreMenu.isShown() === false) return
+        const target = event.target as Node | null
+        if (target !== null && this.moreMenu.contains(target)) return
+        this.moreMenu.hide()
+      })
+    }
 
     this.updateBadge()
   }

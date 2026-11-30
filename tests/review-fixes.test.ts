@@ -631,3 +631,15 @@ describe('P2-13 数据目录搬迁', () => {
     expect(map.has('bz-bill/storage/a.jsonl')).toBe(true)
   })
 })
+
+// ============================================================
+// P2-28 负净额显示
+// ============================================================
+
+describe('P2-28 负净额带负号', () => {
+  it('formatCents 的 negative 参数为负净额加负号', async () => {
+    const { formatCents } = await import('../src/ui/format')
+    expect(formatCents(-5000, true)).toBe('-50.00')
+    expect(formatCents(5000)).toBe('50.00')
+  })
+})

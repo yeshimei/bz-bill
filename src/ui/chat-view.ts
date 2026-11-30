@@ -21,7 +21,7 @@ import {
   type ChatMessageRecord,
   type ChatSession,
 } from '../core/chat/session'
-import { t } from '../i18n/strings'
+import { t, type MsgKey } from '../i18n/strings'
 import { summarizeEntries } from '../core/insight'
 import type { InsightSummary } from '../core/insight'
 import type BzBillPlugin from '../main'
@@ -30,11 +30,26 @@ import { confirmAction } from './confirm-modal'
 import { button, icon, type IconName } from './kit'
 import { Pane, type ShellHost } from './pane'
 
-const SUGGESTIONS = [
-  t('chat.suggest.spend'),
-  t('chat.suggest.subs'),
-  t('chat.suggest.compare'),
-  t('chat.suggest.review'),
+/** 剪贴板在移动端/非安全上下文可能没有，调用方不捕获 rejection 会炸成未处理错误 */
+async function copyText(text: string): Promise<void> {
+  if (navigator.clipboard === undefined) {
+    new Notice(t('chat.copyFail'))
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(text)
+    new Notice(t('chat.copied'))
+  } catch {
+    new Notice(t('chat.copyFail'))
+  }
+}
+
+/** 存文案 key，用时再取：模块级 t() 会把初始语言固化，切英文后仍是中文 */
+const SUGGESTION_KEYS: MsgKey[] = [
+  'chat.suggest.spend',
+  'chat.suggest.subs',
+  'chat.suggest.compare',
+  'chat.suggest.review',
 ]
 
 /** 历史浮层的分组：不按自然周，按「离现在多久」分，跨周也不会出现空组 */
@@ -167,6 +182,11 @@ export class ChatPane extends Pane {
     this.historyBtn = null
     this.historyCountEl = null
     this.moreMenuEl = null
+    // 流式回答的落点也在 root 里：重绘后旧节点已脱离文档，必须一起作废，
+    // 否则在途 delta 会写进游离节点，界面上那条消息永远停在空白。
+    this.logEl = null
+    this.streamEl = null
+    this.inputEl = null
     // 浮层跟着 DOM 一起重建，状态也必须回到关闭：否则下一轮点历史按钮
     // 会以为面板已经开着，第一下反而关不掉
     this.historyOpen = false
@@ -426,10 +446,7 @@ export class ChatPane extends Pane {
       return
     }
 
-    await navigator.clipboard.writeText(last.content).then(
-      () => new Notice(t('chat.copied')),
-      () => new Notice(t('chat.copyFail')),
-    )
+    await copyText(last.content)
   }
 
   private animateTitle(text: string): void {
@@ -493,7 +510,8 @@ export class ChatPane extends Pane {
     })
 
     const chips = box.createDiv({ cls: 'bz-chat-hello-chips' })
-    for (const question of SUGGESTIONS) {
+    for (const key of SUGGESTION_KEYS) {
+      const question = t(key)
       const chip = chips.createEl('button', { cls: 'bz-chip', text: question })
       chip.type = 'button'
       chip.addEventListener('click', () => {
@@ -552,10 +570,7 @@ export class ChatPane extends Pane {
       const copy = foot.createEl('button', { cls: 'bz-msg-tool', text: t('chat.copy') })
       copy.type = 'button'
       copy.addEventListener('click', () => {
-        void navigator.clipboard.writeText(message.content).then(
-          () => new Notice(t('chat.copied')),
-          () => new Notice(t('chat.copyFail')),
-        )
+        void copyText(message.content)
       })
     }
 
@@ -745,10 +760,7 @@ export class ChatPane extends Pane {
         const copy = foot.createEl('button', { cls: 'bz-msg-tool', text: t('chat.copy') })
         copy.type = 'button'
         copy.addEventListener('click', () => {
-          void navigator.clipboard.writeText(record.content).then(
-            () => new Notice(t('chat.copied')),
-            () => new Notice(t('chat.copyFail')),
-          )
+          void copyText(record.content)
         })
       }
     }

@@ -146,6 +146,8 @@ export default class BzBillPlugin extends Plugin {
   /** 信箱攒批缓冲：一次导入多个文件才能在同一个批次里去重 */
   private inboxPending = new Map<string, PendingInboxFile>()
   private inboxTimer: ReturnType<typeof setTimeout> | null = null
+  /** 挂在 body 上的临时文件选择框，取消/卸载时都要清掉 */
+  private filePicker: HTMLInputElement | null = null
 
   override async onload(): Promise<void> {
     await this.loadSettings()
@@ -319,6 +321,8 @@ export default class BzBillPlugin extends Plugin {
     this.inbox = null
     if (this.inboxTimer !== null) clearTimeout(this.inboxTimer)
     this.inboxTimer = null
+    this.filePicker?.remove()
+    this.filePicker = null
   }
 
   /** 账本目录（相对 vault 根），跨桌面与移动端一致 */
@@ -630,10 +634,18 @@ export default class BzBillPlugin extends Plugin {
     input.multiple = true
     input.style.display = 'none'
     document.body.appendChild(input)
+    // 用户取消系统选择框时 change 不触发；把 input 存下来，cancel 与插件
+    // 卸载时都能清掉，避免 body 里攒一堆隐藏 input。
+    this.filePicker = input
+    input.addEventListener('cancel', () => {
+      input.remove()
+      if (this.filePicker === input) this.filePicker = null
+    })
 
     input.addEventListener('change', () => {
-      const files = Array.from(input.files ?? [])
       input.remove()
+      if (this.filePicker === input) this.filePicker = null
+      const files = Array.from(input.files ?? [])
       if (files.length === 0) return
 
       void (async () => {

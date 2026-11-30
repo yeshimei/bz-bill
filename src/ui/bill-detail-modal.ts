@@ -30,6 +30,7 @@ export class BillDetailModal extends Modal {
   private readonly entry: Entry
   private readonly onSaved: () => void
   private lightbox: HTMLElement | null = null
+  private lightboxKeyHandler: ((event: KeyboardEvent) => void) | null = null
   private accountName: string | null = null
 
   constructor(app: App, plugin: BzBillPlugin, entry: Entry, onSaved: () => void) {
@@ -336,9 +337,20 @@ export class BillDetailModal extends Modal {
       if (event.target === box) dismiss()
     })
     this.lightbox = box
+    this.lightboxKeyHandler = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        this.closeLightbox()
+      }
+    }
+    document.addEventListener('keydown', this.lightboxKeyHandler)
   }
 
   private closeLightbox(): void {
+    if (this.lightboxKeyHandler !== null) {
+      document.removeEventListener('keydown', this.lightboxKeyHandler)
+      this.lightboxKeyHandler = null
+    }
     this.lightbox?.remove()
     this.lightbox = null
   }

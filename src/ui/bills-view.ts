@@ -96,6 +96,11 @@ function weekNameOf(date: string): string {
 }
 
 export class BillsPane extends Pane {
+  /** 重绘/卸载前要注销的 document click 监听（弹层关闭器） */
+  private pendingClose: (() => void) | null = null
+  /** 当前页容器与期间数据：搜索/筛选变化时只重绘列表部分，保住输入框焦点 */
+  private page: HTMLElement | null = null
+  private periodEntries: Entry[] = []
   private keyword = ''
   private filter: FlowFilter = 'all'
   /** 当前时间维度：日 / 月 / 年 */
@@ -169,6 +174,8 @@ export class BillsPane extends Pane {
     const periodEntries = entries.filter(
       (entry) => entry.date >= range.from && entry.date <= range.to,
     )
+    this.page = page
+    this.periodEntries = periodEntries
 
     this.renderHead(page, periodEntries, entries.length)
     // 期间行和右侧的导出/月报/分析挤一行；分类筛选条挂在搜索栏下面，
@@ -182,6 +189,44 @@ export class BillsPane extends Pane {
     this.renderList(list, periodEntries)
 
     this.renderBatchOps(page, periodEntries)
+  }
+
+  /**
+   * 搜索/筛选变化后的局部重绘：保留工具栏（含输入框与其焦点），
+   * 只重建依赖关键词的分类条、筛选条和账单列表。
+   */
+  /** 挂弹层的 click-away 监听；重绘前先注销上一个，避免孤儿监听累积 */
+  private bindClickAway(close: (event: MouseEvent) => void): void {
+    this.pendingClose?.()
+    const wrapped = (event: MouseEvent): void => {
+      close(event)
+      if (this.pendingClose === unbind) this.pendingClose = null
+    }
+    const unbind = (): void => document.removeEventListener('click', wrapped)
+    this.pendingClose = unbind
+    // 延迟一帧绑定，避免打开弹层的那次点击立刻把它关掉
+    window.setTimeout(() => document.addEventListener('click', wrapped), 0)
+  }
+
+  override onunload(): void {
+    this.pendingClose?.()
+    this.pendingClose = null
+    super.onunload()
+  }
+
+  private refreshFiltered(): void {
+    const page = this.page
+    if (page === null) return
+    this.pendingClose?.()
+    this.pendingClose = null
+    for (const cls of ['bz-cat-strip', 'bz-filter-bar', 'bz-bills-body']) {
+      page.querySelector(`.${cls}`)?.remove()
+    }
+    // 顺序必须与 render() 一致，列表要在筛选条之后
+    this.renderChips(page, this.periodEntries)
+    this.renderFilterBar(page, this.periodEntries)
+    const list = page.createDiv({ cls: 'bz-bills-body' })
+    this.renderList(list, this.periodEntries)
   }
 
   private renderHead(page: HTMLElement, periodEntries: Entry[] | null, total = 0): void {
@@ -210,7 +255,7 @@ export class BillsPane extends Pane {
     pageHead(page, {
       eyebrow: t('bills.dim.allLabel', { n: total, period: periodLabel(this.dim, this.anchor) }),
       title,
-      accent: t('bills.head.spentAccent', { amount: formatCents(totals.netExpenseCents) }),
+      accent: t('bills.head.spentAccent', { amount: signedCents(totals.netExpenseCents) }),
       lede:
         t('bills.head.ledeDaily', {
           avg: formatCents(avg),
@@ -307,7 +352,6 @@ export class BillsPane extends Pane {
     const close = (event: MouseEvent): void => {
       if (more.contains(event.target as Node)) return
       menu.removeClass('is-open')
-      document.removeEventListener('click', close)
     }
     const item = (text: string, iconName: IconName, run: () => void): void => {
       const entry = menu.createEl('button', { cls: 'bz-period-more-item' })
@@ -327,12 +371,12 @@ export class BillsPane extends Pane {
       event.stopPropagation()
       if (menu.hasClass('is-open')) {
         menu.removeClass('is-open')
-        document.removeEventListener('click', close)
+        this.pendingClose?.()
+        this.pendingClose = null
         return
       }
       menu.addClass('is-open')
-      // 延迟一帧再挂，免得这次点击立刻把它关掉
-      window.setTimeout(() => document.addEventListener('click', close), 0)
+      this.bindClickAway(close)
     })
   }
 
@@ -375,9 +419,8 @@ export class BillsPane extends Pane {
     const close = (event: MouseEvent): void => {
       if (pop.contains(event.target as Node)) return
       pop.remove()
-      document.removeEventListener('click', close)
     }
-    window.setTimeout(() => document.addEventListener('click', close), 0)
+    this.bindClickAway(close)
   }
 
   private renderMonthPicker(pop: HTMLElement, entries: Entry[]): void {
@@ -590,7 +633,9 @@ export class BillsPane extends Pane {
     input.value = this.keyword
     input.addEventListener('input', () => {
       this.keyword = input.value
-      void this.render()
+      // 不整页重绘：createPage 会 empty() 掉输入框，焦点丢失后连续输入
+      // 每敲一个字就得重新点一次。这里只重绘依赖关键词的分类条/筛选条/列表。
+      this.refreshFiltered()
     })
 
     const seg = toolbar.createDiv({ cls: 'bz-seg' })
@@ -691,7 +736,7 @@ export class BillsPane extends Pane {
     head.createSpan({
       cls: 'bz-day-total',
       text: net !== 0
-        ? t('bills.dayNet', { amount: formatCents(net) })
+        ? t('bills.dayNet', { amount: signedCents(net) })
         : t('bills.dayIncome', { amount: formatCents(totals.incomeCents) }),
     })
 
@@ -1088,11 +1133,16 @@ export class BillsPane extends Pane {
   private async exportAll(entries?: Entry[]): Promise<void> {
     const all = entries ?? (await this.plugin.repo.listEntries())
 
-    // 「导出」导的是当前看到的东西：搜索/筛选生效时只导筛出来的部分。
-    // 想导全库就先把筛选切回「全部」并清空搜索。
+    // 「导出」导的是当前看到的东西：期间、搜索、收支方向、分类筛选全部生效。
+    // 想导全库就切到「全部」维度、清空搜索与分类筛选。
     const scoped =
-      entries === undefined && (this.keyword.trim() !== '' || this.filter !== 'all')
-        ? all.filter((entry) => this.matches(entry))
+      entries === undefined
+        ? this.currentRows(
+            all.filter((entry) => {
+              const range = rangeOf(this.dim, this.anchor)
+              return entry.date >= range.from && entry.date <= range.to
+            }),
+          )
         : all
 
     if (scoped.length === 0) {
