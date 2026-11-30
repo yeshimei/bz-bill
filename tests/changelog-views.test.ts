@@ -100,15 +100,21 @@ describe('卡片内容', () => {
 })
 
 /* 上架前全流程真机：点「问题反馈」按钮后正文不换页。
- * 按钮上的 data-view-btn 和正文 data-view-page / CSS 的 data-view 必须是同一套 key。 */
+ * 三个 key 必须同时成立——按钮、正文、CSS 里写的是同一套，任一处跑偏都点不动。
+ * 期望值写死，不从实现对端反推，否则两边一起改错时测试照样绿。 */
 describe('三视图按钮与正文的 key', () => {
   const data = { reward: 0, patrons: 0, roadmapCount: 0, featureCount: 0, bugCount: 0 }
+  const EXPECTED = ['bug', 'feature', 'roadmap']
 
-  it('按钮 key 与正文 page key 一一对应', () => {
+  it('按钮 key 写死为 bug/feature/roadmap', () => {
     const toolbar = toolbarHtml(data)
-    const views = viewsHtml({ themes: [], feature: [], bug: [] })
     const buttons = [...toolbar.matchAll(/data-view-btn="([^"]+)"/g)].map((m) => m[1])
+    expect(buttons.sort()).toEqual(EXPECTED)
+  })
+
+  it('正文 page key 写死为 bug/feature/roadmap', () => {
+    const views = viewsHtml({ themes: [], feature: [], bug: [] })
     const pages = [...views.matchAll(/data-view-page="([^"]+)"/g)].map((m) => m[1])
-    expect(buttons.sort()).toEqual(pages.sort())
+    expect(pages.sort()).toEqual(EXPECTED)
   })
 })

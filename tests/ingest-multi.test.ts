@@ -83,21 +83,6 @@ describe('通用 App 账单解析', () => {
     expect(parsed.failedRows).toEqual([3])
   })
 
-  /* 上架前全流程真机：坏行必须留下原文，审核页「看没看懂的 N 行」才拿得到。
-     规格 §2「原始行保留（含归一化失败的行），映射修好后可以重放」。 */
-  it('坏行也产出带 rawText 的原始记录', async () => {
-    const csv = [
-      '交易时间,交易对方,金额(元),收/支',
-      '2026-03-02 10:00:00,便利店,12.50,支出',
-      '合计,,12.50,支出',
-    ].join('\n')
-    const parsed = await new GenericParser().parse(inputOf('x.csv', csv), 'b1')
-
-    expect(parsed.failedRows).toEqual([3])
-    const failedRaw = parsed.records.find((record) => record.rowNo === 3)
-    expect(failedRaw?.rawText).toBe('合计,,12.50,支出')
-  })
-
   it('没有平台标记时落 generic', () => {
     expect(detectAppSource('random.csv', [['时间', '金额']])).toBe('generic')
     expect(detectAppSource('抖音订单.csv', [])).toBe('douyin')
@@ -299,5 +284,27 @@ describe('importRecords', () => {
     )
     expect(second.decisions[0]?.action).toBe('drop')
     expect(second.decisions[0]?.dropReason).toBe('duplicate')
+  })
+})
+
+/* 自审自修：坏行的空字段原始记录只用于回放，不能再被归一化一次，
+   否则用户会同时看到解析器的具体提示和「第 N 行无法归一化」的笼统告警。 */
+describe('坏行原始记录不重复告警', () => {
+  it('解析器已记 failedRows 的行不再进 unnormalized', async () => {
+    const csv = [
+      '交易时间,交易对方,金额(元),收/支',
+      '2026-03-02 10:00:00,便利店,12.50,支出',
+      '合计,,12.50,支出',
+    ].join('\n')
+    const repo = new MemoryRepo()
+    const result = await importBytes(inputOf('x.csv', csv), repo, {
+      parsers: [new GenericParser()],
+      now: () => NOW,
+    })
+
+    expect(result.failedRows).toEqual([3])
+    expect(result.warnings.some((warning) => warning.includes('无法归一化'))).toBe(false)
+    const raw = await repo.getRawRecords(result.batch.id)
+    expect(raw.find((record) => record.rowNo === 3)?.rawText).toBe('合计,,12.50,支出')
   })
 })

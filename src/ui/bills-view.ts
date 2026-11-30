@@ -22,6 +22,7 @@ import type { MonthBucket } from '../core/ledger/stats'
 import type { Entry, FlowType } from '../core/model/types'
 import type BzBillPlugin from '../main'
 import { BillDetailModal, fillCategoryOptions } from './bill-detail-modal'
+import { bindClickAway, type ClickAway } from './click-away'
 import {
   allCollapsed,
   allExpanded,
@@ -97,8 +98,7 @@ function weekNameOf(date: string): string {
 
 export class BillsPane extends Pane {
   /** 重绘/卸载前要注销的 document click 监听（弹层关闭器） */
-  private pendingClose: (() => void) | null = null
-  private pendingCloseTimer: number | null = null
+  private clickAway: ClickAway | null = null
   /** 当前页容器与期间数据：搜索/筛选变化时只重绘列表部分，保住输入框焦点 */
   private page: HTMLElement | null = null
   private periodEntries: Entry[] = []
@@ -199,28 +199,12 @@ export class BillsPane extends Pane {
   /** 挂弹层的 click-away 监听；重绘前先注销上一个，避免孤儿监听累积 */
   private bindClickAway(close: (event: MouseEvent) => void): void {
     this.cancelClickAway()
-    const wrapped = (event: MouseEvent): void => {
-      close(event)
-      if (this.pendingClose === unbind) this.pendingClose = null
-    }
-    const unbind = (): void => {
-      if (this.pendingCloseTimer !== null) {
-        window.clearTimeout(this.pendingCloseTimer)
-        this.pendingCloseTimer = null
-      }
-      document.removeEventListener('click', wrapped)
-    }
-    this.pendingClose = unbind
-    // 延迟一帧绑定，避免打开弹层的那次点击立刻把它关掉
-    this.pendingCloseTimer = window.setTimeout(() => {
-      this.pendingCloseTimer = null
-      document.addEventListener('click', wrapped)
-    }, 0)
+    this.clickAway = bindClickAway(document, window, close)
   }
 
   private cancelClickAway(): void {
-    this.pendingClose?.()
-    this.pendingClose = null
+    this.clickAway?.cancel()
+    this.clickAway = null
   }
 
   override onunload(): void {

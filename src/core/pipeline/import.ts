@@ -531,6 +531,9 @@ export async function importRecords(
 
   for (let index = 0; index < records.length; index += 1) {
     const raw = records[index]!
+    /* 解析器已经判坏的行只留原文供回放，不再归一化一遍：
+       否则同一次坏行既报「金额为空」又报「无法归一化」，用户看到两条互相矛盾的提示。 */
+    if (failed.has(raw.rowNo)) continue
     const txn = rawToTxn(raw, sources[index]!, { batchId })
     if (txn === null) {
       failed.add(raw.rowNo)
