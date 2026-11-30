@@ -2,40 +2,35 @@
  * 导入预览：先看一眼「它以为这是什么」，再决定导不导。
  *
  * 通用解析器把美团/京东的账单认成 `generic` 时，列名映射可能整批错位；
- * 以前只能等导完看失败的几百行。现在先给来源、置信度、前几行，
+ * 以前只能等导完看失败的几百行。现在先给来源、置信度、全部解析行，
  * 认错了可以手选来源再导。
+ *
+ * 版式对照 prototype/import-preview.html：文件卡、来源行、说明、可滚动
+ * 表格与底栏各占一段。表格只留五列，否则十几列横着铺既放不下也读不懂。
  */
 
 import { Modal, type App } from 'obsidian'
 
 import { createDefaultParsers } from '../core/ingest/index'
-import { readRowSet } from '../core/ingest/rows'
-import { sniffSource } from '../core/ingest/sniff'
 import type { SourceId } from '../core/model/types'
 import { t, type MsgKey } from '../i18n/strings'
 import { sourceName } from './format'
-import { button } from './kit'
+import { button, icon, obsidianIcon } from './kit'
+import { previewOf, formatBytes, type PreviewFile, type PreviewInfo } from './import-preview-data'
+import {
+  buildPreviewTable,
+  type PreviewCell,
+  type PreviewColumn,
+  type PreviewRole,
+} from './import-preview-table'
 
-export interface PreviewFile {
-  name: string
-  bytes: Uint8Array
-}
+export type { PreviewFile }
 
 /** 用户在预览里做的选择：来源 + 列映射 */
 export interface ImportChoice {
   source?: SourceId
   /** 统一字段名 → 表头原文 */
   columns?: Record<string, string>
-}
-
-interface PreviewInfo {
-  fileName: string
-  guessed: SourceId | null
-  confidence: number
-  headers: string[]
-  rows: { fields: Record<string, string>; rawText: string }[]
-  failed: number
-  note: string
 }
 
 /** 允许手选的四个关键列；其余列走别名表 */
@@ -66,102 +61,246 @@ export class ImportPreviewModal extends Modal {
   }
 
   override async onOpen(): Promise<void> {
-    this.modalEl.addClass('bz-detail-modal')
-    this.contentEl.addClass('bz-entry', 'bz-detail')
-    this.contentEl.createDiv({ cls: 'bz-entry-title', text: t('preview.title') })
-    this.contentEl.createDiv({ cls: 'bz-set-note', text: t('preview.loading') })
+    this.modalEl.addClass('bz-preview-modal')
+    this.contentEl.addClass('bz-entry', 'bz-preview')
+    this.renderLoading()
 
     this.infos = await Promise.all(this.files.map((file) => previewOf(file)))
     this.render()
   }
 
+  private renderLoading(): void {
+    this.contentEl.empty()
+    this.renderHead(t('preview.loading'))
+  }
+
   private render(): void {
     const root = this.contentEl
     root.empty()
+    this.renderHead(t('preview.desc'))
 
-    root.createDiv({ cls: 'bz-entry-title', text: t('preview.title') })
-    root.createDiv({
-      cls: 'bz-set-note',
-      text: t('preview.desc'),
+    const body = root.createDiv({ cls: 'bz-preview-body' })
+    this.infos.forEach((info, index) => {
+      this.renderItem(body, info, this.files[index]?.bytes.length ?? 0, index)
     })
 
-    const list = root.createDiv({ cls: 'bz-preview-list' })
-    for (const info of this.infos) {
-      const card = list.createDiv({ cls: 'bz-preview-file' })
-      const head = card.createDiv({ cls: 'bz-preview-head' })
-      head.createSpan({ cls: 'bz-preview-name', text: info.fileName })
-      head.createSpan({
-        cls: 'bz-preview-badge',
-        text:
-          info.guessed === null
-            ? t('preview.unknown')
-            : `${sourceName(info.guessed)} · ${Math.round(info.confidence * 100)}%`,
-      })
+    this.renderFoot(root)
+  }
 
-      const select = card.createEl('select', { cls: 'bz-input bz-preview-source' })
-      const auto = select.createEl('option', { text: t('preview.auto') })
-      auto.value = ''
-      for (const parser of createDefaultParsers()) {
-        const option = select.createEl('option', { text: sourceName(parser.id) })
-        option.value = parser.id
-      }
-      select.value = this.choices.get(info.fileName)?.source ?? ''
-      select.addEventListener('change', () => {
-        const value = select.value as SourceId | ''
-        this.setChoice(info.fileName, { source: value === '' ? undefined : value })
-      })
+  private renderHead(desc: string): void {
+    const head = this.contentEl.createDiv({ cls: 'bz-preview-head' })
+    const main = head.createDiv({ cls: 'bz-preview-head-main' })
+    main.createEl('h2', { cls: 'bz-preview-title', text: t('preview.title') })
+    main.createDiv({ cls: 'bz-preview-desc', text: desc })
 
-      // 通用/银行解析器：列名认错时手动指定四个关键列
-      if (!FIXED_PARSERS.has(info.guessed ?? '') && info.headers.length > 1) {
-        const grid = card.createDiv({ cls: 'bz-preview-cols' })
-        for (const field of COLUMN_FIELDS) {
-          const wrap = grid.createDiv({ cls: 'bz-preview-col' })
-          wrap.createSpan({ cls: 'bz-preview-col-label', text: t(field.labelKey) })
-          const columnSelect = wrap.createEl('select', { cls: 'bz-input' })
-          const autoOption = columnSelect.createEl('option', { text: t('preview.autoShort') })
-          autoOption.value = ''
-          for (const header of info.headers) {
-            if (header === '') continue
-            const option = columnSelect.createEl('option', { text: header })
-            option.value = header
-          }
-          columnSelect.value = this.choices.get(info.fileName)?.columns?.[field.key] ?? ''
-          columnSelect.addEventListener('change', () => {
-            this.setColumn(info.fileName, field.key, columnSelect.value)
-          })
-        }
-      }
+    // 平台自带的关闭按钮在移动端是一个浮在弹窗上方的白色大圆，
+    // 和这里「标题右侧一枚细叉」的版式对不上；改用内容里自己的按钮。
+    const close = head.createEl('button', {
+      cls: 'bz-preview-close',
+      attr: { type: 'button', 'aria-label': t('common.close') },
+    })
+    icon(close, 'close')
+    close.addEventListener('click', () => this.close())
+  }
 
-      if (info.note !== '') {
-        card.createDiv({ cls: 'bz-preview-note', text: info.note })
-      }
+  private renderItem(
+    parent: HTMLElement,
+    info: PreviewInfo,
+    bytes: number,
+    index: number,
+  ): void {
+    const item = parent.createDiv({ cls: 'bz-preview-item' })
 
-      if (info.rows.length > 0) {
-        const table = card.createEl('table', { cls: 'bz-preview-table' })
-        const header = table.createEl('tr')
-        const keys = Object.keys(info.rows[0]?.fields ?? {}).slice(0, 5)
-        for (const key of keys) header.createEl('th', { text: key })
-        for (const row of info.rows) {
-          const tr = table.createEl('tr')
-          for (const key of keys) {
-            tr.createEl('td', { text: row.fields[key] ?? '' })
-          }
-        }
-        if (info.failed > 0) {
-          card.createDiv({
-            cls: 'bz-preview-note is-warn',
-            text: t('preview.failedRows', { n: info.failed }),
-          })
-        }
-      } else {
-        card.createDiv({ cls: 'bz-preview-note is-warn', text: t('preview.noRows') })
-      }
+    const file = item.createDiv({ cls: 'bz-preview-file' })
+    file.createDiv({ cls: 'bz-preview-ext', text: extensionOf(info.fileName) })
+    const fileMain = file.createDiv({ cls: 'bz-preview-file-main' })
+    fileMain.createDiv({
+      cls: 'bz-preview-name',
+      text: info.fileName,
+      attr: { title: info.fileName },
+    })
+    const meta = fileMain.createDiv({ cls: 'bz-preview-meta' })
+    meta.createSpan({ text: formatBytes(bytes) })
+    meta.createEl('i')
+    meta.createSpan({ text: t('preview.rowsMeta', { n: info.rows.length }) })
+    meta.createEl('i')
+    meta.createSpan({
+      text: info.guessed === null ? t('preview.unknown') : previewSourceName(info.guessed),
+    })
+
+    this.renderSource(item, info, index)
+    if (info.guessed === 'generic') {
+      this.renderWarnNote(item, t('preview.genericNote'))
+    }
+    this.renderNote(item, info)
+    this.renderMapping(item, info)
+    this.renderTable(item, info)
+
+    if (info.rows.length > 0 && info.failed > 0) {
+      this.renderWarnNote(item, t('preview.failedRows', { n: info.failed }))
+    }
+  }
+
+  private renderSource(parent: HTMLElement, info: PreviewInfo, index: number): void {
+    const row = parent.createDiv({ cls: 'bz-preview-source' })
+    const selectId = `bz-preview-source-${index}`
+    row.createEl('label', {
+      cls: 'bz-preview-source-label',
+      text: t('preview.sourceLabel'),
+      attr: { for: selectId },
+    })
+
+    const wrap = row.createDiv({ cls: 'bz-preview-select-wrap' })
+    const select = wrap.createEl('select', { cls: 'bz-preview-select', attr: { id: selectId } })
+    const auto = select.createEl('option', {
+      text:
+        info.guessed === null
+          ? t('preview.auto')
+          : t('preview.autoGuessed', { source: previewSourceName(info.guessed) }),
+    })
+    auto.value = ''
+    for (const parser of createDefaultParsers()) {
+      const option = select.createEl('option', { text: previewSourceName(parser.id) })
+      option.value = parser.id
+    }
+    select.value = this.choices.get(info.fileName)?.source ?? ''
+
+    const conf = row.createDiv({ cls: 'bz-preview-conf' })
+    this.renderConfidence(conf, info)
+
+    select.addEventListener('change', () => {
+      const value = select.value as SourceId | ''
+      this.setChoice(info.fileName, { source: value === '' ? undefined : value })
+      this.renderConfidence(conf, info)
+    })
+  }
+
+  private renderConfidence(conf: HTMLElement, info: PreviewInfo): void {
+    conf.empty()
+    const chosen = this.choices.get(info.fileName)?.source
+    if (chosen !== undefined) {
+      conf.createSpan({ cls: 'bz-preview-manual', text: t('preview.manualBadge') })
+      return
+    }
+    if (info.guessed === null) {
+      conf.createSpan({ cls: 'bz-preview-unmatched', text: t('preview.unknown') })
+      return
     }
 
-    const foot = root.createDiv({ cls: 'bz-entry-foot' })
-    const btns = foot.createDiv({ cls: 'bz-entry-btns' })
-    button(btns, { label: t('common.cancel'), onClick: () => this.close() })
-    button(btns, {
+    const percent = Math.round(info.confidence * 100)
+    conf.createSpan({ cls: 'bz-preview-conf-label', text: t('preview.confidence') })
+    const meter = conf.createSpan({ cls: 'bz-preview-meter' })
+    meter.createEl('i').style.width = `${percent}%`
+    conf.createEl('b', { text: `${percent}%` })
+  }
+
+  private renderNote(parent: HTMLElement, info: PreviewInfo): void {
+    if (info.note === '') return
+    const note = parent.createDiv({ cls: 'bz-preview-note' })
+    if (info.guessed === null || info.rows.length === 0) note.addClass('is-warn')
+    const icon = note.createSpan({ cls: 'bz-preview-note-icon' })
+    obsidianIcon(icon, info.guessed === null ? 'alert-triangle' : 'info')
+    note.createSpan({ cls: 'bz-preview-note-text', text: info.note })
+  }
+
+  private renderWarnNote(parent: HTMLElement, text: string): void {
+    const note = parent.createDiv({ cls: 'bz-preview-note is-warn' })
+    const icon = note.createSpan({ cls: 'bz-preview-note-icon' })
+    obsidianIcon(icon, 'alert-triangle')
+    note.createSpan({ cls: 'bz-preview-note-text', text })
+  }
+
+  private renderMapping(parent: HTMLElement, info: PreviewInfo): void {
+    if (FIXED_PARSERS.has(info.guessed ?? '') || info.headers.length <= 1) return
+
+    const map = parent.createDiv({ cls: 'bz-preview-map' })
+    const head = map.createDiv({ cls: 'bz-preview-map-head' })
+    head.createSpan({ cls: 'bz-preview-map-title', text: t('preview.mapTitle') })
+    head.createSpan({ cls: 'bz-preview-map-hint', text: t('preview.mapHint') })
+
+    const grid = map.createDiv({ cls: 'bz-preview-map-grid' })
+    for (const field of COLUMN_FIELDS) {
+      const wrap = grid.createDiv({ cls: 'bz-preview-col' })
+      wrap.createSpan({ cls: 'bz-preview-col-label', text: t(field.labelKey) })
+      const select = wrap.createEl('select', {
+        cls: 'bz-preview-col-select',
+        attr: { 'aria-label': t(field.labelKey) },
+      })
+      const auto = select.createEl('option', { text: t('preview.autoShort') })
+      auto.value = ''
+      for (const header of info.headers) {
+        if (header === '') continue
+        const option = select.createEl('option', { text: header })
+        option.value = header
+      }
+      select.value = this.choices.get(info.fileName)?.columns?.[field.key] ?? ''
+      select.addEventListener('change', () => {
+        this.setColumn(info.fileName, field.key, select.value)
+      })
+    }
+  }
+
+  private renderTable(parent: HTMLElement, info: PreviewInfo): void {
+    if (info.rows.length === 0) {
+      this.renderWarnNote(parent, t('preview.noRows'))
+      return
+    }
+
+    const table = buildPreviewTable(info.rows, info.guessed)
+    if (table.columns.length === 0) {
+      this.renderWarnNote(parent, t('preview.noRows'))
+      return
+    }
+
+    const block = parent.createDiv({ cls: 'bz-preview-tableblock' })
+    const cap = block.createDiv({ cls: 'bz-preview-cap' })
+    const left = cap.createDiv({ cls: 'bz-preview-cap-left' })
+    left.createSpan({
+      cls: 'bz-preview-cap-strong',
+      text: t('preview.rowsAll', { n: table.rows.length }),
+    })
+    if (info.guessed !== null) {
+      left.createSpan({
+        cls: 'bz-preview-cap-rule',
+        text:
+          info.guessed === 'generic'
+            ? ` · ${t('preview.genericRule')}`
+            : ` · ${t('preview.rule', { source: previewSourceName(info.guessed) })}`,
+      })
+    }
+    cap.createSpan({ cls: 'bz-preview-cap-scroll', text: t('preview.rowsScroll') })
+
+    const scroll = block.createDiv({ cls: 'bz-preview-scroll' })
+    const el = scroll.createEl('table', { cls: 'bz-preview-table' })
+    el.setAttribute('aria-label', t('preview.title'))
+
+    const headRow = el.createEl('thead').createEl('tr')
+    for (const column of table.columns) {
+      const th = headRow.createEl('th', { text: column.label })
+      th.addClass(roleClass(column.role))
+    }
+
+    const tbody = el.createEl('tbody')
+    const fragment = document.createDocumentFragment()
+    for (const row of table.rows) {
+      const tr = document.createElement('tr')
+      row.forEach((cell, cellIndex) => {
+        tr.appendChild(tableCell(cell, table.columns[cellIndex]))
+      })
+      fragment.appendChild(tr)
+    }
+    tbody.appendChild(fragment)
+  }
+
+  private renderFoot(root: HTMLElement): void {
+    const foot = root.createDiv({ cls: 'bz-preview-foot' })
+    foot.createDiv({ cls: 'bz-preview-foot-hint', text: t('preview.footHint') })
+    const actions = foot.createDiv({ cls: 'bz-preview-actions' })
+    button(actions, {
+      label: t('common.cancel'),
+      onClick: () => this.close(),
+    })
+    button(actions, {
       label: t('preview.confirm', { n: this.files.length }),
       variant: 'accent',
       onClick: () => {
@@ -190,65 +329,52 @@ export class ImportPreviewModal extends Modal {
   }
 }
 
-async function previewOf(file: PreviewFile): Promise<PreviewInfo> {
-  const parsers = createDefaultParsers()
-  const input = { fileName: file.name, bytes: file.bytes }
-  const sniffed = sniffSource(input, parsers)
-  const parser = sniffed.parser
-  const headers = guessHeaders(input)
-
-  if (parser === null) {
-    return {
-      fileName: file.name,
-      guessed: null,
-      confidence: 0,
-      headers,
-      rows: [],
-      failed: 0,
-      note: t('preview.manualNote'),
-    }
-  }
-
-  try {
-    const parsed = await parser.parse(input, 'preview')
-    return {
-      fileName: file.name,
-      guessed: parser.id,
-      confidence: sniffed.confidence,
-      headers,
-      rows: parsed.records.slice(0, 5).map((record) => ({
-        fields: record.fields,
-        rawText: record.rawText,
-      })),
-      failed: parsed.failedRows.length,
-      note: parsed.warnings.slice(0, 2).join('；'),
-    }
-  } catch (error) {
-    return {
-      fileName: file.name,
-      guessed: parser.id,
-      confidence: sniffed.confidence,
-      headers,
-      rows: [],
-      failed: 0,
-      note: t('preview.parseFail', {
-        reason: error instanceof Error ? error.message : String(error),
-      }),
-    }
-  }
+/** 预览里的来源名按原型写全称：文件名旁只写「支付宝」看不出是账单规则 */
+function previewSourceName(id: SourceId): string {
+  if (id === 'alipay') return t('preview.alipayName')
+  if (id === 'wechat') return t('preview.wechatName')
+  if (id === 'generic') return t('preview.genericName')
+  return sourceName(id)
 }
 
-/** 表头行猜法：前 15 行里非空单元格最多的一行（说明行通常只有一格） */
-function guessHeaders(input: { fileName: string; bytes: Uint8Array }): string[] {
-  try {
-    const { rows } = readRowSet(input)
-    let best: string[] = []
-    for (const row of rows.slice(0, 15)) {
-      const cells = row.map((cell) => cell.trim()).filter((cell) => cell !== '')
-      if (cells.length > best.length) best = cells
-    }
-    return best
-  } catch {
-    return []
+function extensionOf(name: string): string {
+  const dot = name.lastIndexOf('.')
+  const ext = dot >= 0 ? name.slice(dot + 1) : ''
+  return (ext === '' ? 'file' : ext).toUpperCase().slice(0, 4)
+}
+
+function roleClass(role: PreviewRole): string {
+  return `is-${role}`
+}
+
+function tableCell(cell: PreviewCell, column: PreviewColumn | undefined): HTMLTableCellElement {
+  const td = document.createElement('td')
+  if (column !== undefined) {
+    td.classList.add(roleClass(column.role))
   }
+  if (cell.tone === 'in' || cell.tone === 'even') {
+    td.classList.add(`is-${cell.tone}`)
+  }
+  if (cell.title !== undefined && cell.title !== '') {
+    td.setAttribute('title', cell.title)
+  }
+
+  if (cell.tag === true) {
+    const tag = document.createElement('span')
+    tag.className = `bz-preview-kind is-${cell.tone}`
+    tag.appendChild(document.createElement('i'))
+    tag.appendChild(document.createTextNode(cell.text === '' ? '—' : cell.text))
+    td.appendChild(tag)
+  } else {
+    td.textContent = cell.text === '' ? '—' : cell.text
+  }
+
+  if (cell.sub !== undefined) {
+    const sub = document.createElement('small')
+    sub.className = 'bz-preview-amount-sub'
+    sub.textContent = cell.sub
+    td.appendChild(sub)
+  }
+
+  return td
 }
