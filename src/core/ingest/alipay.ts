@@ -16,6 +16,7 @@ import { unzipSync } from 'fflate'
 import Papa from 'papaparse'
 
 import { parseAmountToCents } from '../normalize/money'
+import { t } from '../../i18n/strings'
 import { normalizeNewlines } from './rows'
 
 import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
@@ -125,9 +126,9 @@ function readInput(input: ParseInput): DecodedInput {
   if (looksLikeZip(input.bytes)) {
     const csv = firstCsvInZip(input.bytes)
     if (!csv) {
-      return { text: null, warnings: ['zip 内没有找到 .csv 文件'] }
+      return { text: null, warnings: [t('warn.zip.noCsv')] }
     }
-    warnings.push(`已从 zip 中读取：${csv.name}`)
+    warnings.push(t('warn.zip.read', { name: csv.name }))
     return { text: normalizeNewlines(decodeBytes(csv.data)), warnings }
   }
 
@@ -353,16 +354,14 @@ export class AlipayParser implements Parser {
     // 解析器可以整份解析失败，但不能整批抛错：找不到表头时返回空结果 + warning，
     // 让用户看得到文件、也看得到原因。
     if (headerIndex < 0) {
-      warnings.push(
-        '没有找到同时包含「交易号」和「金额」的表头行（支持逗号或制表符分隔），未识别到任何数据行',
-      )
+      warnings.push(t('warn.alipay.noHeader'))
       return { source: SOURCE, confidence, records: [], warnings, failedRows: [] }
     }
 
     const headerLineNo = headerIndex + 1
     const headerLine = lines[headerIndex] ?? ''
     if (headerLineNo > 1) {
-      warnings.push(`表头位于第 ${headerLineNo} 行，已跳过前 ${headerLineNo - 1} 行说明文字`)
+      warnings.push(t('warn.header.skip', { line: headerLineNo, n: headerLineNo - 1 }))
     }
 
     const body = text.slice(starts[headerIndex] ?? 0)
@@ -370,21 +369,19 @@ export class AlipayParser implements Parser {
     const headers = headerCells.map(normalizeHeaderName)
 
     if (headers.length === 0) {
-      warnings.push('支付宝账单表头为空，未识别到任何数据行')
+      warnings.push(t('warn.alipay.emptyHeader'))
       return { source: SOURCE, confidence, records: [], warnings, failedRows: [] }
     }
 
     const keys = headers.map(columnKey)
     const amountCol = keys.findIndex((key) => AMOUNT_COLUMN_RE.test(key))
     if (amountCol < 0) {
-      warnings.push(
-        '支付宝账单表头里没有「金额」列（支持「金额」「金额(元)」「交易金额(元)」等写法），未识别到任何数据行',
-      )
+      warnings.push(t('warn.alipay.noAmount'))
       return { source: SOURCE, confidence, records: [], warnings, failedRows: [] }
     }
     const txnIdCol = keys.findIndex((key) => TXN_ID_COLUMNS.includes(key))
     if (txnIdCol < 0) {
-      warnings.push('表头中没有「交易号」列，externalId 将为空')
+      warnings.push(t('warn.alipay.noId'))
     }
     const refundCol = keys.findIndex((key) => /^成功退款(?:\(元\))?$/.test(key))
 
@@ -398,7 +395,7 @@ export class AlipayParser implements Parser {
         keepColumn[column] = false
         duplicateHeaders += 1
         if (duplicateHeaders <= MAX_LISTED) {
-          warnings.push(`表头存在重复列名「${name}」（第 ${column + 1} 列），只保留第一列的值`)
+          warnings.push(t('warn.header.dupColumn', { name, col: column + 1 }))
         }
         continue
       }
@@ -411,16 +408,23 @@ export class AlipayParser implements Parser {
     let extraColumns = 0
     let refundNotices = 0
 
-    const noteProblem = (lineNo: number, reason: string): void => {
+    const noteProblem = (lineNo: number, message: string): void => {
       failedRows.push(lineNo)
       problems += 1
-      if (problems <= MAX_LISTED) warnings.push(`第 ${lineNo} 行${reason}`)
+      if (problems <= MAX_LISTED) warnings.push(message)
     }
 
     for (const row of rows) {
       // 列数少于表头：这一行确实坏了，后面的字段对不上
       if (row.cells.length < headers.length) {
-        noteProblem(row.lineNo, `列数不足（${row.cells.length}/${headers.length} 列），已跳过`)
+        noteProblem(
+          row.lineNo,
+          t('warn.row.tooFewCols', {
+            line: row.lineNo,
+            got: row.cells.length,
+            want: headers.length,
+          }),
+        )
         continue
       }
       // 列数多于表头：真实导出末尾可能带空列，保留数据，只记 warning
@@ -428,7 +432,10 @@ export class AlipayParser implements Parser {
         extraColumns += 1
         if (extraColumns <= MAX_LISTED) {
           warnings.push(
-            `第 ${row.lineNo} 行多出 ${row.cells.length - headers.length} 列，多余内容已忽略（原始行保留在 rawText）`,
+            t('warn.row.extraCols', {
+              line: row.lineNo,
+              n: row.cells.length - headers.length,
+            }),
           )
         }
       }
@@ -443,14 +450,17 @@ export class AlipayParser implements Parser {
       // 解析器只拦「金额为空 / 金额为负」这两种，避免丢数据。
       const amount = (fields[headers[amountCol] ?? ''] ?? '').trim()
       if (amount === '') {
-        noteProblem(row.lineNo, '金额为空，已跳过')
+        noteProblem(row.lineNo, t('warn.row.emptyAmount', { line: row.lineNo }))
         continue
       }
 
       const amountCents = parseAmountToCents(amount)
       // 负数可能是退款、冲正或导出错误，不猜方向；归一化层同样会拒绝
       if (amountCents !== null && amountCents < 0) {
-        noteProblem(row.lineNo, `金额为负（${amount}），已跳过（不猜测收支方向）`)
+        noteProblem(
+          row.lineNo,
+          t('warn.row.negativeAmount', { line: row.lineNo, amount }),
+        )
         continue
       }
 
@@ -462,9 +472,14 @@ export class AlipayParser implements Parser {
         if (refundCents !== null && refundCents > 0 && amountCents !== null) {
           refundNotices += 1
           if (refundNotices <= MAX_LISTED) {
-            const kind = refundCents >= amountCents ? '全额退款' : '部分退款'
+            const kind = t(refundCents >= amountCents ? 'warn.refundKind.full' : 'warn.refundKind.partial')
             warnings.push(
-              `第 ${row.lineNo} 行存在${kind}（退款 ${refundRaw} 元，金额 ${amount} 元）`,
+              t('warn.row.refund', {
+                line: row.lineNo,
+                kind,
+                refund: refundRaw,
+                amount,
+              }),
             )
           }
         }
@@ -474,16 +489,18 @@ export class AlipayParser implements Parser {
     }
 
     if (refundNotices > MAX_LISTED) {
-      warnings.push(`另有 ${refundNotices - MAX_LISTED} 行存在退款金额，已按退款处理`)
+      warnings.push(t('warn.alipay.moreRefund', { n: refundNotices - MAX_LISTED }))
     }
     if (problems > MAX_LISTED) {
-      warnings.push(`另有 ${problems - MAX_LISTED} 行存在列数或金额问题，共 ${problems} 行未解析`)
+      warnings.push(
+        t('warn.alipay.moreProblems', { n: problems - MAX_LISTED, total: problems }),
+      )
     }
     if (extraColumns > MAX_LISTED) {
-      warnings.push(`另有 ${extraColumns - MAX_LISTED} 行多出列，已忽略多余内容`)
+      warnings.push(t('warn.alipay.moreExtra', { n: extraColumns - MAX_LISTED }))
     }
     if (records.length === 0) {
-      warnings.push('未识别到任何数据行')
+      warnings.push(t('warn.alipay.noRows'))
     }
 
     return { source: SOURCE, confidence, records, warnings, failedRows }

@@ -18,6 +18,7 @@ import { BANK_ALIASES, BANK_BALANCE_ALIASES, canonHeader, cellAt, findHeader } f
 import { excelSerialToText, readRowSet } from './rows'
 
 import { parseAmountToCents } from '../normalize/money'
+import { t } from '../../i18n/strings'
 
 import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
 
@@ -144,14 +145,12 @@ export class BankParser implements Parser {
 
     const header = findBankHeader(rows, input.columnOverrides)
     if (header === null) {
-      warnings.push(
-        '没有找到银行流水表头：需要日期列，以及「收入/支出」或「金额+借贷标志」列',
-      )
+      warnings.push(t('warn.bank.noHeader'))
       return { source: SOURCE, confidence, records, warnings, failedRows }
     }
 
     if (header.headerIndex > 0) {
-      warnings.push(`表头位于第 ${header.headerIndex + 1} 行，已跳过前面的说明文字`)
+      warnings.push(t('warn.bank.headerSkip', { line: header.headerIndex + 1 }))
     }
 
     const { columns } = header
@@ -189,7 +188,7 @@ export class BankParser implements Parser {
         } else if (/^\d+(?:\.\d+)?$/.test(rawDate.trim())) {
           failedRows.push(rowNo)
           if (warnings.length < 8) {
-            warnings.push(`第 ${rowNo} 行日期「${rawDate}」超出 Excel 日期序列号范围，已跳过`)
+            warnings.push(t('warn.row.dateOutOfRange', { line: rowNo, value: rawDate }))
           }
           continue
         }
@@ -253,7 +252,7 @@ export class BankParser implements Parser {
     }
 
     if (skippedNoAmount > 0) {
-      warnings.push(`${skippedNoAmount} 行没有金额（余额调整、账户汇总等），已跳过`)
+      warnings.push(t('warn.bank.noAmount', { n: skippedNoAmount }))
     }
 
     return { source: SOURCE, confidence, records, warnings, failedRows }

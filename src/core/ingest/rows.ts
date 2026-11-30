@@ -16,6 +16,7 @@ import { unzipSync } from 'fflate'
 import Papa from 'papaparse'
 
 import { readXlsxRows } from './xlsx'
+import { t } from '../../i18n/strings'
 
 import type { ParseInput } from '../model/types'
 
@@ -136,9 +137,7 @@ function decodeAndWarn(bytes: Uint8Array, warnings: string[]): string {
   const text = decodeText(bytes)
   const broken = (text.match(/\uFFFD/g) ?? []).length
   if (broken >= 3) {
-    warnings.push(
-      '文本里有无法解码的字符，可能是 GBK 编码但当前环境不支持；建议在桌面端导入，或把源文件另存为 UTF-8 后重试',
-    )
+    warnings.push(t('warn.decodeInvalid'))
   }
   return text
 }
@@ -157,7 +156,7 @@ export function readRowSet(input: ParseInput): RowSet {
     try {
       files = unzipSync(input.bytes)
     } catch {
-      return { kind: 'csv', rows: [], warnings: ['zip 解压失败，文件可能已损坏'] }
+      return { kind: 'csv', rows: [], warnings: [t('warn.zip.broken')] }
     }
 
     if (files['xl/workbook.xml'] !== undefined) {
@@ -172,21 +171,25 @@ export function readRowSet(input: ParseInput): RowSet {
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        return { kind: 'xlsx', rows: [], warnings: [`xlsx 读取失败：${message}`] }
+        return {
+          kind: 'xlsx',
+          rows: [],
+          warnings: [t('warn.xlsx.readFailed', { reason: message })],
+        }
       }
     }
 
     const csvNames = Object.keys(files).filter((name) => /\.(csv|txt)$/i.test(name))
     const chosen = pickArchiveEntry(csvNames)
     if (chosen === undefined) {
-      return { kind: 'csv', rows: [], warnings: ['zip 内没有找到 csv 或 xlsx 文件'] }
+      return { kind: 'csv', rows: [], warnings: [t('warn.zip.noTable')] }
     }
     if (csvNames.length > 1) {
-      warnings.push(`zip 内含 ${csvNames.length} 个 csv，使用 ${chosen}`)
+      warnings.push(t('warn.zip.multiCsv', { n: csvNames.length, name: chosen }))
     }
     const data = files[chosen]
     if (data === undefined) {
-      return { kind: 'csv', rows: [], warnings: [`无法读取 zip 内的 ${chosen}`] }
+      return { kind: 'csv', rows: [], warnings: [t('warn.zip.unreadable', { name: chosen })] }
     }
     return { kind: 'csv', rows: parseCsvText(decodeAndWarn(data, warnings)), warnings }
   }

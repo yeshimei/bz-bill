@@ -8,7 +8,7 @@ import { applyChanges } from '../core/change/apply'
 import { canSubmit, groupByMerchant, tierOf } from '../core/review/index'
 import type { MerchantGroup } from '../core/review/index'
 import { sha1Hex } from '../core/util/sha1'
-import { locale, t, type MsgKey } from '../i18n/strings'
+import { isChineseUI, locale, t, type MsgKey } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import {
   dropReasonText,
@@ -29,6 +29,17 @@ import { Pane, type ShellHost } from './pane'
 import { confirmAction } from './confirm-modal'
 import { FailureListModal } from './failure-list-modal'
 import { TxnEditModal } from './txn-edit-modal'
+
+/**
+ * 没有信息量的交易描述：中英文账单都常见。
+ *
+ * 匹配时原文与小写各比一次，英文首字母大写的 "Consumption" 也能滤掉；
+ * 只影响第二行要不要显示这句描述，不改变任何账目数据。
+ */
+const NOISY_DESC = new Set([
+  '消费', '支出', '收入', '其他', '交易', '转账', '退款',
+  'consumption', 'expense', 'payment', 'income', 'other', 'transaction', 'transfer', 'refund',
+])
 
 /**
  * 规则 ID 的稳定后缀。
@@ -84,10 +95,12 @@ function describeChange(change: ChangeRecord): string {
     return t('revi.change.direction', { before: dir(change.before.direction), after: dir(change.after.direction) })
   }
   const next = t(change.after.flowType === 'refund' ? 'revi.change.flowAdded' : 'revi.change.flowUpdate')
-  return t('revi.change.status', {
+  const status = t('revi.change.status', {
     before: String(change.before.sourceStatus || '—'),
     after: String(change.after.sourceStatus || '—'),
-  }) + `（${next}）`
+  })
+  /* 中文用全角括号自带间距，英文的圆括号前要一个空格 */
+  return status + (isChineseUI() ? '' : ' ') + t('revi.change.note', { text: next })
 }
 
 export class ReviewPane extends Pane {
@@ -915,9 +928,9 @@ export class ReviewPane extends Pane {
 
     // 第二行放「从哪来 · 是什么 · 要留意什么」，删掉原来那列窄窄的备注：
     // 备注只有 130px，一长就截断，用户永远看不到结论。
-    // 「消费」「支出」这类描述等于没说，别占地方。
+    // 「消费」「支出」这类描述等于没说，别占地方；英文账单的同类描述一并滤掉。
     const desc = (txn.description ?? txn.payMethod ?? '').trim()
-    const noisy = ['消费', '支出', '收入', '其他', '交易', '转账', '退款'].includes(desc)
+    const noisy = NOISY_DESC.has(desc) || NOISY_DESC.has(desc.toLowerCase())
     const subParts = [
       sourceName(txn.sourceRef.source),
       noisy ? '' : desc,

@@ -19,6 +19,7 @@ import { centsToYuan, parseAmountToCents } from '../normalize/money'
 import { parseDateTime } from '../normalize/datetime'
 import { normalizeMerchant } from '../normalize/merchant'
 import { toDataUrl } from '../util/base64'
+import { t } from '../../i18n/strings'
 
 import type { FlowType, RawRecord } from '../model/types'
 import type { ChatPort } from './types'
@@ -319,9 +320,9 @@ export function parseVisionResponse(
     drafts.push(draft)
   }
 
-  if (badAmount > 0) warnings.push(`${badAmount} 行金额缺失或为 0，已跳过`)
-  if (badTime > 0) warnings.push(`${badTime} 行没有识别到时间，已按今天记录`)
-  if (duplicates > 0) warnings.push(`${duplicates} 笔重复，已合并`)
+  if (badAmount > 0) warnings.push(t('warn.vision.badAmount', { n: badAmount }))
+  if (badTime > 0) warnings.push(t('warn.vision.badTime', { n: badTime }))
+  if (duplicates > 0) warnings.push(t('warn.vision.duplicates', { n: duplicates }))
 
   return { drafts, warnings }
 }
@@ -413,7 +414,7 @@ export async function recognizeScreenshots(
       if (index >= images.length) return
 
       const image = images[index]!
-      const label = image.name ?? `第 ${index + 1} 张`
+      const label = image.name ?? t('warn.vision.imageN', { n: index + 1 })
 
       try {
         const response = await deps.port.chat({
@@ -432,7 +433,9 @@ export async function recognizeScreenshots(
         })
 
         const parsed = parseVisionResponse(response.content, { today })
-        for (const warning of parsed.warnings) warnings.push(`${label}：${warning}`)
+        for (const warning of parsed.warnings) {
+          warnings.push(t('common.joinColon', { a: label, b: warning }))
+        }
 
         for (const draft of parsed.drafts) {
           const key = draftKey(draft)
@@ -447,7 +450,7 @@ export async function recognizeScreenshots(
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        warnings.push(`${label} 识别失败：${message}`)
+        warnings.push(t('warn.vision.failed', { label, reason: message }))
       }
 
       done += 1
@@ -458,7 +461,7 @@ export async function recognizeScreenshots(
   await Promise.all(Array.from({ length: concurrency }, worker))
 
   if (crossDuplicates > 0) {
-    warnings.push(`${crossDuplicates} 笔在多张截图里重复出现，已合并`)
+    warnings.push(t('warn.vision.crossDuplicates', { n: crossDuplicates }))
   }
 
   return { drafts, batches: images.length, warnings }

@@ -19,6 +19,8 @@
 
 import { strFromU8, unzipSync } from 'fflate'
 
+import { t } from '../../i18n/strings'
+
 const WORKBOOK_PATH = 'xl/workbook.xml'
 const WORKBOOK_RELS_PATH = 'xl/_rels/workbook.xml.rels'
 const SHARED_STRINGS_PATH = 'xl/sharedStrings.xml'
@@ -105,7 +107,7 @@ function* findElements(xml: string, name: string): Generator<XmlElement> {
   while ((match = openRe.exec(xml)) !== null) {
     const attrsStart = match.index + match[0].length
     const tagEnd = findTagEnd(xml, attrsStart)
-    if (tagEnd < 0) throw new Error(`xlsx 解析失败：<${name}> 标签未闭合`)
+    if (tagEnd < 0) throw new Error(t('warn.xlsx.unclosedTag', { tag: name }))
 
     const attrsText = xml.slice(attrsStart, tagEnd)
     if (attrsText.trimEnd().endsWith('/')) {
@@ -115,7 +117,7 @@ function* findElements(xml: string, name: string): Generator<XmlElement> {
     }
 
     const closeAt = xml.indexOf(`</${name}>`, tagEnd + 1)
-    if (closeAt < 0) throw new Error(`xlsx 解析失败：<${name}> 缺少闭合标签`)
+    if (closeAt < 0) throw new Error(t('warn.xlsx.missingClose', { tag: name }))
     yield { attrs: parseAttrs(attrsText), inner: xml.slice(tagEnd + 1, closeAt) }
     openRe.lastIndex = closeAt + name.length + 3
   }
@@ -164,10 +166,10 @@ function normalizeZipPath(path: string): string {
 function resolveSheetPath(files: Record<string, Uint8Array>, workbookXml: string): string {
   const firstSheet = findElements(workbookXml, 'sheet').next()
   if (firstSheet.done) {
-    throw new Error(`xlsx 解析失败：${WORKBOOK_PATH} 里没有 <sheet> 节点`)
+    throw new Error(t('warn.xlsx.noSheetNode', { path: WORKBOOK_PATH }))
   }
 
-  const sheetName = firstSheet.value.attrs['name'] ?? '(未命名)'
+  const sheetName = firstSheet.value.attrs['name'] ?? t('warn.xlsx.unnamed')
   const relId = firstSheet.value.attrs['r:id']
 
   const relsXml = readXml(files, WORKBOOK_RELS_PATH)
@@ -191,7 +193,7 @@ function resolveSheetPath(files: Record<string, Uint8Array>, workbookXml: string
     .sort()[0]
   if (anySheet !== undefined) return anySheet
 
-  throw new Error(`xlsx 解析失败：找不到工作表「${sheetName}」对应的 xml 文件`)
+  throw new Error(t('warn.xlsx.sheetNotFound', { name: sheetName }))
 }
 
 // ============================================================
@@ -326,19 +328,19 @@ export function readXlsxRows(
   try {
     files = unzipSync(bytes)
   } catch (error) {
-    throw new Error(`xlsx 解析失败：文件不是有效的 zip 包（${errorMessage(error)}）`)
+    throw new Error(t('warn.xlsx.notZip', { reason: errorMessage(error) }))
   }
 
   const workbookXml = readXml(files, WORKBOOK_PATH)
   if (workbookXml === null) {
-    throw new Error(`xlsx 解析失败：压缩包里没有 ${WORKBOOK_PATH}，可能不是 xlsx 文件`)
+    throw new Error(t('warn.xlsx.noWorkbook', { path: WORKBOOK_PATH }))
   }
   if (meta !== undefined) meta.date1904 = readDate1904(workbookXml)
 
   const sheetPath = resolveSheetPath(files, workbookXml)
   const sheetXml = readXml(files, sheetPath)
   if (sheetXml === null) {
-    throw new Error(`xlsx 解析失败：读不到工作表 ${sheetPath}`)
+    throw new Error(t('warn.xlsx.sheetUnreadable', { path: sheetPath }))
   }
 
   const sink = warnings ?? []

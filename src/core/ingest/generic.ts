@@ -16,6 +16,7 @@
 
 import { findHeader, APP_ALIASES } from './columns'
 import { excelSerialToText, readRowSet } from './rows'
+import { t } from '../../i18n/strings'
 
 import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
 
@@ -151,15 +152,13 @@ export class GenericParser implements Parser {
 
     const header = headerOf(rows, input.columnOverrides)
     if (header === null) {
-      warnings.push(
-        '没有找到同时包含「时间」和「金额」的表头行（支持 csv / xlsx / zip），未识别到任何数据行',
-      )
+      warnings.push(t('warn.generic.noHeader'))
       return { source, confidence, records, warnings, failedRows }
     }
 
     const { headerIndex, columns, headers } = header
     if (headerIndex > 0) {
-      warnings.push(`表头位于第 ${headerIndex + 1} 行，已跳过前 ${headerIndex} 行说明文字`)
+      warnings.push(t('warn.header.skip', { line: headerIndex + 1, n: headerIndex }))
     }
 
     const timeColumn = columns.get('交易时间')
@@ -212,7 +211,7 @@ export class GenericParser implements Parser {
           failedRows.push(rowNo)
           serialProblems += 1
           if (serialProblems <= 5) {
-            warnings.push(`第 ${rowNo} 行时间「${rawTime}」超出 Excel 日期序列号范围，已跳过`)
+            warnings.push(t('warn.row.timeOutOfRange', { line: rowNo, value: rawTime }))
           }
           continue
         }
@@ -223,7 +222,7 @@ export class GenericParser implements Parser {
       if (signed.text === '') {
         failedRows.push(rowNo)
         amountProblems += 1
-        if (amountProblems <= 5) warnings.push(`第 ${rowNo} 行金额为空，已跳过`)
+        if (amountProblems <= 5) warnings.push(t('warn.row.emptyAmount', { line: rowNo }))
         continue
       }
 
@@ -251,14 +250,14 @@ export class GenericParser implements Parser {
     }
 
     if (records.length === 0 && failedRows.length > 0) {
-      warnings.push(`表头之后 ${failedRows.length} 行都无法识别（时间或金额为空）`)
+      warnings.push(t('warn.generic.allRowsFailed', { n: failedRows.length }))
     }
 
     if (inferredFlow > 0) {
-      warnings.push(`有 ${inferredFlow} 行没有收/支标记，已按支出处理，可在审核页逐笔核对`)
+      warnings.push(t('warn.generic.inferredFlow', { n: inferredFlow }))
     }
 
-    if (headers.length === 0) warnings.push('表头为空')
+    if (headers.length === 0) warnings.push(t('warn.generic.emptyHeader'))
 
     return { source, confidence, records, warnings, failedRows }
   }

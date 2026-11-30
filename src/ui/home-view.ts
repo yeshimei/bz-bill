@@ -91,7 +91,7 @@ export class HomePane extends Pane {
     pageHead(page, {
       eyebrow: t('home.eyebrow', { n: total }),
       title: `${t('home.title')} `,
-      accent: `${formatCents(totals.netExpenseCents)}。`,
+      accent: `${formatCents(totals.netExpenseCents)}${t('common.period')}`,
       lede: t('home.lede', { income: formatCents(totals.incomeCents), count: totals.count }),
       actions: (host) => {
         button(host, {

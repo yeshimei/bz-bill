@@ -26,6 +26,7 @@ import { parseAmountToCents } from '../normalize/money'
 
 import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
 import { readXlsxRows } from './xlsx'
+import { t, locale } from '../../i18n/strings'
 
 const SOURCE: SourceId = 'wechat'
 
@@ -163,18 +164,20 @@ function extract(input: ParseInput): Extracted {
     (name) => /\.csv$/i.test(name) && !/(^|\/)(__MACOSX|\._)/.test(name),
   )
   if (csvNames.length === 0) {
-    return { kind: 'csv', rows: [], warnings: ['zip 内没有找到 xlsx 或 csv 文件'] }
+    return { kind: 'csv', rows: [], warnings: [t('warn.zip.noTableWechat')] }
   }
 
   const chosen = pickCsvName(csvNames)
   if (chosen === undefined) {
-    return { kind: 'csv', rows: [], warnings: ['zip 内没有找到 xlsx 或 csv 文件'] }
+    return { kind: 'csv', rows: [], warnings: [t('warn.zip.noTableWechat')] }
   }
-  if (csvNames.length > 1) warnings.push(`zip 内含 ${csvNames.length} 个 csv，使用 ${chosen}`)
+  if (csvNames.length > 1) {
+    warnings.push(t('warn.zip.multiCsv', { n: csvNames.length, name: chosen }))
+  }
 
   const data = files[chosen]
   if (data === undefined) {
-    return { kind: 'csv', rows: [], warnings: [`无法读取 zip 内的 ${chosen}`] }
+    return { kind: 'csv', rows: [], warnings: [t('warn.zip.unreadable', { name: chosen })] }
   }
 
   return { kind: 'csv', rows: parseCsvText(decodeUtf8(data)), warnings }
@@ -281,23 +284,21 @@ export class WechatParser implements Parser {
 
     const headerIndex = findHeaderRow(rows)
     if (headerIndex < 0) {
-      warnings.push(
-        '未找到微信账单表头：需要同时包含「交易时间」（或「交易日期」）和「交易对方」的行，未识别到任何数据行',
-      )
+      warnings.push(t('warn.wechat.noHeader'))
       return { source: SOURCE, confidence, records, warnings, failedRows }
     }
 
     const headers = (rows[headerIndex] ?? []).map((cell) => stripBom(cell).trim())
     if (headers.length === 0) {
-      warnings.push('表头行为空，无法解析，未识别到任何数据行')
+      warnings.push(t('warn.wechat.emptyHeader'))
       return { source: SOURCE, confidence, records, warnings, failedRows }
     }
 
     const headerNo = headerIndex + 1
     warnings.push(
       headerIndex > 0
-        ? `表头位于第 ${headerNo} 行，已跳过前 ${headerIndex} 行说明文字`
-        : `表头位于第 ${headerNo} 行`,
+        ? t('warn.header.skip', { line: headerNo, n: headerIndex })
+        : t('warn.header.at', { line: headerNo }),
     )
 
     const keys = headers.map(headerKey)
@@ -316,7 +317,7 @@ export class WechatParser implements Parser {
         keepColumn[column] = false
         duplicateHeaders += 1
         if (duplicateHeaders <= 5) {
-          warnings.push(`表头存在重复列名「${name}」（第 ${column + 1} 列），只保留第一列的值`)
+          warnings.push(t('warn.header.dupColumn', { name, col: column + 1 }))
         }
         continue
       }
@@ -363,7 +364,7 @@ export class WechatParser implements Parser {
           failedRows.push(rowNo)
           amountProblems += 1
           if (amountProblems <= 5) {
-            warnings.push(`第 ${rowNo} 行金额为负（${amountText}），已跳过（不猜测收支方向）`)
+            warnings.push(t('warn.row.negativeAmount', { line: rowNo, amount: amountText }))
           }
           continue
         }
@@ -384,7 +385,12 @@ export class WechatParser implements Parser {
             serialProblems += 1
             if (serialProblems <= 5) {
               warnings.push(
-                `第 ${rowNo} 行交易时间「${rawTime}」超出 Excel 日期序列号合理范围（${MIN_EXCEL_SERIAL}–${MAX_EXCEL_SERIAL}），已跳过`,
+                t('warn.wechat.timeRange', {
+                  line: rowNo,
+                  value: rawTime,
+                  min: MIN_EXCEL_SERIAL,
+                  max: MAX_EXCEL_SERIAL,
+                }),
               )
             }
             continue
@@ -395,14 +401,19 @@ export class WechatParser implements Parser {
       records.push({ batchId, rowNo, fields, rawText: cells.join('\t') })
     }
 
-    warnings.push(`共解析 ${records.length} 行`)
+    warnings.push(t('warn.wechat.parsed', { n: records.length }))
     if (failedRows.length > 0) {
-      const listed = failedRows.slice(0, 5).join('、')
-      const suffix = failedRows.length > 5 ? ' 等' : ''
-      warnings.push(`共 ${failedRows.length} 行无法解析：${listed}${suffix}`)
+      const sep = locale() === 'zh' ? '、' : ', '
+      const listed = failedRows.slice(0, 5).join(sep)
+      warnings.push(
+        t(failedRows.length > 5 ? 'warn.wechat.failedMore' : 'warn.wechat.failed', {
+          n: failedRows.length,
+          rows: listed,
+        }),
+      )
     }
     if (records.length === 0) {
-      warnings.push('未识别到任何数据行：表头之后没有可解析的记录')
+      warnings.push(t('warn.wechat.noRows'))
     }
 
     return { source: SOURCE, confidence, records, warnings, failedRows }

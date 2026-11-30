@@ -31,6 +31,7 @@ import {
   toggleMonth,
 } from './fold'
 import { locale, t, type MsgKey } from '../i18n/strings'
+import { accountDisplayName } from '../i18n/labels'
 import { formatCents, formatShortTime, formatSigned, sourceName } from './format'
 import { button, createPage, emptyState, icon, pageHead } from './kit'
 import type { IconName } from './kit'
@@ -1067,9 +1068,11 @@ export class BillsPane extends Pane {
 
     try {
       const markdown = toMonthlyReport(all, month, { categoryNameMap, detailLimit: 200 })
+      /* 路径固定用中文「账单」：这是数据目录约定，不跟界面语言走。
+         换成 Bills 会让英文用户和老用户看到两套目录（见 core/export/markdown 的同一条注释）。 */
       const folder = '账单/报告'
-      if (!(await this.app.vault.adapter.exists(t('nav.bills')))) {
-        await this.app.vault.adapter.mkdir(t('nav.bills'))
+      if (!(await this.app.vault.adapter.exists('账单'))) {
+        await this.app.vault.adapter.mkdir('账单')
       }
       if (!(await this.app.vault.adapter.exists(folder))) {
         await this.app.vault.adapter.mkdir(folder)
@@ -1103,7 +1106,8 @@ export class BillsPane extends Pane {
       // 这类内部 ID，用户拿到 md / csv 根本看不懂
       const accountNameMap: Record<string, string> = { external: t('settings.account.kind.external') }
       for (const account of await this.plugin.repo.listAccounts()) {
-        accountNameMap[account.id] = account.name
+        /* 内置账户（微信零钱等）的 name 是入库时的中文原名，导出按当前界面语言取 */
+        accountNameMap[account.id] = accountDisplayName(account)
       }
 
       const files = new Map<string, string>()

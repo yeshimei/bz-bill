@@ -70,7 +70,7 @@ export async function previewOf(file: PreviewFile): Promise<PreviewInfo> {
         rawText: record.rawText,
       })),
       failed: parsed.failedRows.length,
-      note: parsed.warnings.slice(0, 2).join('；'),
+      note: parsed.warnings.slice(0, 2).join(t('common.listSep')),
     }
   } catch (error) {
     return {
