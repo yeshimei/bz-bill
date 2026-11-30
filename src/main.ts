@@ -59,6 +59,7 @@ import { hostLanguageCode, initLocale } from './i18n/index'
 import { categoryDisplayName } from './i18n/labels'
 import { t } from './i18n/strings'
 import {
+  can,
   refreshLicense,
   setEntitlementVersions,
   setLicenseBackend,
@@ -76,6 +77,7 @@ import { DEFAULT_SETTINGS, normalizeSettings, type BzBillSettings } from './ui/s
 import { shouldAutoOpenChangelog } from './ui/update-bar'
 import { ChangelogModal } from './ui/changelog-modal'
 import { closeTrackedModals } from './ui/modal-registry'
+import { openUnlock } from './ui/unlock-modal'
 import { SHELL_VIEW_TYPE, ShellView } from './ui/shell-view'
 
 /** 多文件合并导入时，每个文件占用的行号号段 */
@@ -669,6 +671,12 @@ export default class BzBillPlugin extends Plugin {
   // ============================================================
 
   openEntryModal(tab: 'manual' | 'screenshot'): void {
+    // 截图识别是高级版能力（设计 §25.5）；手动录入始终免费。
+    // 拦在入口而不是弹窗内部：基础版用户点开就看到对照表，不必先填一半再被挡。
+    if (tab === 'screenshot' && !can('screenshot')) {
+      openUnlock(this.app, 'screenshot')
+      return
+    }
     new EntryModal(this.app, this, tab).open()
   }
 
@@ -1136,6 +1144,9 @@ export default class BzBillPlugin extends Plugin {
     history: LedgerTurn[] = [],
     onDelta?: (delta: string) => void,
   ): Promise<AskLedgerResult> {
+    // AI 问答（含认商户、复核整批）是高级版能力（设计 §25.5）。
+    // 拦在发请求前：基础版用户不会白等一次网络往返才被拒。
+    if (!can('ai')) throw new Error(t('main.err.aiProOnly'))
     const port = await this.chatPort()
     if (port === null) throw new Error(t('main.err.noKeyChat'))
 

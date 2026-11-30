@@ -898,6 +898,7 @@ export const ZH = {
   'main.err.noKey': '还没有配置 API Key，点右上角齿轮 → AI 填一个',
   'main.err.noKeyClassify': '还没有配置 API Key，点右上角齿轮 → AI 分类 填一个',
   'main.err.noKeyChat': '还没有配置 API Key，点右上角齿轮 → AI 填一个',
+  'main.err.aiProOnly': 'AI 问答需要高级版，可在功能对照表查看',
   'main.warn.attachFail': '{name} 截图保存失败，账目仍可正常入库',
   'main.fileScreenshots': '截图 {n} 张',
   'main.notice.inbox': '账单信箱：{message}',

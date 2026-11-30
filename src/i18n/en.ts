@@ -899,6 +899,7 @@ export const EN: Record<MsgKey, string> = {
   'main.err.noKey': 'No API key configured yet — add one under the gear icon → AI',
   'main.err.noKeyClassify': 'No API key configured yet — add one under the gear icon → AI',
   'main.err.noKeyChat': 'No API key configured yet — add one under the gear icon → AI',
+  'main.err.aiProOnly': 'AI chat requires the paid tier — see the feature comparison',
   'main.warn.attachFail': '{name} could not be saved as an attachment; the entry is still fine',
   'main.fileScreenshots': '{n} screenshot(s)',
   'main.notice.inbox': 'Bill inbox: {message}',
