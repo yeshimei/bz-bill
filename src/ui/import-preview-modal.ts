@@ -17,6 +17,7 @@ import { t, type MsgKey } from '../i18n/strings'
 import { sourceName } from './format'
 import { button, icon, obsidianIcon } from './kit'
 import { previewOf, formatBytes, type PreviewFile, type PreviewInfo } from './import-preview-data'
+import { trackModal } from './modal-registry'
 import {
   buildPreviewTable,
   type PreviewCell,
@@ -60,13 +61,23 @@ export class ImportPreviewModal extends Modal {
     this.onConfirm = onConfirm
   }
 
+  /** 卸载登记（见 ui/modal-registry）：插件禁用 / 重载时统一关掉 */
+  private untrack: () => void = () => undefined
+
   override async onOpen(): Promise<void> {
+    this.untrack = trackModal(this)
     this.modalEl.addClass('bz-preview-modal')
     this.contentEl.addClass('bz-entry', 'bz-preview')
     this.renderLoading()
 
     this.infos = await Promise.all(this.files.map((file) => previewOf(file)))
     this.render()
+  }
+
+  override onClose(): void {
+    this.untrack()
+    this.untrack = () => undefined
+    this.contentEl.empty()
   }
 
   private renderLoading(): void {

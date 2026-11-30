@@ -21,6 +21,7 @@ import { t, type MsgKey } from '../i18n/strings'
 import { categoryIcon } from './category-icons'
 import { confirmAction } from './confirm-modal'
 import { button, combobox, icon, type ComboHandle, type ComboOption } from './kit'
+import { trackModal } from './modal-registry'
 
 type Tab = 'screenshot' | 'manual'
 
@@ -132,7 +133,11 @@ export class EntryModal extends Modal {
     this.tab = tab
   }
 
+  /** 卸载登记（见 ui/modal-registry）：插件禁用 / 重载时统一关掉 */
+  private untrack: () => void = () => undefined
+
   override onOpen(): void {
+    this.untrack = trackModal(this)
     // 没配 Key 时截图识别不可用：第一眼就给一个能用的表单，别让用户先看红色警告。
     // 但要说明为什么点的「截图录入」变成了手动输入，否则像是点错了。
     if (this.tab === 'screenshot' && !this.plugin.aiConfigured()) {
@@ -148,6 +153,8 @@ export class EntryModal extends Modal {
   }
 
   override onClose(): void {
+    this.untrack()
+    this.untrack = () => undefined
     document.removeEventListener('paste', this.pasteHandler)
     document.removeEventListener('keydown', this.escapeHandler, true)
     this.closeLightbox()
