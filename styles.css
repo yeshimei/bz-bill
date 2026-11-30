@@ -8724,3 +8724,11 @@ button.bz-year-month-enter {
   box-shadow: none;
   padding: 0;
 }
+
+/* 三视图盖住正文区（与 Reader 的日志/路线图切换同一块位置） */
+.bz-chgn > .bzs-chgn-views {
+  grid-column: 2;
+  grid-row: 1;
+  padding: 18px 32px 0;
+  background: var(--sp-panel, #fffcf6);
+}

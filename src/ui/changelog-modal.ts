@@ -20,6 +20,8 @@ import {
 } from '../data/changelog'
 import { REPO_URL, openExternalUrl } from '../data/links'
 import { currentPatrons } from '../data/patrons'
+import { billFeedback, billRoadmap, billStats } from '../data/roadmap-filter'
+import { currentRoadmapDoc, onRoadmapChange, refreshRoadmap } from '../data/roadmap'
 import { ABOUT_ICONS, QQ_GROUP_NUMBER } from './about-strip'
 import { SupportModal } from './support-modal'
 import { TutorialModal } from './tutorial-modal'
@@ -183,18 +185,87 @@ const TOOL_ICON =
 
 function toolbarHtml(): string {
   const chev = '<i class="bzs-chgn-mini-chev" aria-hidden="true">›</i>'
+  const doc = currentRoadmapDoc()
+  const stats = billStats(doc)
+  const roadmapCount = billRoadmap(doc).reduce((sum, theme) => sum + theme.items.length, 0)
+  const featureCount = billFeedback(doc, 'feature').length
+  const bugCount = billFeedback(doc, 'bug').length
   return (
     '<div class="bzs-chgn-topbar"><div class="bzs-chgn-toolbar">' +
     '<div class="bzs-chgn-mini" data-stats>' +
-    `<button class="bzs-chgn-mini-stat reward" type="button">${STAT_HEART}<b>6</b><span>打赏</span>${chev}</button>` +
-    `<button class="bzs-chgn-mini-stat sponsor" type="button">${STAT_STAR}<b>78</b><span>高级用户</span>${chev}</button>` +
-    `<button class="bzs-chgn-mini-stat sponsor" type="button">${STAT_SHIELD}<b>${currentPatrons().length || 24}</b><span>赞助人</span>${chev}</button>` +
+    `<button class="bzs-chgn-mini-stat reward" type="button" data-stat="reward">${STAT_HEART}<b>${stats?.reward ?? 0}</b><span>打赏</span>${chev}</button>` +
+    `<button class="bzs-chgn-mini-stat sponsor" type="button" data-stat="pro">${STAT_STAR}<b>${stats?.pro ?? 0}</b><span>高级用户</span>${chev}</button>` +
+    `<button class="bzs-chgn-mini-stat sponsor" type="button" data-stat="patrons">${STAT_SHIELD}<b>${stats?.patrons ?? currentPatrons().length}</b><span>赞助人</span>${chev}</button>` +
     '</div>' +
     '<div class="bzs-chgn-tools" data-tools>' +
-    `<button class="bzs-chgn-toolbtn bzs-chgn-rm-roadmap" type="button">${TOOL_ICON}<b>路线图</b><span class="bzs-chgn-tooln">9</span></button>` +
-    `<button class="bzs-chgn-toolbtn bzs-chgn-rm-feature" type="button">${TOOL_ICON}<b>功能建议</b><span class="bzs-chgn-tooln">37</span></button>` +
-    `<button class="bzs-chgn-toolbtn bzs-chgn-rm-bug" type="button">${TOOL_ICON}<b>问题反馈</b><span class="bzs-chgn-tooln">38</span></button>` +
+    `<button class="bzs-chgn-toolbtn bzs-chgn-rm-roadmap" type="button" data-view-btn="roadmap">${TOOL_ICON}<b>路线图</b><span class="bzs-chgn-tooln">${roadmapCount}</span></button>` +
+    `<button class="bzs-chgn-toolbtn bzs-chgn-rm-feature" type="button" data-view-btn="feature">${TOOL_ICON}<b>功能建议</b><span class="bzs-chgn-tooln">${featureCount}</span></button>` +
+    `<button class="bzs-chgn-toolbtn bzs-chgn-rm-bugs" type="button" data-view-btn="bug">${TOOL_ICON}<b>问题反馈</b><span class="bzs-chgn-tooln">${bugCount}</span></button>` +
     '</div></div></div>'
+  )
+}
+
+function escAttr(text: string): string {
+  return esc(text).replace(/'/g, '&#39;')
+}
+
+/** 三视图只渲染 bill 自己的路线图 / 反馈；别家的条目在过滤层已经丢掉 */
+function viewsHtml(): string {
+  const doc = currentRoadmapDoc()
+  const themes = billRoadmap(doc)
+  const roadmap = themes.length
+    ? themes
+        .map((theme) => {
+          const rows = theme.items
+            .map((item) => {
+              const state = item.state === 'done' ? '已完成' : item.state === 'doing' ? '进行中' : '计划中'
+              const dot = `<i class="bzs-chgn-dot ${escAttr(item.state)}"></i>`
+              const meta = `<div class="bzs-chgn-rmmeta"><span>账单</span><span>${state}</span></div>`
+              return (
+                '<div class="bzs-chgn-rmitem"><div class="bzs-chgn-rmhd">' +
+                dot +
+                `<div class="bzs-chgn-rmtitle">${esc(item.title)}</div></div>` +
+                meta +
+                '</div>'
+              )
+            })
+            .join('')
+          return (
+            '<section class="bzs-chgn-rmtheme">' +
+            `<div class="bzs-chgn-rmthemehd"><i class="bzs-chgn-bar" style="background:${escAttr(theme.color)}"></i>` +
+            `<b>${esc(theme.theme)}</b></div>` +
+            `<div class="bzs-chgn-rmitems">${rows}</div></section>`
+          )
+        })
+        .join('')
+    : '<div class="bzs-chgn-rmempty">账单还没有路线图条目。</div>'
+
+  const feedbackHtml = (key: 'bug' | 'feature'): string => {
+    const items = billFeedback(doc, key)
+    if (items.length === 0) {
+      return `<div class="bzs-chgn-fbempty">账单还没有${key === 'bug' ? '问题反馈' : '功能建议'}。</div>`
+    }
+    return items
+      .map((item) => {
+        const title = typeof item.title === 'string' ? item.title : ''
+        const state = typeof item.state === 'string' ? item.state : ''
+        return (
+          '<div class="bzs-chgn-fbit"><div class="bzs-chgn-fbhd">' +
+          `<div class="bzs-chgn-fbtitle">${esc(title)}</div></div>` +
+          `<div class="bzs-chgn-fbmeta"><span class="bzs-chgn-fbstate ${escAttr(state)}">${esc(state)}</span>` +
+          `<a class="bzs-chgn-fbsrc" href="${escAttr(REPO_URL)}" target="_blank" rel="noopener">账单仓库 ↗</a>` +
+          '</div></div>'
+        )
+      })
+      .join('')
+  }
+
+  return (
+    '<div class="bzs-chgn-views" data-views>' +
+    `<div class="bzs-chgn-view" data-view-page="roadmap"><div class="bzs-chgn-rmlist">${roadmap}</div></div>` +
+    `<div class="bzs-chgn-view" data-view-page="feature"><div class="bzs-chgn-fblist">${feedbackHtml('feature')}</div></div>` +
+    `<div class="bzs-chgn-view" data-view-page="bug"><div class="bzs-chgn-fblist">${feedbackHtml('bug')}</div></div>` +
+    '</div>'
   )
 }
 
@@ -204,6 +275,8 @@ export class ChangelogModal extends Modal {
   private releases: ChangelogRelease[] = []
   private active = 0
   private shell: HTMLElement | null = null
+  private offRoadmap: () => void = () => undefined
+  private view: 'roadmap' | 'feature' | 'bug' | null = null
 
   constructor(app: App, opts: { version?: string } = {}) {
     super(app)
@@ -228,6 +301,7 @@ export class ChangelogModal extends Modal {
       '<div class="bz-chgn-fade-bot"></div>' +
       '</div>' +
       '</main>' +
+      viewsHtml() +
       `<footer class="bz-chgn-ft"><span class="bz-chgn-grow"></span>${this.footerLinks()}</footer>` +
       `<button class="bz-chgn-close" type="button" aria-label="关闭更新日志">${CLOSE_SVG}</button>` +
       '</div>' +
@@ -236,6 +310,7 @@ export class ChangelogModal extends Modal {
       `<button class="bz-chgn-close" type="button" aria-label="关闭更新日志">${CLOSE_SVG}</button>` +
       '</div>' +
       '<div class="bz-chgn-mpage"></div>' +
+      viewsHtml() +
       `<div class="bz-chgn-mtools">${this.footerLinks()}</div>` +
       '</div>'
 
@@ -251,6 +326,22 @@ export class ChangelogModal extends Modal {
         this.paint()
         return
       }
+      const viewButton = target?.closest<HTMLElement>('[data-view-btn]')
+      if (viewButton !== null && viewButton !== undefined) {
+        const next = viewButton.dataset.viewBtn as 'roadmap' | 'feature' | 'bug'
+        this.view = this.view === next ? null : next
+        this.applyView()
+        return
+      }
+      const stat = target?.closest<HTMLElement>('[data-stat]')?.dataset.stat
+      if (stat === 'reward' || stat === 'patrons') {
+        new SupportModal(this.app).open()
+        return
+      }
+      if (stat === 'pro') {
+        openExternalUrl(REPO_URL)
+        return
+      }
       const act = target?.closest<HTMLElement>('[data-act]')?.dataset.act
       if (act === 'repo') openExternalUrl(REPO_URL)
       if (act === 'qq') void navigator.clipboard?.writeText(QQ_GROUP_NUMBER)
@@ -260,7 +351,9 @@ export class ChangelogModal extends Modal {
 
     this.paint()
     this.off = onChangelogChange(() => this.paint())
+    this.offRoadmap = onRoadmapChange(() => this.paint())
     void refreshChangelog({ force: true }).then(() => this.paint())
+    void refreshRoadmap(true).then(() => this.paint())
   }
 
   private footerLinks(): string {
@@ -268,13 +361,38 @@ export class ChangelogModal extends Modal {
       `<button class="bz-chg-link" type="button" data-act="repo" title="GitHub 仓库">${ABOUT_ICONS.github}</button>` +
       `<button class="bz-chg-link" type="button" data-act="qq" title="QQ 交流群 ${QQ_GROUP_NUMBER}">${ABOUT_ICONS.qq}</button>` +
       `<button class="bz-chg-link" type="button" data-act="video" title="视频教程">${ABOUT_ICONS.bili}</button>` +
-      `<button class="bz-chg-link donate" type="button" data-act="donate" title="支持作者">${ABOUT_ICONS.heart}<span>支持作者</span><span class="bz-chg-count">+${currentPatrons().length || 30}</span></button>`
+      `<button class="bz-chg-link donate" type="button" data-act="donate" title="支持作者">${ABOUT_ICONS.heart}<span>支持作者</span><span class="bz-chg-count">+${billStats(currentRoadmapDoc())?.patrons ?? currentPatrons().length}</span></button>`
     )
+  }
+
+  private applyView(): void {
+    const shell = this.shell
+    if (shell === null) return
+    for (const host of Array.from(shell.querySelectorAll<HTMLElement>('.bz-chgn, .bz-chgn-m')) ) {
+      if (this.view === null) host.removeAttribute('data-view')
+      else host.setAttribute('data-view', this.view)
+    }
+    shell.querySelectorAll<HTMLElement>('[data-view-btn]').forEach((button) => {
+      const on = button.dataset.viewBtn === this.view
+      button.toggleClass('on', on)
+      button.setAttribute('aria-pressed', String(on))
+    })
   }
 
   private paint(): void {
     const shell = this.shell
     if (shell === null || !shell.isConnected) return
+
+    const toolbar = toolbarHtml()
+    const statsHtml = toolbar.match(/<div class="bzs-chgn-mini" data-stats>[\s\S]*?<\/div>/)?.[0]
+    const toolsHtml = toolbar.match(/<div class="bzs-chgn-tools" data-tools>([\s\S]*?)<\/div>/)?.[1]
+    const statsHost = shell.querySelector<HTMLElement>('[data-stats]')
+    const toolsHost = shell.querySelector<HTMLElement>('[data-tools]')
+    if (statsHtml !== undefined && statsHost !== null) statsHost.outerHTML = statsHtml
+    if (toolsHtml !== undefined && toolsHost !== null) toolsHost.innerHTML = toolsHtml
+    for (const host of Array.from(shell.querySelectorAll<HTMLElement>('[data-views]')) ) host.outerHTML = viewsHtml()
+    this.applyView()
+
     const all = currentChangelog().filter((release) => entryCount(release) > 0)
     this.releases = all
     const focus = this.focusVersion ? pickReleaseFor(all, this.focusVersion) : null
@@ -304,7 +422,9 @@ export class ChangelogModal extends Modal {
 
   override onClose(): void {
     this.off()
+    this.offRoadmap()
     this.off = () => undefined
+    this.offRoadmap = () => undefined
     this.shell = null
     this.contentEl.empty()
   }
