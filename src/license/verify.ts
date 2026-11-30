@@ -21,7 +21,7 @@ import { t } from '../i18n/strings'
 
 /** ECDSA P-256 公钥（SPKI DER 的 base64）。由 scripts/gen-keys.mjs 生成。 */
 const PUBKEY_SPKI_B64 =
-  'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5M4g/RC9dzt46YG5CWFG9jNkqk9q85XMzS1sTlSVxL/wmgfyK8ZK9KKdRBFHmlM73vrMns933X0tz4qB8N0LSg=='
+  'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2Cem4akHTJwzqx4dMqOWNx/4VIIpvxwcJNNa6tlbuMBRDAxNQSd9dKPRPv9MEOWuxoSCOuYFwEoDRQ9syeTwBQ=='
 
 /** bz Reader 的公钥：只用来验它签发的赞助人 / 专属定制码。 */
 const READER_PUBKEY_SPKI_B64 =

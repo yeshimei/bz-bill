@@ -1,7 +1,7 @@
 {
   "id": "bz-bill",
   "name": "bz bill",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minAppVersion": "1.8.7",
   "description": "AI bookkeeping: recognise merchants, flag disagreements, advise on your finances, and add entries from screenshots — faster, sharper, more in tune with you.",
   "author": "叫我包仔",

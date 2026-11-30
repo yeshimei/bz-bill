@@ -8,7 +8,7 @@
  * ============================================================ */
 
 /** 生成时名单的版本号；运行时拿它和设备见过的名单版本比 */
-export const BUILTIN_REVOKED_UPDATED_AT = 1795775936956;
+export const BUILTIN_REVOKED_UPDATED_AT = 1796078289335;
 
 export const BUILTIN_REVOKED_IDS: readonly string[] = [];
 
