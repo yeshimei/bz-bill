@@ -55,24 +55,47 @@ export interface RuleQuotaResult {
  *   granted —— 满额，但这一批是（或已经是）放行批，照记，并记住这一批
  *   blocked —— 满额，且换批了：转高级版对照表
  */
+export interface RuleQuotaStatus {
+  used: number
+  /** 基础版已到上限（付费用户恒为 false） */
+  full: boolean
+  /** 本批已经放行过，继续照记 */
+  granted: boolean
+  /** 放行过的是别的批，再点就拦 */
+  blocked: boolean
+}
+
+/**
+ * 单个界面状态，不改任何东西。
+ *
+ * 满额后必须分三态：`blocked` 与「本批还没放行过」是两回事，
+ * 混成一个布尔值就会把第一批超额也拦掉。
+ */
+export function ruleQuotaStatus(input: Omit<RuleQuotaInput, 'ruleId'>): RuleQuotaStatus {
+  const used = countUserMerchantRules(input.rules)
+  const full = !input.paid && used >= FREE_MERCHANT_RULES
+  return {
+    used,
+    full,
+    granted: full && input.overflowBatchId !== null && input.overflowBatchId === input.batchId,
+    blocked: full && input.overflowBatchId !== null && input.overflowBatchId !== input.batchId,
+  }
+}
+
 export function judgeRuleQuota(input: RuleQuotaInput): RuleQuotaResult {
-  const { rules, ruleId, batchId, paid, overflowBatchId } = input
+  const { rules, ruleId, batchId, overflowBatchId } = input
 
   // 先判覆盖：同一商户反复确认只会改同一条，不算新增
   if (rules.some((rule) => rule.id === ruleId)) {
     return { verdict: 'reuse', overflowBatchId }
   }
 
-  if (paid) return { verdict: 'ok', overflowBatchId }
+  // 界面横幅与写规则判定必须同源：之前 UI 另写了一套两态判断，
+  // 把「本批还没放行过」误当成「该拦」，第一批超额就被挡了。
+  const status = ruleQuotaStatus(input)
+  if (!status.full) return { verdict: 'ok', overflowBatchId }
+  if (status.blocked) return { verdict: 'blocked', overflowBatchId }
 
-  if (countUserMerchantRules(rules) < FREE_MERCHANT_RULES) {
-    return { verdict: 'ok', overflowBatchId }
-  }
-
-  // 满额：本批第一次遇到就放行并落下批号，此后本批都算数
-  if (overflowBatchId === null || overflowBatchId === batchId) {
-    return { verdict: 'granted', overflowBatchId: batchId }
-  }
-
-  return { verdict: 'blocked', overflowBatchId }
+  // 满额但没拦：本批第一次遇到就放行并落下批号，此后本批都算数
+  return { verdict: 'granted', overflowBatchId: batchId }
 }

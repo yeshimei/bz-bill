@@ -3,8 +3,9 @@ import { Notice } from 'obsidian'
 import { BUILTIN_CATEGORIES } from '../core/classify/index'
 import {
   FREE_MERCHANT_RULES,
-  countUserMerchantRules,
   judgeRuleQuota,
+  ruleQuotaStatus,
+  type RuleQuotaStatus,
 } from '../core/classify/quota'
 import type { ChangeRecord, Decision, ReviewTier, Rule, Txn } from '../core/model/types'
 import { commitDecisions } from '../core/pipeline/commit'
@@ -478,16 +479,14 @@ export class ReviewPane extends Pane {
    * 三个数：用了几条、是不是满了、这一批是不是「放行批」。
    * 满额只影响界面默认值与点下去之后的行为，不挡分类确认。
    */
-  private quotaState(): { used: number; full: boolean; granted: boolean } {
-    const used = countUserMerchantRules(this.rules)
-    const reached = !isPaid() && used >= FREE_MERCHANT_RULES
+  private quotaState(): RuleQuotaStatus {
     const overflow = this.plugin.settings.ruleOverflowBatchId
-    const batchId = this.current()?.batch.id ?? ''
-    return {
-      used,
-      full: reached,
-      granted: reached && overflow !== '' && overflow === batchId,
-    }
+    return ruleQuotaStatus({
+      rules: this.rules,
+      batchId: this.current()?.batch.id ?? '',
+      paid: isPaid(),
+      overflowBatchId: overflow === '' ? null : overflow,
+    })
   }
 
   /**
@@ -865,7 +864,18 @@ export class ReviewPane extends Pane {
         badge.toggleClass('is-ok', checkbox.checked)
       }
       paint()
-      checkbox.addEventListener('change', paint)
+      checkbox.addEventListener('change', () => {
+        // 规格 §25.4：下一批起「再点记住这个商户」就弹对照表——拦点就在勾选框上，
+        // 不能等用户点完确认才发现记不上。勾选框回滚，分类确认照常进行。
+        // 只拦 blocked：从没放行过的那批仍要放行，别把第一批超额也挡了。
+        if (quota.blocked && !alreadyHasRule && checkbox.checked) {
+          checkbox.checked = false
+          paint()
+          openUnlock(this.plugin.app, 'rules')
+          return
+        }
+        paint()
+      })
     }
 
     // 右下角操作区：「展开 N 笔」与「确认本组」并排，确认紧贴展开右侧。

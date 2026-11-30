@@ -4,6 +4,7 @@ import {
   FREE_MERCHANT_RULES,
   countUserMerchantRules,
   judgeRuleQuota,
+  ruleQuotaStatus,
 } from '../src/core/classify/quota'
 import type { Rule } from '../src/core/model/types'
 
@@ -141,5 +142,50 @@ describe('judgeRuleQuota', () => {
       overflowBatchId: 'batch_a',
     })
     expect(res.verdict).toBe('ok')
+  })
+})
+
+// ============================================================
+// 满额三态：UI 的横幅与勾选框靠它决定放行 / 拦截
+// ============================================================
+
+function status(n: number, batchId: string, overflow: string | null, paid = false) {
+  return ruleQuotaStatus({ rules: rules(n), batchId, paid, overflowBatchId: overflow })
+}
+
+describe('ruleQuotaStatus', () => {
+  it('没满额时四态全关', () => {
+    expect(status(49, 'batch_b', 'batch_a')).toEqual({
+      used: 49,
+      full: false,
+      granted: false,
+      blocked: false,
+    })
+  })
+
+  it('刚满额、从没放行过：本批第一次超额仍要放行，不能拦', () => {
+    const s = status(50, 'batch_b', null)
+    expect(s.full).toBe(true)
+    expect(s.granted).toBe(false)
+    // 这正是之前 UI 里两态判断写错的地方：!granted 被当成「该拦」
+    expect(s.blocked).toBe(false)
+  })
+
+  it('本批已经放行过：继续放行', () => {
+    const s = status(51, 'batch_b', 'batch_b')
+    expect(s.granted).toBe(true)
+    expect(s.blocked).toBe(false)
+  })
+
+  it('换了一批：拦', () => {
+    const s = status(51, 'batch_c', 'batch_b')
+    expect(s.granted).toBe(false)
+    expect(s.blocked).toBe(true)
+  })
+
+  it('已付费：不看满额，也不拦', () => {
+    const s = status(80, 'batch_c', 'batch_b', true)
+    expect(s.full).toBe(false)
+    expect(s.blocked).toBe(false)
   })
 })
