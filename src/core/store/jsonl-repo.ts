@@ -13,6 +13,13 @@ import type {
 } from '../model/types'
 import type { FilePort } from './file-port'
 import { matchesEntryFilter, sortEntries } from './memory-repo'
+import {
+  STORE_MANIFEST_FILE,
+  STORE_SCHEMA,
+  formatManifest,
+  isNewerSchema,
+  parseManifest,
+} from './schema'
 import { t } from '../../i18n/strings'
 
 /**
@@ -279,6 +286,54 @@ export class JsonlRepo implements Repo {
 
   // -------- 内存索引（懒加载，可重建） --------
 
+  /* ── 账本格式版本 ──────────────────────────────────────────
+   * 盘上有一份 manifest，记着「这份账本是第几版写的」。只做记录 + 提示：
+   * 旧版插件读到更高版本时把 `storeIsNewer()` 报上去，由界面提示用户升级；
+   * 不阻断写入——阻断做错会把用户卡在只读，代价比提示一句大得多。
+   */
+  private newerStore = false
+  private manifestPromise: Promise<void> | null = null
+
+  /**
+   * 只跑一次：读 manifest，没有就补一份当前的；盘上更新就记下来。
+   *
+   * 缓存 Promise 而不是布尔：并发写（一次导入会连着写 batch / raw / txns）
+   * 若只看布尔，第二个调用会在第一次还没写完时就返回，manifest 可能要等
+   * 下一次启动才落盘。
+   */
+  private ensureManifest(): Promise<void> {
+    if (this.manifestPromise === null) this.manifestPromise = this.readManifest()
+    return this.manifestPromise
+  }
+
+  private async readManifest(): Promise<void> {
+    const path = joinPath(this.root, STORE_MANIFEST_FILE)
+    let existing = null
+    try {
+      existing = parseManifest(await this.port.readText(path))
+    } catch {
+      existing = null
+    }
+    if (existing !== null) {
+      this.newerStore = isNewerSchema(existing)
+      return
+    }
+    this.newerStore = false
+    try {
+      await this.port.writeText(
+        path,
+        formatManifest({ app: 'bz-bill', schema: STORE_SCHEMA, updatedAt: Date.now() }),
+      )
+    } catch {
+      /* 写不了 manifest 不该挡住记账 */
+    }
+  }
+
+  /** 盘上的账本比本插件新（用户降级回了旧版）；界面据此提示升级 */
+  storeIsNewer(): boolean {
+    return this.newerStore
+  }
+
   private ensureIndex(): Promise<void> {
     if (!this.indexPromise) this.indexPromise = this.buildIndex()
     return this.indexPromise
@@ -292,6 +347,7 @@ export class JsonlRepo implements Repo {
    * dedupKey 灌进去。文件丢失或写失败都不影响去重。
    */
   private async buildIndex(): Promise<void> {
+    await this.ensureManifest()
     for (const line of parseLines(await this.port.readText(this.fingerprintsPath()))) {
       if (line === '') continue
       this.fingerprints.add(line)
@@ -374,6 +430,7 @@ export class JsonlRepo implements Repo {
   // -------- 批次 --------
 
   async putBatch(batch: ImportBatch): Promise<void> {
+    await this.ensureManifest()
     await this.port.mkdirp(this.root)
     await this.port.appendText(this.batchesPath(), toJsonLine(batch))
   }
@@ -430,6 +487,7 @@ export class JsonlRepo implements Repo {
   // -------- 原始记录 --------
 
   async putRawRecords(records: RawRecord[]): Promise<void> {
+    await this.ensureManifest()
     if (records.length === 0) return
     const byBatch = new Map<string, RawRecord[]>()
     for (const record of records) {
@@ -453,6 +511,7 @@ export class JsonlRepo implements Repo {
   // -------- 待审核交易 --------
 
   async putTxns(txns: Txn[]): Promise<void> {
+    await this.ensureManifest()
     if (txns.length === 0) return
     const byBatch = new Map<string, Txn[]>()
     for (const txn of txns) {
@@ -476,6 +535,7 @@ export class JsonlRepo implements Repo {
   // -------- 入库条目 --------
 
   async appendEntries(entries: Entry[]): Promise<void> {
+    await this.ensureManifest()
     if (entries.length === 0) return
 
     const byShard = new Map<string, Entry[]>()
@@ -744,6 +804,7 @@ export class JsonlRepo implements Repo {
   }
 
   async putAccount(account: Account): Promise<void> {
+    await this.ensureManifest()
     // 与内存实现同规则：保留用户填过的期初余额，导入不能把它覆盖掉
     const existing = (await this.listAccounts()).find((item) => item.id === account.id)
     const merged = existing === undefined ? account : { ...existing, ...account }
@@ -754,6 +815,7 @@ export class JsonlRepo implements Repo {
   // -------- 变更记录 --------
 
   async putChanges(records: ChangeRecord[]): Promise<void> {
+    await this.ensureManifest()
     if (records.length === 0) return
     await this.port.mkdirp(this.root)
     await this.port.appendText(
@@ -797,6 +859,7 @@ export class JsonlRepo implements Repo {
   }
 
   async putBudget(budget: Budget): Promise<void> {
+    await this.ensureManifest()
     await this.port.mkdirp(this.root)
     await this.port.appendText(this.budgetsPath(), toJsonLine(budget))
   }
@@ -812,6 +875,7 @@ export class JsonlRepo implements Repo {
   }
 
   async putRule(rule: Rule): Promise<void> {
+    await this.ensureManifest()
     await this.port.mkdirp(this.root)
     await this.port.appendText(this.rulesPath(), toJsonLine(rule))
   }
@@ -833,6 +897,7 @@ export class JsonlRepo implements Repo {
   }
 
   async putCategories(cats: Category[]): Promise<void> {
+    await this.ensureManifest()
     if (cats.length === 0) return
     await this.port.mkdirp(this.root)
     await this.port.appendText(

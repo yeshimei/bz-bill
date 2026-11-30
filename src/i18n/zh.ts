@@ -788,6 +788,7 @@ export const ZH = {
   'cmd.entryManual': '手动记一笔',
   'cmd.entryScreenshot': '截图录入账单',
   'ribbon.entry': 'bz bill · 记一笔',
+  'main.notice.storeNewer': '这份账本由更新版本的插件写入。当前版本可能读不全，建议先升级插件再记账。',
   'main.notice.badRows': '账本里有 {n} 行数据损坏，已跳过；其余账目正常',
   'main.err.noFiles': '没有可导入的文件',
   'main.warn.unknownSource': '{file}：认不出来源，已跳过',

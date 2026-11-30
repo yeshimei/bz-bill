@@ -18,6 +18,20 @@ import { dismissUpdate, hasUpdate, readUpdateState } from '../license/plugin-upd
 import { t } from '../i18n/strings'
 import { button } from './kit'
 
+/**
+ * 升级后要不要自动打开更新日志。
+ *
+ * 与 Reader 同一口径：**每个版本只弹一次**，看过哪一版记在 data.json
+ * （changelogSeenVersion，每台设备一份，不随库同步）。
+ * 没记过也算要弹——新装用户第一次就该看到这版改了什么。
+ * 拿不到本机版本号时不弹：manifest 还没读到时弹一扇空窗只会吓人。
+ */
+export function shouldAutoOpenChangelog(current: string, seen: string): boolean {
+  const now = String(current ?? '').trim()
+  if (now === '') return false
+  return now !== String(seen ?? '').trim()
+}
+
 /** 这一版该不该提示：本机版本非空、线上更新、这一版还没被忽略 */
 export function shouldShowUpdateBar(current: string, latest: string, notified: string): boolean {
   const v = String(latest || '').trim()

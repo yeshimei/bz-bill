@@ -65,6 +65,8 @@ import { EntryModal } from './ui/entry-modal'
 import { ImportPreviewModal, type ImportChoice } from './ui/import-preview-modal'
 import type { PaneId } from './ui/pane'
 import { DEFAULT_SETTINGS, normalizeSettings, type BzBillSettings } from './ui/settings-tab'
+import { shouldAutoOpenChangelog } from './ui/update-bar'
+import { ChangelogModal } from './ui/changelog-modal'
 import { closeTrackedModals } from './ui/modal-registry'
 import { SHELL_VIEW_TYPE, ShellView } from './ui/shell-view'
 
@@ -209,6 +211,9 @@ export default class BzBillPlugin extends Plugin {
       .then(() => {
         const bad = this.repo.takeBadLines()
         if (bad > 0) new Notice(t('main.notice.badRows', { n: bad }))
+        /* 盘上的账本比本插件新：用户降级回了旧版。不阻断使用，但必须说一句——
+           旧版重写整月分片时会把它不认识的字段抹掉。 */
+        if (this.repo.storeIsNewer()) new Notice(t('main.notice.storeNewer'), 12000)
       })
       .catch(() => undefined)
     this.attachments = new AttachmentStore(this.app)
@@ -275,6 +280,21 @@ export default class BzBillPlugin extends Plugin {
     // 先恢复待审批次，待审的原始行不能删——用户还没审就补不回来了。
     this.pendingImports = await this.restoreImports()
     void this.pruneRawRecords()
+  }
+
+  /**
+   * 升级后第一次打开主面板：弹一次这一版的更新日志。
+   *
+   * 与 Reader 同一口径——**每个版本只自动弹一次**，看过哪一版记在本机
+   * data.json（不随库同步：电脑上看过，手机上还该弹）。
+   * 用户点「更新提示条 → 看日志」不受影响，那扇窗随时能再开。
+   */
+  maybeShowChangelog(): void {
+    const version = this.manifest.version
+    if (!shouldAutoOpenChangelog(version, this.settings.changelogSeenVersion)) return
+    this.settings.changelogSeenVersion = version
+    void this.saveSettings()
+    new ChangelogModal(this.app, { version }).open()
   }
 
   override onunload(): void {

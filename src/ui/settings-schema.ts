@@ -41,6 +41,13 @@ export interface BzBillSettings {
   licenseActivatedAt: number
   /** 停用名单的本地标记（码 / 版本 / 核对时刻）；形状由 license/revoked 解释 */
   revokedMark: unknown
+  /**
+   * 这台机器看过哪一版更新日志（空串 = 没记过）。
+   *
+   * 存 data.json 而不是业务数据：这是「这台设备看过没有」，不随库同步——
+   * 电脑上看过之后手机上不该就不弹了。
+   */
+  changelogSeenVersion: string
 }
 
 export const DEFAULT_SETTINGS: BzBillSettings = {
@@ -64,6 +71,7 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   licenseKey: '',
   licenseActivatedAt: 0,
   revokedMark: null,
+  changelogSeenVersion: '',
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -173,5 +181,6 @@ export function normalizeSettings(raw: unknown): BzBillSettings {
         ? d.licenseActivatedAt
         : 0,
     revokedMark: isObject(d.revokedMark) ? d.revokedMark : null,
+    changelogSeenVersion: str(d.changelogSeenVersion, ''),
   }
 }

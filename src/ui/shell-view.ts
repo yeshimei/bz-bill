@@ -88,6 +88,10 @@ export class ShellView extends ItemView implements ShellHost {
   override async onOpen(): Promise<void> {
     this.renderShell()
     await this.go('home', { refresh: false })
+    /* 升级后第一次打开主面板：弹一次这一版的更新日志（每版一次，
+       记录在 data.json 的 changelogSeenVersion）。放在 go() 之后，
+       不抢首屏渲染。 */
+    this.plugin.maybeShowChangelog()
   }
 
   /** 外部（命令 / 侧边栏 / 其它界面）请求换页 */

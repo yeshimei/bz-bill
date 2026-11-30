@@ -790,6 +790,7 @@ export const EN: Record<MsgKey, string> = {
   'cmd.entryManual': 'Add entry manually',
   'cmd.entryScreenshot': 'Add entry from screenshot',
   'ribbon.entry': 'bz bill · add entry',
+  'main.notice.storeNewer': 'This ledger was written by a newer version of the plugin. Upgrade before editing to avoid losing fields.',
   'main.notice.badRows': '{n} corrupted rows in the ledger were skipped; the rest is fine',
   'main.err.noFiles': 'No files to import',
   'main.warn.unknownSource': '{file}: source not recognised, skipped',

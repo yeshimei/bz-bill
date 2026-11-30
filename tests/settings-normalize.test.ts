@@ -106,6 +106,11 @@ describe('坏输入夹回默认', () => {
     expect(normalizeSettings({ revokedMark: { code: 'x' } }).revokedMark).toEqual({ code: 'x' })
   })
 
+  it('日志已读版本：只收字符串，认不出的当没记过', () => {
+    expect(normalizeSettings({ changelogSeenVersion: ' 0.0.3 ' }).changelogSeenVersion).toBe('0.0.3')
+    expect(normalizeSettings({ changelogSeenVersion: 3 }).changelogSeenVersion).toBe('')
+  })
+
   it('未知字段不进结果（不把远端脏字段带回来）', () => {
     const out = normalizeSettings({ ...good, evil: 'x' }) as unknown as Record<string, unknown>
     expect(out.evil).toBeUndefined()
