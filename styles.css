@@ -14,7 +14,10 @@
 .bz-log,
 .bz-sup,
 .modal.bz-confirm-modal,
-.bz-confirm {
+.bz-confirm,
+/* 解锁弹层挂在 body 下，不在 .bz-page 里——必须自己注册一份 token，
+   否则下面的 --bz-paper / --bz-ink 全解析为空，背景透明能看见底下的审核页。 */
+.modal.bz-unlock-modal {
   --bz-paper: var(--background-primary);
   --bz-paper-deep: var(--background-secondary);
   --bz-surface: var(--background-primary-alt, var(--background-primary));
@@ -74,7 +77,8 @@
 .theme-dark .bz-log,
 .theme-dark .bz-sup,
 .theme-dark .modal.bz-confirm-modal,
-.theme-dark .bz-confirm {
+.theme-dark .bz-confirm,
+.theme-dark .modal.bz-unlock-modal {
   /* 深墨绿在暗色底上看不清，换浅薄荷；其余颜色跟随主题，这里不重复定义 */
   --bz-accent: #7cc4aa;
   --bz-accent-deep: #a7dbc7;
