@@ -14,7 +14,7 @@
 
 import { Modal, type App } from 'obsidian'
 
-import { SPONSOR_URL, openExternalUrl } from '../data/links'
+import { openExternalUrl, purchaseUrl } from '../data/links'
 import { t, type MsgKey } from '../i18n/strings'
 import { isPaid } from '../license/entitlement'
 import { PLAN_GROUPS, PLAN_NOTES, PLAN_TABLE, planTotals, type PlanCell } from '../license/plan'
@@ -137,7 +137,7 @@ export class UnlockModal extends Modal {
       label: t('plan.buy'),
       variant: 'ink',
       onClick: () => {
-        openExternalUrl(SPONSOR_URL)
+        openExternalUrl(purchaseUrl())
         this.close()
       },
     })

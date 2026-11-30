@@ -1264,6 +1264,9 @@ export const EN: Record<MsgKey, string> = {
   'settings.license.clear': 'Deactivate',
   'settings.license.clearTitle': 'Deactivate this code?',
   'settings.license.clearBody': 'You go back to the free tier right away. The code itself stays valid and can be pasted back at any time; your ledger and settings are untouched.',
+  'settings.license.pro.name': 'Pro',
+  'settings.license.pro.desc': 'AI merchant naming, batch review, screenshot entries, subscriptions and anomalies',
+  'settings.license.compare': 'See what Pro adds',
 
   // ── Settings · About ────────────────────────────────────
   'settings.section.about': 'About',

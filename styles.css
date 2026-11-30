@@ -183,8 +183,6 @@ button.bz-app-brand:hover {
 .bz-nav-tabs {
   display: flex;
   align-items: stretch;
-  gap: 4px;
-  margin-left: 14px;
   flex: 1;
   min-width: 0;
   overflow-x: auto;
@@ -423,8 +421,13 @@ button.bz-more-btn {
    -------------------------------------------------------------------------- */
 
 @media (max-width: 860px) {
+  /* 窄屏不再把五个导航标签收进三点：标签是主导航，收起来等于每次切页
+     都多点一层。保留横向滚动（.bz-nav-tabs 已有 overflow-x:auto），
+     五个标签始终可见可滑。 */
   .bz-nav-tabs {
-    display: none;
+    display: flex;
+    /* 给右上角三点按钮留位，避免最后一个标签被 ⋯ 压住 */
+    padding-right: 44px;
   }
 
   .bz-topbar {
@@ -2622,6 +2625,9 @@ button.bz-combo-custom:hover {
 }
 
 .bz-settings .setting-item {
+  /* 宿主原生给 .setting-item 加了 --setting-items-radius（真机 12px），
+     bill 的设置行是分隔线式的整行，不需要圆角。 */
+  border-radius: 0;
   border-top: 1px solid var(--bz-line-soft);
   padding: 14px 0;
 }
@@ -7906,6 +7912,9 @@ button.bz-year-month-enter {
 
 
 @media (max-width: 768px) {
+  /* 手机上桌面版整块要让位：它自带一颗关闭钮，和移动版的钮并排就是两颗 ×。 */
+  .bz-chgn { display: none; }
+
   /* 真全屏（与手册弹窗同口径）：满屏再套圆角描边会显脏。
      特异性要压过文末那条 `.modal.bz-chg-note` 的桌面尺寸（同权重时它靠后，
      结果手机上拿到 1080×744 的居中卡，四周一圈留白、顶栏悬在半空）。 */
@@ -8157,7 +8166,10 @@ button.bz-year-month-enter {
 
 /* 宿主 Modal 自带右上角 ×：本窗自己画了一颗，两颗并排像出了 bug。
    用户 2026-11-30 明确「右上角保留一个关闭按钮即可」→ 关掉宿主那颗。 */
-.modal.bz-rw-modal .modal-close-button {
+.modal.bz-rw-modal .modal-close-button,
+.modal.bz-rw-modal .modal-header-button,
+.modal.bz-rw-modal .modal-header button,
+.modal-container:has(.bz-rw-modal) .modal-header-button {
   display: none;
 }
 
@@ -8313,6 +8325,9 @@ button.bz-year-month-enter {
   flex: 1;
   min-height: 0;
   position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   margin: 0 30px;
   border-top: 1px solid var(--rw-line);
 }
@@ -8338,10 +8353,23 @@ button.bz-year-month-enter {
   background: linear-gradient(color-mix(in srgb, var(--rw-paper) 0%, transparent), var(--rw-paper));
 }
 
+/* 名单外层滚动盒：flex 列里必须自己锁住剩余高度，否则里面的 ol
+   会被内容撑到千像素高，整页跟着变长、名单反而滚不动。 */
+.bz-rw-list-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .bz-rw-names {
   list-style: none;
   margin: 0;
-  height: 100%;
+  /* 原来是 height:100%，在 flex 列里被解析成内容高度（1583px），
+     整页被撑破、名单反而滚不动。改成 flex:1 + min-height:0 才把
+     剩余高度锁在容器里，让这一层自己滚。 */
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 14px 0 16px;
   /* 滚动条交给 core/ui/components.css 的界面级单源（ADR-0122）：这里不写 thin、不自绘 thumb。
@@ -8603,8 +8631,11 @@ button.bz-year-month-enter {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: auto;
-  padding: 2px 3px;
+  /* 统一行高：各链接的图标/文字即使字号不同，也落在同一基线上，
+     不会出现「QQ 群 / 更新日志比别人沉一截」的参差。 */
+  height: 20px;
+  line-height: 20px;
+  padding: 0 3px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -8616,6 +8647,10 @@ button.bz-year-month-enter {
 }
 
 .bz-about-link svg {
+  /* 每一颗图标只有一层 svg（BRAND_ICONS 自带完整 svg，不再外面套壳）。
+     block 去掉 inline 的基线间隙：否则 iconSpan 被撑到 19px 而文字 17px，
+     图标看起来比文字高出一截。 */
+  display: block;
   width: 15px;
   height: 15px;
   flex: none;
@@ -8641,7 +8676,10 @@ button.bz-year-month-enter {
 
 /* 更新日志窗：同样只留自绘那一颗 ×（2026-11-30 与支持窗一起收口）。
    宿主这颗压在弹窗外侧、和内部的 × 并排，看着像关不掉。 */
-.modal.bz-chg-note .modal-close-button {
+.modal.bz-chg-note .modal-close-button,
+.modal.bz-chg-note .modal-header-button,
+.modal.bz-chg-note .modal-header button,
+.modal-container:has(.bz-chg-note) .modal-header-button {
   display: none;
 }
 
@@ -10358,4 +10396,18 @@ button.bz-year-month-enter {
   .bz-pro-mrow > :nth-child(4) {
     display: none;
   }
+}
+
+/* ── 原生关闭按钮兜底（2026-12-01）─────────────────────────────
+   Obsidian 有些版本把原生 × 放在 .modal 外层的 .modal-container 上，
+   内部 .modal 里根本找不到它（用户截图：自绘细线 × 在白卡内、原生圆角
+   方框 × 在卡片外的遮罩上，两颗上下并排）。JS 只能清 modal 内的按钮，
+   这里从容器层把它藏掉，保证界面上只剩自绘那一颗。
+   作用域用 :has() 限定在 bill 的两个弹窗打开时，不影响别的插件。
+   ────────────────────────────────────────────────────────────── */
+.modal-container:has(.bz-chg-note) > button,
+.modal-container:has(.bz-rw-modal) > button,
+.modal-container:has(.bz-chg-note) .modal-header-button,
+.modal-container:has(.bz-rw-modal) .modal-header-button {
+  display: none;
 }

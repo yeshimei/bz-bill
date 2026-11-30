@@ -1259,6 +1259,9 @@ export const ZH = {
   'settings.license.clear': '注销',
   'settings.license.clearTitle': '注销这枚激活码？',
   'settings.license.clearBody': '注销后立刻回到基础版。码本身仍然有效，随时可以重新贴回来——账本与设置都不受影响。',
+  'settings.license.pro.name': '高级版',
+  'settings.license.pro.desc': 'AI 认商户、复核整批、截图速记、订阅与异常全掌握',
+  'settings.license.compare': '查看功能对照',
 
   // ── 设置页 · 关于 ───────────────────────────────────────
   'settings.section.about': '关于',

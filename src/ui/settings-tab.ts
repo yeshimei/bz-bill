@@ -11,19 +11,16 @@
 import { Notice, Setting } from 'obsidian'
 
 import { accountDisplayName } from '../i18n/labels'
-import { LOCALE_NAMES, locale, t, type LanguagePref } from '../i18n/strings'
+import { LOCALE_NAMES, t, type LanguagePref } from '../i18n/strings'
 import {
   AI_PROVIDER_REGISTRY,
   getProviderDescriptor,
   isAiConfigured,
-  maxOutputCapOf,
   providerKeyDescOf,
   providerKeyLabelOf,
   providerLabelOf,
-  resolveMaxTokens,
   resolveModel,
   resolveProviderId,
-  thinkingLevelsOf,
   type AiSettingsLike,
 } from '../core/ai/providers'
 import { fetchProviderModels, testAiConnection } from '../platform/ai-service'
@@ -35,9 +32,11 @@ import {
   activateLicense,
   clearLicense,
   getLicenseState,
+  isPaid,
   licenseFacts,
   licenseTierText,
 } from '../license/entitlement'
+import { openExternalUrl, purchaseUrl } from '../data/links'
 import { refreshRevoked, revokedCheckedAt, revokedLastFailure } from '../license/revoked'
 import type BzBillPlugin from '../main'
 import { AccountBalanceModal } from './account-balance-modal'
@@ -47,6 +46,7 @@ import { Pane, type ShellHost } from './pane'
 import { ModelPickerModal } from './model-picker-modal'
 import { folderLabel, pickFolder } from './folder-pick'
 import { renderAboutBar as renderReaderAboutBar } from './about-strip'
+import { openUnlock } from './unlock-modal'
 
 
 /** 目录只给一个选择按钮：路径直接写在设置项的描述里，不给输入框。 */
@@ -590,43 +590,11 @@ function renderAiSection(host: HTMLElement, plugin: BzBillPlugin): void {
         })
       })
 
-    const cap = maxOutputCapOf(providerId, model)
-    const effectiveMax = resolveMaxTokens(settings, model)
-    const overrideMax = plugin.settings.aiMaxTokensOverrides[providerId]
-    new Setting(body)
-      .setName(t('settings.ai.maxTokens.name'))
-      .setDesc(t('settings.ai.maxTokens.desc'))
-      .addText((text) => {
-        text.inputEl.type = 'number'
-        text.inputEl.min = '0'
-        if (cap !== undefined) text.inputEl.max = String(cap)
-        text
-          .setPlaceholder(String(effectiveMax))
-          .setValue(overrideMax === undefined || overrideMax === 0 ? '' : String(overrideMax))
-          .onChange(async (value) => {
-            setProviderValue(plugin, 'aiMaxTokensOverrides', providerId, value)
-            await plugin.saveSettings()
-          })
-      })
+    /* 最大输出 token 不再给用户调：按服务商 / 模型取官方最大档即可。
+       旧的 aiMaxTokensOverrides 兼容读取仍留在 resolveMaxTokens 里，不删数据。 */
 
-    const levels = thinkingLevelsOf(providerId)
-    if (levels.length > 0) {
-      const current = plugin.settings.aiThinkingOverrides[providerId] ?? 'auto'
-      new Setting(body)
-        .setName(t('settings.ai.thinking.name'))
-        .setDesc(t('settings.ai.thinking.desc'))
-        .addDropdown((dropdown) => {
-          for (const level of levels) {
-            dropdown.addOption(level.value, locale() === 'zh' ? level.label : level.labelEn)
-          }
-          dropdown.setValue(levels.some((level) => level.value === current) ? current : 'auto')
-          dropdown.onChange(async (value) => {
-            if (value === 'auto') delete plugin.settings.aiThinkingOverrides[providerId]
-            else plugin.settings.aiThinkingOverrides[providerId] = value
-            await plugin.saveSettings()
-          })
-        })
-    }
+    /* 思考档位也不给用户调：各服务商的默认值已够用。
+       旧的 aiThinkingOverrides 兼容读取仍留在 providers 里，不删数据。 */
 
     // 「共享 bz Reader」开关只从界面隐藏：默认关闭，借用逻辑保留，
     // 老配置里已经打开的人不受影响；以后要放回来就在这一处补一行 Setting。
@@ -933,6 +901,24 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin, rerender: H
         renderSettings(rerender, plugin)
       })
     })
+  }
+
+  /* 与 Reader 的授权组对齐：没激活的人在这张卡里就能看见「高级版」值多少、
+     去哪买。没有这一行时，用户只看得到激活码输入框，不知道自己缺什么、
+     也不知道去哪买——功能弹窗与商店入口都藏在被拦下的操作里。 */
+  if (!isPaid()) {
+    new Setting(card)
+      .setName(t('settings.license.pro.name'))
+      .setDesc(t('settings.license.pro.desc'))
+      .addButton((btn) => {
+        btn.setButtonText(t('settings.license.compare'))
+        btn.onClick(() => openUnlock(plugin.app))
+      })
+      .addButton((btn) => {
+        btn.setButtonText(t('plan.buy'))
+        btn.setCta()
+        btn.onClick(() => openExternalUrl(purchaseUrl()))
+      })
   }
 
   if (revoked) {

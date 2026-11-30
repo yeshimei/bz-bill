@@ -43,6 +43,7 @@ import { confirmAction } from './confirm-modal'
 import { trackModal } from './modal-registry'
 import { SupportModal } from './support-modal'
 import { replaceHtml, setHtml } from './dom'
+import { hideNativeClose } from './native-close'
 
 export class ChangelogModal extends Modal {
   private readonly focusVersion: string | null
@@ -53,6 +54,7 @@ export class ChangelogModal extends Modal {
   private offRoadmap: () => void = () => undefined
   /** 卸载登记（见 ui/modal-registry）：插件禁用 / 重载时统一关掉 */
   private untrack: () => void = () => undefined
+  private unhideNativeClose: () => void = () => undefined
   private view: 'roadmap' | 'feature' | 'bug' | null = null
 
   constructor(app: App, opts: { version?: string } = {}) {
@@ -64,10 +66,9 @@ export class ChangelogModal extends Modal {
     this.untrack = trackModal(this)
     this.modalEl.addClass('bz-chg-note', 'bz-sp-skin')
     this.modalEl.addClass('bz-overlay-popup')
-    /* 宿主 Modal 自带的 × 与本窗自绘的 × 并排，看着像关不掉。
-       只在 CSS 里 display:none 不够：测试库/已打开的实例样式不刷新时它还在。
-       这里直接从 DOM 摘掉，保证任何情况下都只有自绘那一颗。 */
-    this.modalEl.querySelector('.modal-close-button')?.remove()
+    /* 宿主自带的 × 和自绘的 × 并排像关不掉。observer 持续清理，
+       不管原生按钮何时插入都只留自绘那一颗。 */
+    this.unhideNativeClose = hideNativeClose(this.modalEl)
     this.contentEl.empty()
     const data = this.toolbarData()
     this.shell = createDiv()
@@ -262,6 +263,8 @@ export class ChangelogModal extends Modal {
   }
 
   override onClose(): void {
+    this.unhideNativeClose()
+    this.unhideNativeClose = () => undefined
     this.untrack()
     this.untrack = () => undefined
     this.off()

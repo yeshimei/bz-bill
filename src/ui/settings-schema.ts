@@ -83,7 +83,7 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   dataRoot: DEFAULT_DATA_ROOT,
   inboxEnabled: true,
   inboxDir: '',
-  inboxAutoAi: false,
+  inboxAutoAi: true,
   attachmentDir: '',
   licenseKey: '',
   licenseActivatedAt: 0,

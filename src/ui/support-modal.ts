@@ -27,6 +27,7 @@ import { isChineseUI, t } from '../i18n/strings'
 import rewardCodeUrl from './assets/reward-code.png'
 import { trackModal } from './modal-registry'
 import { setHtml } from './dom'
+import { hideNativeClose } from './native-close'
 
 function escapeHtml(text: string): string {
   return String(text)
@@ -97,6 +98,7 @@ export class SupportModal extends Modal {
 
   /** 卸载登记（见 ui/modal-registry）：插件禁用 / 重载时统一关掉 */
   private untrack: () => void = () => undefined
+  private unhideNativeClose: () => void = () => undefined
 
   override onOpen(): void {
     this.untrack = trackModal(this)
@@ -106,9 +108,9 @@ export class SupportModal extends Modal {
     if (window.innerWidth <= 768) {
       window.setTimeout(() => this.modalEl.setCssProps({ maxWidth: '100vw' }), 0)
     }
-    /* 与更新日志窗同一口径：宿主自带的 × 和自绘的 × 并排像关不掉。
-       DOM 层摘掉，CSS 的 display:none 只作兜底。 */
-    this.modalEl.querySelector('.modal-close-button')?.remove()
+    /* 宿主自带的 × 和自绘的 × 并排像关不掉。用 observer 持续清理，
+       不管是 onOpen 前就存在、还是之后异步插入的原生按钮都只留一颗。 */
+    this.unhideNativeClose = hideNativeClose(this.modalEl)
     /* 面板皮肤作用域：--sp-* 只挂在 .bz-sp-* 上，不进来就取不到，
        整张纸会退回样式里那些硬编码兜底色。 */
     this.modalEl.addClass('bz-sp-skin')
@@ -182,7 +184,7 @@ export class SupportModal extends Modal {
     listHead.createSpan({ text: t('support.list') })
     this.countEl = listHead.createSpan({ cls: 'bz-rw-list-count', text: String(currentPatrons().length) })
     list.appendChild(listHead)
-    this.listEl = createDiv()
+    this.listEl = createDiv({ cls: 'bz-rw-list-scroll' })
     list.appendChild(this.listEl)
     this.listEl.appendChild(renderList(currentPatrons(), patronsStatus()))
     root.appendChild(list)
@@ -216,6 +218,8 @@ export class SupportModal extends Modal {
   }
 
   override onClose(): void {
+    this.unhideNativeClose()
+    this.unhideNativeClose = () => undefined
     this.untrack()
     this.untrack = () => undefined
     this.off()
