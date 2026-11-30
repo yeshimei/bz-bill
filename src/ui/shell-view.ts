@@ -19,7 +19,7 @@ import { Pane, type PaneId, type ShellHost } from './pane'
 import { ReviewPane } from './review-view'
 import { SettingsPane } from './settings-tab'
 import { mountUpdateBar } from './update-bar'
-import { setHtml, setSvg } from './dom'
+import { setSvg } from './dom'
 
 export const SHELL_VIEW_TYPE = 'bz-bill-shell'
 

@@ -4769,7 +4769,7 @@ button.bz-year-month-enter {
   border-radius: 10px;
   background: var(--bz-surface);
   color: var(--bz-accent);
-  font-family: var(--font-monospace, ui-monospace, "Cascadia Mono", Consolas, monospace);
+  font-family: var(--font-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -5092,7 +5092,7 @@ button.bz-year-month-enter {
 
 .bz-preview-table td.is-time {
   color: var(--bz-muted);
-  font-family: var(--font-monospace, ui-monospace, "Cascadia Mono", Consolas, monospace);
+  font-family: var(--font-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
@@ -9029,7 +9029,7 @@ button.bz-year-month-enter {
 
 
 /* Git 提交短 id：等宽字 + 强调色，和可点来源徽标同排 */
-.bzs-chgn-fbcommit{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;text-decoration:none;color:var(--chg-accent);font-weight:600}
+.bzs-chgn-fbcommit{font-family:var(--font-monospace, SFMono-Regular, Menlo, Consolas, monospace);text-decoration:none;color:var(--chg-accent);font-weight:600}
 
 
 .bzs-chgn-fbempty{grid-column:1/-1;padding:26px 0;text-align:center;font-size:11px;color:var(--chg-ink-3)}

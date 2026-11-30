@@ -531,7 +531,6 @@ export class InsightPane extends Pane {
     const top = track.createDiv({ cls: 'bz-pro-conc-top' })
     top.style.width = `${Math.round(conc.topShare * 100)}%`
     top.setText(`${Math.round(conc.topShare * 100)}%`)
-    const rest = track.createDiv({ cls: 'bz-pro-conc-rest' })
 
     const legend = body.createDiv({ cls: 'bz-pro-legend' })
     legend.createSpan({ text: t('insight.conc.top', { n: conc.topCount }) })

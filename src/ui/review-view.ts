@@ -1,6 +1,5 @@
 import { Notice } from 'obsidian'
 
-import { BUILTIN_CATEGORIES } from '../core/classify/index'
 import {
   FREE_MERCHANT_RULES,
   judgeRuleQuota,
