@@ -21,6 +21,7 @@ import { readXlsxRows } from '../src/core/ingest/xlsx'
 import { resolveFlowType } from '../src/core/normalize/flow'
 import { buildDedupKey } from '../src/core/normalize/fingerprint'
 import { commitDecisions } from '../src/core/pipeline/commit'
+import { applyChanges } from '../src/core/change/apply'
 import { JsonlRepo, MemoryRepo, NodeFilePort } from '../src/core/store/index'
 
 import type { FilePort } from '../src/core/store/file-port'
@@ -422,5 +423,211 @@ describe('P1-5 rename 失败不静默覆盖', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+})
+
+// ============================================================
+// P2-6 变更金额必须是整数分
+// ============================================================
+
+describe('P2-6 变更金额整数分校验', () => {
+  function makeEntry(): Entry {
+    return {
+      id: 'e1', batchId: 'b1',
+      sourceRef: { source: 'wechat', batchId: 'b1', rowNo: 1 },
+      occurredAt: '2026-11-01T12:00:00+08:00', date: '2026-11-01',
+      amountCents: 10000, direction: 'out', flowType: 'expense',
+      merchant: '测试', merchantKey: '测试', tags: [],
+      fromAccountId: 'acct_external', accountOrigin: 'fallback',
+      externalId: 'wx1', fingerprint: 'fp-old', dedupKey: 'wechat|wx1',
+      createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z',
+    }
+  }
+
+  it.each([12.5, -100, Number.NaN])('after.amountCents=%s 不写进 Entry', async (bad) => {
+    const repo = new MemoryRepo()
+    await repo.appendEntries([makeEntry()])
+    const change = {
+      id: 'chg1', entryId: 'e1', batchId: 'b1', kind: 'amount_changed' as const,
+      before: { amountCents: 10000 }, after: { amountCents: bad },
+      detectedAt: '2026-11-02T00:00:00.000Z', state: 'detected' as const,
+    }
+
+    await applyChanges(repo, [change])
+
+    const entry = await repo.getEntry('e1')
+    expect(entry?.amountCents).toBe(10000)
+  })
+})
+
+// ============================================================
+// P2-7 冲销幂等不受批次限制
+// ============================================================
+
+describe('P2-7 跨批次冲销幂等', () => {
+  it('同一笔在另一批次再产生退款变更，不重复加冲销', async () => {
+    const repo = new MemoryRepo()
+    const entry: Entry = {
+      id: 'e1', batchId: 'batch-1',
+      sourceRef: { source: 'wechat', batchId: 'batch-1', rowNo: 1 },
+      occurredAt: '2026-11-01T12:00:00+08:00', date: '2026-11-01',
+      amountCents: 10000, direction: 'out', flowType: 'expense',
+      merchant: '测试', merchantKey: '测试', tags: [],
+      fromAccountId: 'acct_external', accountOrigin: 'fallback',
+      externalId: 'wx1', fingerprint: 'fp-old', dedupKey: 'wechat|wx1',
+      createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z',
+    }
+    await repo.appendEntries([entry])
+    const change = (id: string, batchId: string) => ({
+      id, entryId: 'e1', batchId, kind: 'status_changed' as const,
+      before: { sourceStatus: '支付成功' }, after: { sourceStatus: '已全额退款' },
+      detectedAt: '2026-11-02T00:00:00.000Z', state: 'detected' as const,
+    })
+
+    await applyChanges(repo, [change('chg1', 'batch-1')])
+    expect(await repo.listEntries()).toHaveLength(2)
+
+    // 原条目的 batchId 被更新到新批次（重新导入场景），幂等检查若仍按
+    // entry.batchId 查同批冲销，就找不到 batch-1 时加的那条，会重复冲销
+    await repo.updateEntry('e1', { batchId: 'batch-2' })
+    await applyChanges(repo, [change('chg2', 'batch-2')])
+    expect(await repo.listEntries()).toHaveLength(2)
+  })
+})
+
+// ============================================================
+// P2-8 updateEntries 同步去重索引
+// ============================================================
+
+describe('P2-8 updateEntries 索引同步', () => {
+  it('批量改 dedupKey 后 findByDedupKey 能查到新 key', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bz-bill-update-entries-'))
+    const repo = new JsonlRepo(root, new NodeFilePort())
+    try {
+    const entry: Entry = {
+      id: 'e1', batchId: 'b1',
+      sourceRef: { source: 'generic', batchId: 'b1', rowNo: 1 },
+      occurredAt: '2026-11-01T12:00:00+08:00', date: '2026-11-01',
+      amountCents: 10000, direction: 'out', flowType: 'expense',
+      merchant: '测试', merchantKey: '测试', tags: [],
+      fromAccountId: 'acct_external', accountOrigin: 'fallback',
+      externalId: 'old', fingerprint: 'fp-old', dedupKey: 'generic|old',
+      createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z',
+    }
+    await repo.appendEntries([entry])
+    await repo.updateEntries([{ id: 'e1', patch: { dedupKey: 'generic|new' } }])
+
+    expect(await repo.findByDedupKey('generic|new')).not.toBeNull()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+// ============================================================
+// P2-10 路径拼接过滤 ..
+// ============================================================
+
+describe('P2-10 仓储路径不越界', () => {
+  it('batchId 含 .. 时不越出数据根目录', async () => {
+    const root = '/vault/bz-bill'
+    const base = new NodeFilePort()
+    const paths: string[] = []
+    const spyPort: FilePort = {
+      readText: (p) => { paths.push(p); return base.readText(p) },
+      writeText: (p, c) => base.writeText(p, c),
+      writeBinary: (p, b) => base.writeBinary(p, b),
+      readBinary: (p) => base.readBinary(p),
+      appendText: (p, c) => base.appendText(p, c),
+      exists: (p) => base.exists(p),
+      remove: (p) => base.remove(p),
+      listDir: (p) => base.listDir(p),
+      mkdirp: (p) => base.mkdirp(p),
+    }
+    const repo = new JsonlRepo(root, spyPort)
+    await repo.getRawRecords('../outside')
+
+    expect(paths.some((p) => p.includes('..'))).toBe(false)
+  })
+})
+
+// ============================================================
+// P2-12 存储迁移不丢旧副本
+// ============================================================
+
+describe('P2-12 目标已存在时保留旧文件', () => {
+  it('目标已存在时不删旧文件、不计入 moved', async () => {
+    const { flattenStoreDir } = await import('../src/platform/store-migration')
+    const { FakeDataAdapter, asDataAdapter } = await import('./helpers/fake-data-adapter')
+    const adapter = new FakeDataAdapter()
+    const dataRoot = 'bz-bill'
+    const oldDir = `${dataRoot}/storage`
+    // 旧目录 + 新位置都有同名文件
+    adapter.dirs.add(dataRoot); adapter.dirs.add(oldDir)
+    adapter.files.set(`${oldDir}/entries.jsonl`, '旧内容\n')
+    adapter.files.set(`${dataRoot}/entries.jsonl`, '新内容\n')
+
+    const moved = await flattenStoreDir(asDataAdapter(adapter), dataRoot)
+
+    expect(moved).toBe(0)
+    expect(adapter.files.get(`${oldDir}/entries.jsonl`)).toBe('旧内容\n')
+  })
+})
+
+// ============================================================
+// P2-13 数据目录搬迁路径与校验
+// ============================================================
+
+describe('P2-13 数据目录搬迁', () => {
+  it('目标根含 .. 时拒绝搬迁', async () => {
+    const { planRootMove } = await import('../src/platform/data-root-move')
+    const plan = planRootMove(['bz-bill/storage/a.jsonl'], 'bz-bill', '../outside')
+    expect(plan.ok).toBe(false)
+  })
+
+  it('复制后同长度但内容不同时判定失败，不删旧目录', async () => {
+    const { moveRoot, planRootMove } = await import('../src/platform/data-root-move')
+    const source = '{"amount":100}'
+    const map = new Map([['bz-bill/storage/a.jsonl', source]])
+    const adapter = {
+      files: map,
+      async exists(path: string) { return map.has(path) || [...map.keys()].some((k) => k.startsWith(`${path}/`)) },
+      async list(path: string) {
+        const prefix = `${path}/`
+        const files: string[] = []
+        const folders: string[] = []
+        for (const key of map.keys()) {
+          if (!key.startsWith(prefix)) continue
+          const rest = key.slice(prefix.length)
+          if (rest.includes('/')) {
+            const folder = `${path}/${rest.split('/')[0]}`
+            if (!folders.includes(folder)) folders.push(folder)
+          } else {
+            files.push(key)
+          }
+        }
+        return { files, folders }
+      },
+      async readBinary(path: string) {
+        const v = map.get(path)
+        if (v === undefined) throw new Error('missing')
+        return new TextEncoder().encode(v).buffer
+      },
+      async writeBinary(path: string) {
+        // 同长度但内容被写坏
+        map.set(path, '{"amount":999}')
+      },
+      async mkdir() {},
+      async rmdir(path: string, recursive: boolean) {
+        if (!recursive) throw new Error('need recursive')
+        for (const key of [...map.keys()]) if (key === path || key.startsWith(`${path}/`)) map.delete(key)
+      },
+    }
+    // 让 plan 认为有文件要搬
+    expect(planRootMove([...map.keys()], 'bz-bill', '账单').moves.length).toBeGreaterThan(0)
+
+    const result = await moveRoot(adapter, 'bz-bill', '账单', () => undefined)
+    expect(result.ok).toBe(false)
+    expect(map.has('bz-bill/storage/a.jsonl')).toBe(true)
   })
 })

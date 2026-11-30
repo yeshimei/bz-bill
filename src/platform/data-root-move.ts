@@ -29,10 +29,13 @@ export interface RootMovePlan {
 }
 
 function clean(path: string): string {
-  return String(path || '')
+  const normalized = String(path || '')
     .replace(/\\/g, '/')
     .replace(/^\/+|\/+$/g, '')
     .trim()
+  // 层级段会让目标落到预期目录之外（../outside）。返回空串让上层拒绝。
+  if (normalized.split('/').some((part) => part === '..')) return ''
+  return normalized
 }
 
 function dirname(path: string): string {
@@ -124,10 +127,15 @@ export async function moveRoot(
       if (parent !== '' && !(await adapter.exists(parent))) await adapter.mkdir(parent)
       const source = await adapter.readBinary(step.from)
       await adapter.writeBinary(step.to, source)
-      /* 读回比对长度：复制被截断 / 目标写了别的东西都不能往下走 */
+      /* 读回逐字节比对：只比长度会漏掉同长度的损坏（目标写了别的东西） */
       const copied = await adapter.readBinary(step.to)
-      if (copied.byteLength !== source.byteLength) {
-        throw new Error(`${step.from} 复制后大小不一致`)
+      const srcBytes = new Uint8Array(source)
+      const copiedBytes = new Uint8Array(copied)
+      if (
+        copiedBytes.byteLength !== srcBytes.byteLength ||
+        !srcBytes.every((byte, index) => byte === copiedBytes[index])
+      ) {
+        throw new Error(`${step.from} 复制后内容不一致`)
       }
     }
     await removeTree(adapter, from)

@@ -68,7 +68,13 @@ function normalizeRoot(rootPath: string): string {
 function joinPath(base: string, ...parts: string[]): string {
   let out = base
   for (const part of parts) {
-    const segment = part.replace(/^[\\/]+/, '')
+    // batchId 等参数可能来自被篡改的 last-import.json 或 UI。层级段必须剥掉，
+    // 否则 `../outside` 会拼出数据容器外的路径，写/删都越界。
+    const segment = part
+      .replace(/^[\\/]+/, '')
+      .split(/[\\/]/)
+      .filter((piece) => piece !== '' && piece !== '.' && piece !== '..')
+      .join('/')
     if (segment === '') continue
     out = out.endsWith('/') || out.endsWith('\\') ? out + segment : `${out}/${segment}`
   }
@@ -250,6 +256,25 @@ export class JsonlRepo implements Repo {
    * 整月分片会变成半截文件，那个月的账目全部读不出来。换名是原子操作，
    * 要么是旧内容、要么是新内容。适配器没实现 rename 时退化成直接写。
    */
+  /**
+   * 原子覆盖写：先写 .tmp 再换名。适配器没实现 rename 时退化成直接覆盖。
+   * rename 失败清理临时文件后把错误抛出去，绝不静默降级——那会截断文件。
+   */
+  private async writeAtomicText(path: string, content: string): Promise<void> {
+    if (this.port.rename !== undefined) {
+      const tmp = `${path}.tmp`
+      await this.port.writeText(tmp, content)
+      try {
+        await this.port.rename(tmp, path)
+        return
+      } catch (error) {
+        await this.port.remove(tmp).catch(() => undefined)
+        throw error
+      }
+    }
+    await this.port.writeText(path, content)
+  }
+
   private async writeShard(shard: string, entries: Entry[]): Promise<void> {
     const path = this.shardPath(shard)
     if (entries.length === 0) {
@@ -258,21 +283,7 @@ export class JsonlRepo implements Repo {
     }
     await this.port.mkdirp(this.txnsDir())
     const content = entries.map((entry) => toJsonLine(entry)).join('')
-    if (this.port.rename !== undefined) {
-      const tmp = `${path}.tmp`
-      await this.port.writeText(tmp, content)
-      try {
-        await this.port.rename(tmp, path)
-        return
-      } catch (error) {
-        // 清理临时文件，但真实 IO 错误必须抛出去：静默降级成直接覆盖会
-        // 在 rename 失败时截断整月分片，比不写还糟。只有「适配器根本没
-        // 实现 rename」才走下面的非原子路径（上面的 if 已经区分了）。
-        await this.port.remove(tmp).catch(() => undefined)
-        throw error
-      }
-    }
-    await this.port.writeText(path, content)
+    await this.writeAtomicText(path, content)
   }
 
   /** 按 filter.from / filter.to 的月份裁剪要读的分片，不做全库扫描 */
@@ -485,7 +496,7 @@ export class JsonlRepo implements Repo {
       await this.port.remove(path)
       return
     }
-    await this.port.writeText(path, items.map((item) => toJsonLine(item)).join(''))
+    await this.writeAtomicText(path, items.map((item) => toJsonLine(item)).join(''))
   }
 
   // -------- 原始记录 --------
@@ -673,6 +684,14 @@ export class JsonlRepo implements Repo {
   async updateEntries(patches: { id: string; patch: Partial<Entry> }[]): Promise<void> {
     if (patches.length === 0) return
     await this.ensureIndex()
+
+    // 批量路径只更新分片文本和 allEntriesCache，不同步 dedupToId/fingerprints。
+    // 契约本就禁止批量改这些字段，但磁盘文件/调用方可能违规；遇到就退回
+    // 逐条 updateEntry（它会完整维护索引），避免内存索引到重启前一直是错的。
+    if (patches.some((item) => 'dedupKey' in item.patch || 'fingerprint' in item.patch)) {
+      for (const item of patches) await this.updateEntry(item.id, item.patch)
+      return
+    }
 
     const byShard = new Map<string, Map<string, Partial<Entry>>>()
     const moves: { id: string; patch: Partial<Entry> }[] = []

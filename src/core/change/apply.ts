@@ -7,8 +7,13 @@ export interface ApplyChangesResult {
   skipped: number
 }
 
+/**
+ * 变更记录里的金额字段。金额一律是正整数分（types.ts 契约），
+ * changes.jsonl 是磁盘上的明文、可被手改或写坏，不能无条件信它：
+ * 12.5 或 -100 一旦写进 Entry 就破了「整数分」这条硬约束。
+ */
 function numberField(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
 }
 
 function stringField(value: unknown): string | undefined {
@@ -56,8 +61,10 @@ export async function applyChanges(
     const becameRefund = isRefundedStatus(afterStatus ?? '')
 
     if (change.kind === 'status_changed' && (afterFlow === 'refund' || becameRefund)) {
-      // 幂等：同一份账单反复导入再应用，不能每次都加一条冲销
-      const siblings = await repo.listEntries({ batchId: entry.batchId })
+      // 幂等：同一份账单反复导入再应用，不能每次都加一条冲销。
+      // 必须全库按 refundOf 查，不能按 entry.batchId 过滤——重新导入后
+      // 原条目的 batchId 会变，按批查就找不到之前那条冲销，净额被双重冲减。
+      const siblings = await repo.listEntries()
       if (siblings.some((item) => item.refundOf === entry.id)) {
         await repo.updateChange(change.id, { state: 'applied' })
         applied += 1
