@@ -210,3 +210,99 @@ describe('P2-5 xlsx 兜底工作表按自然序', () => {
     expect(rows).toEqual([['正确的第二张']])
   })
 })
+
+// ============================================================
+// P2-1 收入+退款不可绕过状态判死
+// ============================================================
+
+describe('P2-1 收入退款仍遵守状态优先级', () => {
+  it('收入 + 已全额退款 + 交易关闭 → 按 closed 判死，不是 refund', () => {
+    expect(resolveFlowType('收入', '已全额退款，交易关闭')).toEqual({
+      flowType: 'income',
+      dropReason: 'closed',
+    })
+  })
+
+  it('收入 + 退款成功 + 支付失败 → 按 invalid 判死，不是 refund', () => {
+    expect(resolveFlowType('收入', '退款成功；支付失败')).toEqual({
+      flowType: 'income',
+      dropReason: 'invalid',
+    })
+  })
+
+  it('收入 + 纯退款状态仍是 refund（不破坏既有行为）', () => {
+    expect(resolveFlowType('收入', '已全额退款')).toEqual({ flowType: 'refund' })
+  })
+})
+
+// ============================================================
+// P2-2 dedupKey 单号归一化
+// ============================================================
+
+describe('P2-2 dedupKey 单号全角与大小写归一化', () => {
+  it('全角单号与半角单号得到同一个 dedupKey', () => {
+    const half = buildDedupKey('alipay', '2026010112345678901')
+    const full = buildDedupKey('alipay', '２０２６０１０１１２３４５６７８９０１')
+    expect(full).toBe(half)
+  })
+
+  it('大小写按设计契约保留，不被折叠（避免老数据 dedupKey 失配）', () => {
+    expect(buildDedupKey('wechat', 'ABCDEF123456')).not.toBe(buildDedupKey('wechat', 'abcdef123456'))
+  })
+})
+
+// ============================================================
+// 实测发现：accountOrigin 兜底识别
+// ============================================================
+
+describe('accountOrigin 兜底账户标记', () => {
+  function txnWithAccount(accountId: string | undefined, id: string): Txn {
+    return {
+      id,
+      batchId: 'batch-origin',
+      occurredAt: '2026-03-10T09:00:00+08:00',
+      date: '2026-03-10',
+      amountCents: 12800,
+      direction: 'out',
+      flowType: 'expense',
+      merchant: '测试商户',
+      merchantKey: '测试商户',
+      tags: [],
+      sourceRef: { source: 'generic', batchId: 'batch-origin', rowNo: 1 },
+      externalId: id,
+      fingerprint: `fp-${id}`,
+      dedupKey: `generic|${id}`,
+      ...(accountId === undefined ? {} : { accountId }),
+    }
+  }
+
+  function decision(id: string): Decision {
+    return {
+      txnId: id,
+      action: 'accept',
+      confidence: 0.9,
+      origin: 'rule',
+      locked: false,
+      state: 'confirmed',
+    }
+  }
+
+  it('未识别账户 acct_external 标为 fallback，不是 rule', async () => {
+    const repo = new MemoryRepo()
+    const txn = txnWithAccount('acct_external', 'txn-external')
+    await commitDecisions([txn], [decision(txn.id)], repo, () => '2026-03-10T09:00:00+08:00')
+
+    const entry = await repo.getEntry('e_txn-external')
+    expect(entry?.fromAccountId).toBe('acct_external')
+    expect(entry?.accountOrigin).toBe('fallback')
+  })
+
+  it('真实账户 id 标为 rule', async () => {
+    const repo = new MemoryRepo()
+    const txn = txnWithAccount('acct_wechat_wallet', 'txn-wallet')
+    await commitDecisions([txn], [decision(txn.id)], repo, () => '2026-03-10T09:00:00+08:00')
+
+    const entry = await repo.getEntry('e_txn-wallet')
+    expect(entry?.accountOrigin).toBe('rule')
+  })
+})

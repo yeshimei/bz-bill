@@ -58,6 +58,22 @@ export function resolveFlowType(shouZhi: string, status: string): FlowTypeResult
   const flowRaw = typeof shouZhi === 'string' ? toHalfWidth(shouZhi).trim() : ''
   const statusText = typeof status === 'string' ? status.trim() : ''
 
+  // 状态判死优先于退款方向：状态同时含「退款」和「关闭/失败」时，
+  // 这笔钱根本没真正退回（交易关了 / 支付失败），不能当有效退款冲销支出。
+  // 设计 §5.2 的多状态优先级是 closed → refunded → invalid。
+  if (statusText.includes('关闭') || statusText.includes('等待付款')) {
+    return { flowType: flowRaw === '收入' ? 'income' : flowRaw === '支出' ? 'expense' : 'transfer', dropReason: 'closed' }
+  }
+  // 只认「支付失败」会漏掉支付宝的「还款失败」「转账失败」：真实账单里
+  // 失败的还款和成功的还款金额一模一样，漏判就是凭空多出几笔 523 元的流水。
+  // 任何「失败」都代表钱没动，统一按无效处理。
+  if (statusText.includes('失败')) {
+    return { flowType: flowRaw === '收入' ? 'income' : flowRaw === '支出' ? 'expense' : 'transfer', dropReason: 'invalid' }
+  }
+  if (flowRaw !== '收入' && isRefundStatus(statusText)) {
+    return { flowType: flowRaw === '支出' ? 'expense' : 'transfer', dropReason: 'refunded' }
+  }
+
   // 收入方向的退款入账：保留，冲销支出；不挂 dropReason
   if (flowRaw === '收入' && isRefundStatus(statusText)) {
     return { flowType: 'refund' }
@@ -71,19 +87,6 @@ export function resolveFlowType(shouZhi: string, status: string): FlowTypeResult
   } else {
     // 不计收支 / 斜杠 / 空 / 认不出的值
     flowType = 'transfer'
-  }
-
-  if (statusText.includes('关闭') || statusText.includes('等待付款')) {
-    return { flowType, dropReason: 'closed' }
-  }
-  if (isRefundStatus(statusText)) {
-    return { flowType, dropReason: 'refunded' }
-  }
-  // 只认「支付失败」会漏掉支付宝的「还款失败」「转账失败」：真实账单里
-  // 失败的还款和成功的还款金额一模一样，漏判就是凭空多出几笔 523 元的流水。
-  // 任何「失败」都代表钱没动，统一按无效处理。
-  if (statusText.includes('失败')) {
-    return { flowType, dropReason: 'invalid' }
   }
 
   return { flowType }

@@ -85,9 +85,11 @@ export async function commitDecisions(
     }
 
     const timestamp = now()
-    // to-txn 永远会给 accountId 赋值（没识别出来时是 'external'），
-    // 所以不能按 undefined 判断——那样 accountOrigin 会永远是 'rule'。
-    const accountFallback = txn.accountId === undefined || txn.accountId === 'external'
+    // to-txn 永远会给 accountId 赋值，没识别出来时是 'acct_external'
+    // （resolve.ts 的兜底 id），不是 'external'。按 undefined/'external' 判断
+    // 会让未识别账户全被标成 rule，账户来源不可信。
+    const accountFallback =
+      txn.accountId === undefined || txn.accountId === '' || txn.accountId === 'acct_external'
     const entry: Entry = {
       id: `e_${txn.id}`,
       txnId: txn.id,
