@@ -107,10 +107,11 @@ export class BackupStore {
     if (incoming.size === 0) throw new Error(t('err.io.emptyBackup'))
 
     let files = 0
+    const port = new ObsidianFilePort(adapter)
     for (const [rel, bytes] of incoming) {
       const target = `${root}/${rel}`
       const folder = target.slice(0, target.lastIndexOf('/'))
-      if (folder !== '' && !(await adapter.exists(folder))) await adapter.mkdir(folder)
+      if (folder !== '') await port.mkdirp(folder)
       await adapter.writeBinary(target, bytes.buffer.slice(
         bytes.byteOffset,
         bytes.byteOffset + bytes.byteLength,

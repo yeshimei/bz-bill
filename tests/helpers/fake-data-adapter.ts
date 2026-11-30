@@ -11,6 +11,7 @@ import type { DataAdapter } from 'obsidian'
 
 export class FakeDataAdapter {
   readonly files = new Map<string, string>()
+  readonly binaries = new Map<string, Uint8Array>()
   readonly dirs = new Set<string>()
   readonly mkdirCalls: string[] = []
 
@@ -20,7 +21,7 @@ export class FakeDataAdapter {
 
   async exists(path: string): Promise<boolean> {
     if (this.failExists) throw this.failExists
-    return this.files.has(path) || this.dirs.has(path)
+    return this.files.has(path) || this.binaries.has(path) || this.dirs.has(path)
   }
 
   async read(path: string): Promise<string> {
@@ -30,9 +31,23 @@ export class FakeDataAdapter {
     return content
   }
 
+  async readBinary(path: string): Promise<ArrayBuffer> {
+    const content = this.binaries.get(path)
+    if (content === undefined) throw new Error(`文件不存在：${path}`)
+    return content.buffer.slice(
+      content.byteOffset,
+      content.byteOffset + content.byteLength,
+    ) as ArrayBuffer
+  }
+
   async write(path: string, content: string): Promise<void> {
     this.requireParent(path)
     this.files.set(path, content)
+  }
+
+  async writeBinary(path: string, content: ArrayBuffer): Promise<void> {
+    this.requireParent(path)
+    this.binaries.set(path, new Uint8Array(content))
   }
 
   async append(path: string, content: string): Promise<void> {
@@ -42,7 +57,12 @@ export class FakeDataAdapter {
   }
 
   async remove(path: string): Promise<void> {
-    if (!this.files.delete(path) && !this.dirs.delete(path)) {
+    const removed = [
+      this.files.delete(path),
+      this.binaries.delete(path),
+      this.dirs.delete(path),
+    ].some(Boolean)
+    if (!removed) {
       throw new Error(`不能删除不存在的路径：${path}`)
     }
   }
@@ -59,7 +79,7 @@ export class FakeDataAdapter {
       })
 
     return {
-      files: directChildren(this.files.keys()),
+      files: directChildren([...this.files.keys(), ...this.binaries.keys()]),
       folders: directChildren(this.dirs),
     }
   }
@@ -73,7 +93,7 @@ export class FakeDataAdapter {
     if (!this.dirs.has(path)) throw new Error(`目录不存在：${path}`)
     const prefix = `${path}/`
     if (!recursive) {
-      const hasChild = [...this.files.keys(), ...this.dirs].some(
+      const hasChild = [...this.files.keys(), ...this.binaries.keys(), ...this.dirs].some(
         (candidate) =>
           candidate.startsWith(prefix) && !candidate.slice(prefix.length).includes('/'),
       )
@@ -81,6 +101,9 @@ export class FakeDataAdapter {
     }
     for (const file of [...this.files.keys()]) {
       if (file.startsWith(prefix)) this.files.delete(file)
+    }
+    for (const file of [...this.binaries.keys()]) {
+      if (file.startsWith(prefix)) this.binaries.delete(file)
     }
     for (const dir of [...this.dirs]) {
       if (dir === path || dir.startsWith(prefix)) this.dirs.delete(dir)
@@ -93,6 +116,10 @@ export class FakeDataAdapter {
     const content = this.files.get(path)
     if (content !== undefined) {
       return { type: 'file', ctime: 0, mtime: 0, size: content.length }
+    }
+    const binary = this.binaries.get(path)
+    if (binary !== undefined) {
+      return { type: 'file', ctime: 0, mtime: 0, size: binary.byteLength }
     }
     if (this.dirs.has(path)) return { type: 'folder', ctime: 0, mtime: 0, size: 0 }
     return null
