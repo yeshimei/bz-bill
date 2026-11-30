@@ -120,6 +120,7 @@ export class ChatPane extends Pane {
     this.contentEl.addClass('bz-chat-view')
     this.contentEl.addClass('bz-page')
     this.bindGlobal()
+    await this.plugin.refreshAiShare(true)
     await this.reload()
   }
 
@@ -251,8 +252,8 @@ export class ChatPane extends Pane {
 
     if (this.headMeta !== null) {
       const count = this.current.messages.filter((message) => message.content !== '').length
-      const model = this.plugin.settings.aiModel.trim() || 'deepseek-chat'
-      const keyed = this.plugin.settings.aiApiKey.trim() !== ''
+      const model = this.plugin.aiModelLabel()
+      const keyed = this.plugin.aiConfigured()
       this.headMeta.setText(
         keyed
           ? t('chat.metaLine', { model, n: count })

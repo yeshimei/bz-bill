@@ -384,7 +384,7 @@ export class InsightPane extends Pane {
     left.createDiv({
       cls: 'bz-chat-cta-desc',
       text:
-        this.plugin.settings.aiApiKey.trim() === ''
+        !this.plugin.aiConfigured()
           ? t('insight.chat.noKey')
           : t('insight.chat.desc'),
     })

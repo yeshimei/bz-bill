@@ -357,7 +357,7 @@ export class ReviewPane extends Pane {
 
   /** AI 复核整批：只标分歧，不覆盖用户已选的分类 */
   private renderAiReview(page: HTMLElement): void {
-    if (this.plugin.settings.aiApiKey.trim() === '') return
+    if (!this.plugin.aiConfigured()) return
 
     const bar = page.createDiv({ cls: 'bz-ai-bar' })
     const host = bar.createDiv({ cls: 'bz-head-actions' })

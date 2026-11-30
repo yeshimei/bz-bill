@@ -11,6 +11,14 @@ import {
   suggestionKey,
 } from './core/ai/index'
 import type { AiClassifyResult, AiSuggestion, ChatPort } from './core/ai/index'
+import {
+  isAiConfigured,
+  resolveAiRuntime,
+  resolveModel,
+  type AiRuntimeConfig,
+  type AiSettingsLike,
+} from './core/ai/providers'
+import { migrateLegacyAi } from './core/ai/migrate'
 import { parseChatSessions, serializeChatSessions, type ChatSession } from './core/chat/session'
 import { BUILTIN_CATEGORIES } from './core/classify/index'
 import { createDefaultParsers } from './core/ingest/index'
@@ -30,7 +38,8 @@ import { JsonlRepo } from './core/store/jsonl-repo'
 import type { CommitResult } from './core/pipeline/commit'
 import type { Category, RawRecord, SourceId } from './core/model/types'
 import type { VisionImage } from './core/ai/index'
-import { createObsidianChatPort } from './platform/obsidian-chat-port'
+import { createAiChatPort } from './platform/ai-service'
+import { cachedReaderAi, ensureReaderAi } from './platform/reader-ai-share'
 import { ObsidianFilePort } from './platform/obsidian-file-port'
 import { ObsidianInbox } from './platform/obsidian-inbox'
 import { AttachmentStore } from './platform/obsidian-attachments'
@@ -125,6 +134,8 @@ export default class BzBillPlugin extends Plugin {
 
   override async onload(): Promise<void> {
     await this.loadSettings()
+    // 共享 Reader 配置先热一次：界面上那些同步判断才不用等异步读盘
+    if (this.settings.aiShareReader) void ensureReaderAi(this.app, true)
     // 授权只落码原文：data.json 是真相，localStorage 只是换机 / 清缓存后的兜底
     setLicenseBackend({
       read: () => ({
@@ -580,9 +591,9 @@ export default class BzBillPlugin extends Plugin {
     images: { mime: string; bytes: Uint8Array; name: string }[],
     onProgress?: (done: number, total: number) => void,
   ): Promise<{ drafts: number; warnings: string[] }> {
-    const port = this.chatPort()
+    const port = await this.chatPort()
     if (port === null) throw new Error(t('main.err.noKey'))
-    const model = this.settings.aiModel.trim() || DEFAULT_SETTINGS.aiModel
+    const model = await this.aiModelName()
 
     const visionImages: VisionImage[] = images.map((image) =>
       imageOfBytes(image.mime, image.bytes, image.name),
@@ -731,8 +742,19 @@ export default class BzBillPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    const stored = (await this.loadData()) as Partial<BzBillSettings> | null
-    this.settings = { ...DEFAULT_SETTINGS, ...(stored ?? {}) }
+    const stored = (await this.loadData()) as Record<string, unknown> | null
+    const migrated = stored === null ? {} : migrateLegacyAi(stored)
+    this.settings = {
+      ...DEFAULT_SETTINGS,
+      ...(migrated as Partial<BzBillSettings>),
+      // 这几个表按服务商累加，不能和 DEFAULT_SETTINGS 共用同一个对象
+      aiApiKeys: { ...(migrated.aiApiKeys ?? {}) },
+      aiModelOverrides: { ...(migrated.aiModelOverrides ?? {}) },
+      aiMaxTokensOverrides: { ...(migrated.aiMaxTokensOverrides ?? {}) },
+      aiThinkingOverrides: { ...(migrated.aiThinkingOverrides ?? {}) },
+    }
+    // 旧版「地址 + 密钥 + 模型」只迁一次：迁完立刻落盘，下次启动不再重复判断
+    if (stored !== null && migrated !== stored) await this.saveSettings()
   }
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings)
@@ -835,13 +857,59 @@ export default class BzBillPlugin extends Plugin {
     return `${this.storeDir()}/ai-cache.jsonl`
   }
 
-  /** 没配密钥时返回 null，调用方据此提示用户去设置 */
-  chatPort(): ChatPort | null {
-    if (this.settings.aiApiKey.trim() === '') return null
-    return createObsidianChatPort({
-      endpoint: this.settings.aiEndpoint,
-      apiKey: this.settings.aiApiKey,
-    })
+  /**
+   * 本次真正生效的 AI 配置。
+   *
+   * 自己的配置完整就用自己；不完整且开着「共享 Reader」时借 Reader 那一份。
+   * 借来的只在内存里用，不写回账单设置。
+   */
+  private async effectiveAiSettings(): Promise<AiSettingsLike> {
+    const own = this.settings as unknown as AiSettingsLike
+    if (isAiConfigured(own)) return own
+    if (!this.settings.aiShareReader) return own
+    const shared = await ensureReaderAi(this.app)
+    return shared ?? own
+  }
+
+  /** 重读 Reader 配置（切页/打开设置时调用，让同步判断跟上对方刚填的值） */
+  async refreshAiShare(force = false): Promise<void> {
+    if (!this.settings.aiShareReader) return
+    await ensureReaderAi(this.app, force)
+  }
+
+  /** 界面上「AI 能不能用」的同步判断（异步借配置在启动时预热过一次） */
+  private currentAiSettings(): AiSettingsLike {
+    const own = this.settings as unknown as AiSettingsLike
+    if (isAiConfigured(own)) return own
+    if (!this.settings.aiShareReader) return own
+    return cachedReaderAi() ?? own
+  }
+
+  aiConfigured(): boolean {
+    return isAiConfigured(this.currentAiSettings())
+  }
+
+  /** 对话头部显示的模型名（借 Reader 配置时也显示真正在用的那个） */
+  aiModelLabel(): string {
+    return resolveModel(this.currentAiSettings())
+  }
+
+  /** 当前生效模型名；借 Reader 配置时要等异步解析 */
+  async aiModelName(): Promise<string> {
+    return resolveModel(await this.effectiveAiSettings())
+  }
+
+  /** 解析一次完整通道配置（设置页测试、拉模型也走这里；ownOnly = 只看本插件设置，不借 Reader） */
+  async aiRuntimeFor(providerId?: string, ownOnly = false): Promise<AiRuntimeConfig> {
+    const settings = ownOnly ? (this.settings as unknown as AiSettingsLike) : await this.effectiveAiSettings()
+    return resolveAiRuntime(settings, providerId)
+  }
+
+  /** 没配好时返回 null，调用方据此提示用户去设置 */
+  async chatPort(): Promise<ChatPort | null> {
+    const settings = await this.effectiveAiSettings()
+    if (!isAiConfigured(settings)) return null
+    return createAiChatPort(resolveAiRuntime(settings))
   }
 
   async loadAiCache(): Promise<AiSuggestion[]> {
@@ -891,7 +959,7 @@ export default class BzBillPlugin extends Plugin {
     if (!result) return null
     if (this.aiRunning) return null
 
-    const port = this.chatPort()
+    const port = await this.chatPort()
     if (port === null) {
       throw new Error(t('main.err.noKeyClassify'))
     }
@@ -916,7 +984,7 @@ export default class BzBillPlugin extends Plugin {
       const cache = await this.loadAiCache()
       const outcome = await aiClassifyTxns(pool, {
         port,
-        model: this.settings.aiModel.trim() || DEFAULT_SETTINGS.aiModel,
+        model: await this.aiModelName(),
         categories: this.allCategories(),
         cache,
         ...(onProgress === undefined ? {} : { onProgress }),
@@ -957,7 +1025,7 @@ export default class BzBillPlugin extends Plugin {
     history: LedgerTurn[] = [],
     onDelta?: (delta: string) => void,
   ): Promise<AskLedgerResult> {
-    const port = this.chatPort()
+    const port = await this.chatPort()
     if (port === null) throw new Error(t('main.err.noKeyChat'))
 
     const entries = await this.repo.listEntries()
@@ -968,7 +1036,7 @@ export default class BzBillPlugin extends Plugin {
 
     return askLedger(question, entries, {
       port,
-      model: this.settings.aiModel.trim() || DEFAULT_SETTINGS.aiModel,
+      model: await this.aiModelName(),
       history,
       categoryNames,
       ...(onDelta === undefined ? {} : { onDelta }),

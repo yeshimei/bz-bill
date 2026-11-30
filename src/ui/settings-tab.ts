@@ -11,9 +11,23 @@
 import { Notice, Setting } from 'obsidian'
 
 import { accountDisplayName } from '../i18n/labels'
-import { LOCALE_NAMES, t, type LanguagePref } from '../i18n/strings'
-import { BUILTIN_CATEGORIES } from '../core/classify/index'
-import { buildClassifyPrompt } from '../core/ai/index'
+import { LOCALE_NAMES, locale, t, type LanguagePref } from '../i18n/strings'
+import {
+  AI_PROVIDER_REGISTRY,
+  getProviderDescriptor,
+  isAiConfigured,
+  maxOutputCapOf,
+  providerKeyDescOf,
+  providerKeyLabelOf,
+  providerLabelOf,
+  resolveMaxTokens,
+  resolveModel,
+  resolveProviderId,
+  thinkingLevelsOf,
+  type AiSettingsLike,
+} from '../core/ai/providers'
+import { fetchProviderModels, testAiConnection } from '../platform/ai-service'
+import { resetReaderAiCache } from '../platform/reader-ai-share'
 import { computeAccountBalance } from '../core/account/balance'
 import { sha1Hex } from '../core/util/sha1'
 import type { Category, Rule } from '../core/model/types'
@@ -32,22 +46,29 @@ import { SupportModal } from './support-modal'
 import { confirmAction } from './confirm-modal'
 import { formatCents } from './format'
 import { Pane, type ShellHost } from './pane'
+import { ModelPickerModal } from './model-picker-modal'
 
 export interface BzBillSettings {
   /** 界面语言：跟随 Obsidian，或手动指定中/英 */
   language: LanguagePref
   defaultExportFormat: 'markdown' | 'json' | 'csv'
   keepRawDays: number
-  /** OpenAI 兼容服务根地址，不带 /chat/completions */
-  aiEndpoint: string
-  aiApiKey: string
-  /**
-   * 唯一的一个模型：认商户、读截图、回答账本问题都用它。
-   *
-   * 以前分开配「分类模型」和「视觉模型」，实际用起来只会多一个配错的地方——
-   * 现在的模型本来就能直接看图。
-   */
-  aiModel: string
+  /** 当前 AI 服务商（注册表 id；空串 = 用户主动关掉） */
+  aiProvider: string
+  /** 各服务商密钥（键 = 注册表 id；DeepSeek 兼容旧的 aiApiKey） */
+  aiApiKeys: Record<string, string>
+  /** 自定义（OpenAI 兼容 / Anthropic）地址与密钥 */
+  aiCustomEndpoint: string
+  aiCustomApiKey: string
+  aiCustomProtocol: 'openai' | 'anthropic'
+  /** 自定义网关要求的附加请求头，一行一个 `Header: value` */
+  aiCustomHeaders: string
+  /** 按服务商存的模型与最大输出覆盖 */
+  aiModelOverrides: Record<string, string>
+  aiMaxTokensOverrides: Record<string, number>
+  aiThinkingOverrides: Record<string, string>
+  /** 自己没配好时借用 bz Reader 的那一份（只读） */
+  aiShareReader: boolean
   /** 账单信箱：监听库内文件夹，落进去自动导入 */
   inboxEnabled: boolean
   inboxDir: string
@@ -67,9 +88,16 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   language: 'auto',
   defaultExportFormat: 'markdown',
   keepRawDays: 90,
-  aiEndpoint: 'https://api.deepseek.com',
-  aiApiKey: '',
-  aiModel: 'deepseek-chat',
+  aiProvider: 'deepseek',
+  aiApiKeys: {},
+  aiCustomEndpoint: '',
+  aiCustomApiKey: '',
+  aiCustomProtocol: 'openai',
+  aiCustomHeaders: '',
+  aiModelOverrides: {},
+  aiMaxTokensOverrides: {},
+  aiThinkingOverrides: {},
+  aiShareReader: true,
   inboxEnabled: true,
   inboxDir: 'bz-bill-inbox',
   inboxAutoAi: false,
@@ -79,18 +107,80 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   revokedMark: null,
 }
 
+/* ============================================================
+ * 设置页主体：关于条 + 双栏分组卡片
+ *
+ * 版式照 bz Reader / bz Review 的内页设置：顶部一条「关于」，
+ * 下面两列分组卡片，每张卡一个主题。控件仍用 Obsidian 原生 Setting，
+ * 由下面的 CSS 把它映射成同一套行样式，不再另造一套交互。
+ * ============================================================ */
+
+function settingsGroup(parent: HTMLElement, title: string, english: string): HTMLElement {
+  const card = parent.createEl('section', { cls: 'bzs-setgrp' })
+  card.setAttr('data-en', english)
+  card.createEl('h3', { text: title })
+  return card
+}
+
+function renderAboutBar(page: HTMLElement, plugin: BzBillPlugin): void {
+  const bar = page.createDiv({ cls: 'bzs-about' })
+  const meta = bar.createDiv({ cls: 'bzs-about-meta' })
+  meta.createSpan({ cls: 'bzs-about-ver', text: `v${plugin.manifest.version}` })
+  meta.createSpan({ cls: 'bzs-about-badge', text: t('app.name') })
+
+  const state = readUpdateState()
+  const latest = state.latest.trim()
+  if (latest !== '' && hasUpdate(plugin.manifest.version, latest)) {
+    meta.createSpan({ cls: 'bzs-about-badge is-new', text: `v${latest}` })
+  }
+
+  bar.createDiv({ cls: 'sp' })
+
+  const link = (label: string, onClick: () => void): void => {
+    const button = bar.createEl('button', { cls: 'bzs-about-link' })
+    button.type = 'button'
+    button.createSpan({ text: label })
+    button.addEventListener('click', onClick)
+  }
+
+  link(t('about.changelog.name'), () => new ChangelogModal(plugin.app).open())
+  link(t('about.support.name'), () => new SupportModal(plugin.app).open())
+  link(t('about.check'), () => {
+    void (async () => {
+      const found = await checkLatestVersionNow()
+      if (found === null) {
+        new Notice(t('about.checkFailed'))
+        return
+      }
+      new Notice(
+        hasUpdate(plugin.manifest.version, found)
+          ? t('about.checkNew', { latest: found })
+          : t('about.checkOk', { now: plugin.manifest.version }),
+      )
+      renderSettings(page.closest('.bz-settings') ?? page, plugin)
+    })()
+  })
+}
+
 export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): void {
   container.empty()
   container.addClass('bz-settings')
 
-  container.createEl('h2', { text: t('settings.title') })
-  container.createEl('p', {
-    cls: 'bz-set-intro',
-    text: t('settings.intro'),
-  })
+  const page = container.createDiv({ cls: 'bzs-set-page' })
+  page.createEl('h2', { cls: 'bzs-set-title', text: t('settings.title') })
+  renderAboutBar(page, plugin)
 
-  container.createEl('h3', { text: t('settings.section.general') })
-  const general = container.createDiv({ cls: 'bz-set-card' })
+  const grid = page.createDiv({ cls: 'bzs-set-grid' })
+
+  const ai = settingsGroup(grid, t('settings.section.ai'), 'AI')
+  ai.addClass('wide')
+  renderAiSection(ai, plugin)
+
+  const left = grid.createDiv({ cls: 'bzs-set-col' })
+  const right = grid.createDiv({ cls: 'bzs-set-col' })
+
+  // ── 通用 ──
+  const general = settingsGroup(left, t('settings.section.general'), 'GENERAL')
   new Setting(general)
     .setName(t('language.name'))
     .setDesc(t('language.desc'))
@@ -110,15 +200,14 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
     .setName(t('settings.exportFormat.name'))
     .setDesc(t('settings.exportFormat.desc'))
     .addDropdown((dropdown) => {
-      dropdown
-        .addOption('markdown', t('settings.exportFormat.markdown'))
-        .addOption('json', t('settings.exportFormat.json'))
-        .addOption('csv', t('settings.exportFormat.csv'))
-        .setValue(plugin.settings.defaultExportFormat)
-        .onChange(async (value) => {
-          plugin.settings.defaultExportFormat = value as BzBillSettings['defaultExportFormat']
-          await plugin.saveSettings()
-        })
+      dropdown.addOption('markdown', t('settings.exportFormat.markdown'))
+      dropdown.addOption('json', t('settings.exportFormat.json'))
+      dropdown.addOption('csv', t('settings.exportFormat.csv'))
+      dropdown.setValue(plugin.settings.defaultExportFormat)
+      dropdown.onChange(async (value) => {
+        plugin.settings.defaultExportFormat = value as BzBillSettings['defaultExportFormat']
+        await plugin.saveSettings()
+      })
     })
 
   new Setting(general)
@@ -126,13 +215,15 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
     .setDesc(t('settings.keepRaw.desc'))
     .addText((text) => {
       text.inputEl.type = 'number'
-      text.setValue(String(plugin.settings.keepRawDays)).onChange(async (value) => {
-        const parsed = Number.parseInt(value, 10)
-        if (Number.isFinite(parsed) && parsed >= 0) {
-          plugin.settings.keepRawDays = parsed
+      text.inputEl.min = '0'
+      text
+        .setPlaceholder('90')
+        .setValue(String(plugin.settings.keepRawDays))
+        .onChange(async (value) => {
+          const days = Number(value)
+          plugin.settings.keepRawDays = Number.isFinite(days) && days >= 0 ? Math.floor(days) : 90
           await plugin.saveSettings()
-        }
-      })
+        })
     })
 
   new Setting(general)
@@ -143,98 +234,13 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         .setPlaceholder('bz-bill-attachments')
         .setValue(plugin.settings.attachmentDir)
         .onChange(async (value) => {
-          plugin.settings.attachmentDir = value.trim() || 'bz-bill-attachments'
+          plugin.settings.attachmentDir = value.trim()
           await plugin.saveSettings()
         })
     })
 
-  container.createEl('h3', { text: t('settings.section.license') })
-  renderLicense(container, plugin)
-
-  container.createEl('h3', { text: t('settings.section.ai') })
-  const ai = container.createDiv({ cls: 'bz-set-card' })
-
-  container.createEl('p', {
-    cls: 'bz-set-note',
-    text: t('settings.ai.note'),
-  })
-
-  new Setting(ai)
-    .setName(t('settings.ai.endpoint.name'))
-    .setDesc(t('settings.ai.endpoint.desc'))
-    .addText((text) => {
-      text
-        .setPlaceholder('https://api.deepseek.com')
-        .setValue(plugin.settings.aiEndpoint)
-        .onChange(async (value) => {
-          plugin.settings.aiEndpoint = value.trim()
-          await plugin.saveSettings()
-        })
-    })
-
-  new Setting(ai)
-    .setName(t('settings.ai.key.name'))
-    .setDesc(t('settings.ai.key.desc'))
-    .addText((text) => {
-      text
-        .setPlaceholder('sk-...')
-        .setValue(plugin.settings.aiApiKey)
-        .onChange(async (value) => {
-          plugin.settings.aiApiKey = value.trim()
-          await plugin.saveSettings()
-        })
-      // 密钥不该明文躺在屏幕上
-      text.inputEl.type = 'password'
-      text.inputEl.autocomplete = 'off'
-    })
-
-  new Setting(ai)
-    .setName(t('settings.ai.model.name'))
-    .setDesc(t('settings.ai.model.desc'))
-    .addText((text) => {
-      text
-        .setPlaceholder('deepseek-chat')
-        .setValue(plugin.settings.aiModel)
-        .onChange(async (value) => {
-          plugin.settings.aiModel = value.trim()
-          await plugin.saveSettings()
-        })
-    })
-
-  new Setting(ai)
-    .setName(t('settings.ai.test.name'))
-    .setDesc(t('settings.ai.test.desc'))
-    .addButton((button) => {
-      button.setButtonText(t('settings.ai.test.btn')).onClick(async () => {
-        button.setDisabled(true)
-        button.setButtonText(t('settings.ai.test.running'))
-        try {
-          const port = plugin.chatPort()
-          if (port === null) throw new Error(t('settings.ai.test.noKey'))
-          const { prompt } = buildClassifyPrompt(
-            [{ merchantKey: '星巴克', merchant: '星巴克', flowType: 'expense' }],
-            BUILTIN_CATEGORIES,
-          )
-          await port.chat({
-            model: plugin.settings.aiModel,
-            messages: [{ role: 'user', content: prompt }],
-            temperature: 0,
-            json: true,
-          })
-          new Notice(t('settings.ai.test.ok'))
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          new Notice(t('settings.ai.test.fail', { reason: message }))
-        } finally {
-          button.setDisabled(false)
-          button.setButtonText(t('settings.ai.test.btn'))
-        }
-      })
-    })
-
-  container.createEl('h3', { text: t('settings.section.inbox') })
-  const inbox = container.createDiv({ cls: 'bz-set-card' })
-
+  // ── 账单信箱 ──
+  const inbox = settingsGroup(left, t('settings.section.inbox'), 'INBOX')
   new Setting(inbox)
     .setName(t('settings.inbox.enable.name'))
     .setDesc(t('settings.inbox.enable.desc'))
@@ -291,25 +297,12 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
       })
     })
 
-  container.createEl('h3', { text: t('settings.section.rules') })
-  const rulesBox = container.createDiv({ cls: 'bz-set-card' })
-  container.createEl('p', {
-    cls: 'bz-set-note',
-    text: t('settings.rules.note'),
-  })
-  void renderRules(rulesBox, container, plugin)
+  // ── 授权 ──
+  const license = settingsGroup(right, t('settings.section.license'), 'LICENSE')
+  renderLicense(license, plugin, container)
 
-  container.createEl('h3', { text: t('settings.section.categories') })
-  const catsBox = container.createDiv({ cls: 'bz-set-card' })
-  container.createEl('p', {
-    cls: 'bz-set-note',
-    text: t('settings.categories.note'),
-  })
-  void renderCategories(catsBox, container, plugin)
-
-  container.createEl('h3', { text: t('settings.section.data') })
-  const data = container.createDiv({ cls: 'bz-set-card' })
-
+  // ── 数据 ──
+  const data = settingsGroup(right, t('settings.section.data'), 'DATA')
   new Setting(data).setName(t('settings.data.dir')).setDesc(plugin.storeDir())
 
   new Setting(data)
@@ -382,7 +375,7 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
   const batchBox = data.createDiv({ cls: 'bz-batch-list' })
   void renderBatchHistory(batchBox, container, plugin)
 
-  const danger = new Setting(data)
+  new Setting(data)
     .setName(t('settings.data.clear.name'))
     .setDesc(t('settings.data.clear.desc'))
     .addButton((button) => {
@@ -409,79 +402,296 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
           renderSettings(container, plugin)
         })
     })
-  danger.setClass('bz-set-danger')
 
-  renderAbout(container, plugin)
+  // ── 分类规则 / 分类（通栏） ──
+  const rules = settingsGroup(grid, t('settings.section.rules'), 'RULES')
+  rules.addClass('wide')
+  rules.createDiv({ cls: 'bz-set-note', text: t('settings.rules.note') })
+  void renderRules(rules, container, plugin)
+
+  const categories = settingsGroup(grid, t('settings.section.categories'), 'CATEGORIES')
+  categories.addClass('wide')
+  categories.createDiv({ cls: 'bz-set-note', text: t('settings.categories.note') })
+  void renderCategories(categories, container, plugin)
 }
 
-/**
- * 关于：版本、更新日志、支持者名单。
- *
- * 三件事收在同一个分区里，与 bz Reader 的「关于」组同一套：
- *   · 当前版本常显；联网查到过最新版就一起写出来，用户不用点也知道差几版；
- *   · 「检查更新」是用户主动要最新结果，跳过 24 小时节流，失败也要说话
- *     （自动检查那条路是静默的，两件事不能混）；
- *   · 日志与名单都是弹窗，打开时各自静默刷一次。
- */
-function renderAbout(container: HTMLElement, plugin: BzBillPlugin): void {
-  container.createEl('h3', { text: t('settings.section.about') })
-  const box = container.createDiv({ cls: 'bz-set-card' })
+/* ============================================================
+ * AI 设置
+ * ============================================================ */
 
-  const current = plugin.manifest.version
-  const state = readUpdateState()
+function setProviderValue(
+  plugin: BzBillPlugin,
+  map: 'aiModelOverrides' | 'aiMaxTokensOverrides',
+  providerId: string,
+  raw: string,
+): void {
+  const target = plugin.settings[map] as Record<string, string | number>
+  const value = raw.trim()
+  if (value === '' || value === '0') delete target[providerId]
+  else target[providerId] = map === 'aiMaxTokensOverrides' ? Number(value) : value
+}
 
-  /** 一句「现在是什么版本」：查到过线上版本号就连它一起写 */
-  const versionDesc = (): string => {
-    const latest = state.latest.trim()
-    if (!latest) return t('about.version.only', { now: current })
-    if (hasUpdate(current, latest)) return t('about.version.newer', { now: current, latest })
-    return t('about.version.latest', { now: current, latest })
+function secretRow(
+  host: HTMLElement,
+  name: string,
+  desc: string,
+  placeholder: string,
+  initial: string,
+  onCommit: (value: string) => Promise<void>,
+  extra?: (setting: Setting) => void,
+): void {
+  const setting = new Setting(host).setName(name).setDesc(desc)
+  setting.addText((text) => {
+    text.inputEl.type = 'password'
+    text.inputEl.autocomplete = 'off'
+    text.setPlaceholder(placeholder).setValue(initial)
+    text.onChange((value) => {
+      void onCommit(value.trim())
+    })
+  })
+  setting.addExtraButton((button) => {
+    button.setIcon('eye').setTooltip(t('settings.ai.reveal'))
+    button.onClick(() => {
+      const input = setting.controlEl.querySelector('input')
+      if (input !== null) input.type = input.type === 'password' ? 'text' : 'password'
+    })
+  })
+  extra?.(setting)
+}
+
+function renderAiSection(host: HTMLElement, plugin: BzBillPlugin): void {
+  const body = host.createDiv({ cls: 'bz-ai-settings' })
+
+  const paint = (): void => {
+    body.empty()
+    const settings = plugin.settings as unknown as AiSettingsLike
+    const providerId = resolveProviderId(plugin.settings.aiProvider)
+    const descriptor = getProviderDescriptor(providerId)
+    const ownReady = isAiConfigured(settings)
+    const usable = plugin.aiConfigured()
+    const shared = !ownReady && usable && plugin.settings.aiShareReader
+
+    const summary = body.createDiv({ cls: 'bz-ai-summary' })
+    summary.createSpan({ cls: 'bz-ai-summary-provider', text: providerLabelOf(descriptor) })
+    summary.createSpan({ cls: 'bz-ai-summary-model', text: resolveModel(settings) || '—' })
+    summary.createSpan({
+      cls: `bz-ai-summary-status${ownReady ? ' is-ok' : shared ? ' is-shared' : ' is-warn'}`,
+      text: ownReady
+        ? t('settings.ai.summary.ok')
+        : shared
+          ? t('settings.ai.summary.shared')
+          : t('settings.ai.summary.noKey'),
+    })
+
+    new Setting(body)
+      .setName(t('settings.ai.provider.name'))
+      .setDesc(t('settings.ai.provider.desc'))
+      .addDropdown((dropdown) => {
+        for (const provider of AI_PROVIDER_REGISTRY) {
+          dropdown.addOption(provider.id, providerLabelOf(provider))
+        }
+        dropdown.setValue(providerId)
+        dropdown.onChange(async (value) => {
+          plugin.settings.aiProvider = value
+          await plugin.saveSettings()
+          resetReaderAiCache()
+          paint()
+        })
+      })
+
+    if (providerId === 'custom') {
+      new Setting(body)
+        .setName(t('settings.ai.customEndpoint.name'))
+        .setDesc(t('settings.ai.customEndpoint.desc'))
+        .addText((text) => {
+          text.inputEl.type = 'url'
+          text
+            .setPlaceholder('https://api.example.com/v1')
+            .setValue(plugin.settings.aiCustomEndpoint)
+            .onChange(async (value) => {
+              plugin.settings.aiCustomEndpoint = value.trim().replace(/\/+$/, '')
+              await plugin.saveSettings()
+            })
+        })
+
+      new Setting(body)
+        .setName(t('settings.ai.customProtocol.name'))
+        .setDesc(t('settings.ai.customProtocol.desc'))
+        .addDropdown((dropdown) => {
+          dropdown.addOption('openai', t('settings.ai.customProtocol.openai'))
+          dropdown.addOption('anthropic', t('settings.ai.customProtocol.anthropic'))
+          dropdown.setValue(plugin.settings.aiCustomProtocol)
+          dropdown.onChange(async (value) => {
+            plugin.settings.aiCustomProtocol = value === 'anthropic' ? 'anthropic' : 'openai'
+            await plugin.saveSettings()
+          })
+        })
+
+      new Setting(body)
+        .setName(t('settings.ai.customHeaders.name'))
+        .setDesc(t('settings.ai.customHeaders.desc'))
+        .addTextArea((area) => {
+          area
+            .setPlaceholder(t('settings.ai.customHeaders.placeholder'))
+            .setValue(plugin.settings.aiCustomHeaders)
+            .onChange(async (value) => {
+              plugin.settings.aiCustomHeaders = value
+              await plugin.saveSettings()
+            })
+          area.inputEl.rows = 2
+        })
+    }
+
+    const needsKey = providerId !== 'ollama' && providerId !== 'lmstudio'
+    const keyName =
+      providerId === 'custom' ? t('settings.ai.customKey.name') : providerKeyLabelOf(descriptor)
+    const keyDesc =
+      providerId === 'custom' ? t('settings.ai.customKey.desc') : providerKeyDescOf(descriptor) ?? ''
+
+    if (needsKey) {
+      secretRow(
+        body,
+        keyName,
+        keyDesc,
+        t('settings.ai.pasteKey'),
+        providerId === 'custom'
+          ? plugin.settings.aiCustomApiKey
+          : String(plugin.settings.aiApiKeys[providerId] ?? ''),
+        async (value) => {
+          if (providerId === 'custom') {
+            plugin.settings.aiCustomApiKey = value
+          } else if (value === '') {
+            delete plugin.settings.aiApiKeys[providerId]
+          } else {
+            plugin.settings.aiApiKeys[providerId] = value
+          }
+          await plugin.saveSettings()
+          resetReaderAiCache()
+        },
+        (setting) => {
+          setting.addButton((button) => {
+            button.setButtonText(t('settings.ai.test.btn')).onClick(async () => {
+              button.setDisabled(true)
+              button.setButtonText(t('settings.ai.test.running'))
+              try {
+                const config = await plugin.aiRuntimeFor(providerId, true)
+                await testAiConnection(config)
+                button.setButtonText(t('settings.ai.test.okShort'))
+                new Notice(t('settings.ai.test.ok'))
+              } catch (error) {
+                button.setButtonText(t('settings.ai.test.failShort'))
+                new Notice(
+                  t('settings.ai.test.fail', {
+                    reason: error instanceof Error ? error.message : String(error),
+                  }),
+                )
+              } finally {
+                button.setDisabled(false)
+              }
+            })
+          })
+        },
+      )
+    } else {
+      body.createDiv({ cls: 'bz-set-note', text: t('settings.ai.local.noKey') })
+    }
+
+    const model = resolveModel(settings)
+    new Setting(body)
+      .setName(t('settings.ai.model.name'))
+      .setDesc(t('settings.ai.model.desc'))
+      .addText((text) => {
+        text
+          .setPlaceholder(descriptor.model || t('settings.ai.modelPlaceholder'))
+          .setValue(model)
+          .onChange(async (value) => {
+            setProviderValue(plugin, 'aiModelOverrides', providerId, value)
+            await plugin.saveSettings()
+          })
+      })
+      .addButton((button) => {
+        button.setButtonText(t('settings.ai.fetchModels'))
+        button.onClick(async () => {
+          button.setDisabled(true)
+          button.setButtonText(t('settings.ai.fetching'))
+          try {
+            const config = await plugin.aiRuntimeFor(providerId, true)
+            const models = await fetchProviderModels(config)
+            new ModelPickerModal(plugin.app, {
+              title: t('settings.ai.models.title', { provider: providerLabelOf(descriptor) }),
+              current: model,
+              models,
+              onPick: (id) => {
+                setProviderValue(plugin, 'aiModelOverrides', providerId, id)
+                void plugin.saveSettings()
+                paint()
+              },
+            }).open()
+          } catch (error) {
+            new Notice(
+              t('settings.ai.models.fail', {
+                reason: error instanceof Error ? error.message : String(error),
+              }),
+            )
+          } finally {
+            button.setDisabled(false)
+            button.setButtonText(t('settings.ai.fetchModels'))
+          }
+        })
+      })
+
+    const cap = maxOutputCapOf(providerId, model)
+    const effectiveMax = resolveMaxTokens(settings, model)
+    const overrideMax = plugin.settings.aiMaxTokensOverrides[providerId]
+    new Setting(body)
+      .setName(t('settings.ai.maxTokens.name'))
+      .setDesc(t('settings.ai.maxTokens.desc'))
+      .addText((text) => {
+        text.inputEl.type = 'number'
+        text.inputEl.min = '0'
+        if (cap !== undefined) text.inputEl.max = String(cap)
+        text
+          .setPlaceholder(String(effectiveMax))
+          .setValue(overrideMax === undefined || overrideMax === 0 ? '' : String(overrideMax))
+          .onChange(async (value) => {
+            setProviderValue(plugin, 'aiMaxTokensOverrides', providerId, value)
+            await plugin.saveSettings()
+          })
+      })
+
+    const levels = thinkingLevelsOf(providerId)
+    if (levels.length > 0) {
+      const current = plugin.settings.aiThinkingOverrides[providerId] ?? 'auto'
+      new Setting(body)
+        .setName(t('settings.ai.thinking.name'))
+        .setDesc(t('settings.ai.thinking.desc'))
+        .addDropdown((dropdown) => {
+          for (const level of levels) {
+            dropdown.addOption(level.value, locale() === 'zh' ? level.label : level.labelEn)
+          }
+          dropdown.setValue(levels.some((level) => level.value === current) ? current : 'auto')
+          dropdown.onChange(async (value) => {
+            if (value === 'auto') delete plugin.settings.aiThinkingOverrides[providerId]
+            else plugin.settings.aiThinkingOverrides[providerId] = value
+            await plugin.saveSettings()
+          })
+        })
+    }
+
+    new Setting(body)
+      .setName(t('settings.ai.share.name'))
+      .setDesc(t('settings.ai.share.desc'))
+      .addToggle((toggle) => {
+        toggle.setValue(plugin.settings.aiShareReader).onChange(async (value) => {
+          plugin.settings.aiShareReader = value
+          await plugin.saveSettings()
+          resetReaderAiCache()
+          paint()
+        })
+      })
   }
 
-  new Setting(box)
-    .setName(t('about.version.name'))
-    .setDesc(versionDesc())
-    .addButton((btn) => {
-      btn.setButtonText(t('about.check')).onClick(async () => {
-        btn.setDisabled(true)
-        btn.setButtonText(t('about.checking'))
-        try {
-          const latest = await checkLatestVersionNow()
-          if (!latest) {
-            new Notice(t('about.checkFailed'))
-            return
-          }
-          new Notice(
-            hasUpdate(current, latest)
-              ? t('about.checkNew', { latest })
-              : t('about.checkOk', { now: current }),
-          )
-        } finally {
-          btn.setDisabled(false)
-          btn.setButtonText(t('about.check'))
-        }
-        /* 重绘整页：版本描述要用刚查到的新数字，不能停在旧值上 */
-        renderSettings(container, plugin)
-      })
-    })
-
-  new Setting(box)
-    .setName(t('about.changelog.name'))
-    .setDesc(t('about.changelog.desc'))
-    .addButton((btn) => {
-      btn.setButtonText(t('about.open')).onClick(() => {
-        new ChangelogModal(plugin.app).open()
-      })
-    })
-
-  new Setting(box)
-    .setName(t('about.support.name'))
-    .setDesc(t('about.support.desc'))
-    .addButton((btn) => {
-      btn.setButtonText(t('about.open')).onClick(() => {
-        new SupportModal(plugin.app).open()
-      })
-    })
+  paint()
 }
 
 export class SettingsPane extends Pane {
@@ -489,8 +699,10 @@ export class SettingsPane extends Pane {
     super(plugin, host, contentEl)
   }
 
-  override onOpen(): void {
+  override async onOpen(): Promise<void> {
     this.contentEl.addClass('bz-settings-pane')
+    // 先同步一次 Reader 的配置：用户可能刚在 Reader 里填完密钥
+    await this.plugin.refreshAiShare(true)
     renderSettings(this.contentEl, this.plugin)
   }
 }
@@ -669,7 +881,7 @@ function checkedAtText(ms: number): string {
  * 激活要联网核对一次，所以按钮在过程中禁用；失败原因直接显示在提示条里，
  * 用户能对着「网络没连上」去修，而不是只看到一句「失败」。
  */
-function renderLicense(container: HTMLElement, plugin: BzBillPlugin): void {
+function renderLicense(container: HTMLElement, plugin: BzBillPlugin, rerender: HTMLElement): void {
   const card = container.createDiv({ cls: 'bz-set-card' })
   card.createDiv({ cls: 'bz-set-note', text: t('settings.license.note') })
 
@@ -692,7 +904,7 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin): void {
             : 'notice.license.recheckSource',
         ),
       )
-    renderSettings(container, plugin)
+    renderSettings(rerender, plugin)
   }
 
   new Setting(card)
@@ -752,7 +964,7 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin): void {
         const result = await activateLicense(draft)
         if (result.ok) {
           new Notice(t('lic.ok'))
-          renderSettings(container, plugin)
+          renderSettings(rerender, plugin)
           return
         }
         new Notice(t('settings.license.failed', { reason: result.message }))

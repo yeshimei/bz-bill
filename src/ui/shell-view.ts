@@ -93,6 +93,8 @@ export class ShellView extends ItemView implements ShellHost {
   /** 外部（命令 / 侧边栏 / 其它界面）请求换页 */
   async go(pane: PaneId, opts: { refresh?: boolean } = {}): Promise<void> {
     const token = ++this.switchToken
+    // 借 Reader 配置的话，切页前先把缓存对齐；TTL 内只是一次内存判断
+    await this.plugin.refreshAiShare()
 
     this.current = pane
     for (const [id, element] of this.paneEls) {
@@ -185,12 +187,6 @@ export class ShellView extends ItemView implements ShellHost {
     root.addClass('bz-shell')
 
     const topbar = root.createEl('header', { cls: 'bz-topbar' })
-
-    const brand = topbar.createEl('button', { cls: 'bz-app-brand' })
-    brand.type = 'button'
-    brand.createEl('i', { text: 'bz' })
-    brand.createSpan({ text: 'bill' })
-    brand.addEventListener('click', () => void this.go('home'))
 
     const tabs = topbar.createEl('nav', { cls: 'bz-nav-tabs' })
     for (const spec of PANES) {

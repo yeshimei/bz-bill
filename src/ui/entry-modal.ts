@@ -135,7 +135,7 @@ export class EntryModal extends Modal {
   override onOpen(): void {
     // 没配 Key 时截图识别不可用：第一眼就给一个能用的表单，别让用户先看红色警告。
     // 但要说明为什么点的「截图录入」变成了手动输入，否则像是点错了。
-    if (this.tab === 'screenshot' && this.plugin.settings.aiApiKey.trim() === '') {
+    if (this.tab === 'screenshot' && !this.plugin.aiConfigured()) {
       this.tab = 'manual'
       this.fellBackToManual = true
     }
@@ -397,7 +397,7 @@ export class EntryModal extends Modal {
   private renderScreenshot(root: HTMLElement): void {
     // 不再区分「分类模型 / 视觉模型」：现在用的模型直接看图，
     // 只要 API Key 配好就能识别，少一个容易配错的设置项。
-    const hasKey = this.plugin.settings.aiApiKey.trim() !== ''
+    const hasKey = this.plugin.aiConfigured()
 
     const warn = root.createDiv({ cls: 'bz-shot-warn' })
     if (!hasKey) {
