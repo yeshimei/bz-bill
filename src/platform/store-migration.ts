@@ -11,7 +11,7 @@
 
 import type { DataAdapter } from 'obsidian'
 
-import { LAYOUT_MARKER, LEGACY_STORE_DIR, STORE_DIR } from './data-paths'
+import { LEGACY_STORE_DIR, normalizeDataRoot, storeDirOf } from './data-paths'
 import { ObsidianFilePort } from './obsidian-file-port'
 
 async function listFiles(adapter: DataAdapter, dir: string): Promise<string[]> {
@@ -26,8 +26,12 @@ async function listFiles(adapter: DataAdapter, dir: string): Promise<string[]> {
  *
  * @returns 搬过去的文件数；0 表示没有旧账本，或之前已经搬过。
  */
-export async function migrateLegacyStore(adapter: DataAdapter): Promise<number> {
-  if (await adapter.exists(LAYOUT_MARKER)) return 0
+export async function migrateLegacyStore(
+  adapter: DataAdapter,
+  dataRoot: string = 'bz-bill',
+): Promise<number> {
+  const marker = `${normalizeDataRoot(dataRoot)}/.layout-v1`
+  if (await adapter.exists(marker)) return 0
 
   const port = new ObsidianFilePort(adapter)
   let copied = 0
@@ -38,7 +42,7 @@ export async function migrateLegacyStore(adapter: DataAdapter): Promise<number> 
       const relative = file.slice(LEGACY_STORE_DIR.length).replace(/^\/+/, '')
       // 旧目录是插件自己写的，正常不会有越界路径；防一手，别把库外文件拖进来
       if (relative === '' || relative.split('/').includes('..')) continue
-      await port.writeText(`${STORE_DIR}/${relative}`, await adapter.read(file))
+      await port.writeText(`${storeDirOf(dataRoot)}/${relative}`, await adapter.read(file))
       copied++
     }
     try {
@@ -48,6 +52,6 @@ export async function migrateLegacyStore(adapter: DataAdapter): Promise<number> 
     }
   }
 
-  await port.writeText(LAYOUT_MARKER, String(Date.now()))
+  await port.writeText(marker, String(Date.now()))
   return copied
 }

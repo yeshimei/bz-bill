@@ -40,7 +40,14 @@ import type { Category, RawRecord, SourceId } from './core/model/types'
 import type { VisionImage } from './core/ai/index'
 import { createAiChatPort } from './platform/ai-service'
 import { cachedReaderAi, ensureReaderAi } from './platform/reader-ai-share'
-import { STORE_DIR } from './platform/data-paths'
+import {
+  attachmentDirOf,
+  backupDirOf,
+  inboxDirOf,
+  normalizeDataRoot,
+  storeDirOf,
+} from './platform/data-paths'
+import { moveRoot } from './platform/data-root-move'
 import { ObsidianFilePort } from './platform/obsidian-file-port'
 import { ObsidianInbox } from './platform/obsidian-inbox'
 import { migrateLegacyStore } from './platform/store-migration'
@@ -192,7 +199,7 @@ export default class BzBillPlugin extends Plugin {
 
     // 旧版账本写在插件目录里；搬到库根只做一次，失败不挡启动
     try {
-      const migrated = await migrateLegacyStore(this.app.vault.adapter)
+      const migrated = await migrateLegacyStore(this.app.vault.adapter, this.settings.dataRoot)
       if (migrated > 0) new Notice(t('settings.data.migrated', { n: migrated }))
     } catch (error) {
       new Notice(
@@ -201,6 +208,9 @@ export default class BzBillPlugin extends Plugin {
         }),
       )
     }
+
+    // 旧版把收件箱/附件散在库根；搬进容器，免得换设备只拷了 bz-bill/ 就丢文件
+    await this.migrateScatteredDirs()
 
     this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
 
@@ -309,7 +319,68 @@ export default class BzBillPlugin extends Plugin {
 
   /** 账本目录（相对 vault 根），跨桌面与移动端一致 */
   storeDir(): string {
-    return STORE_DIR
+    return storeDirOf(this.settings.dataRoot)
+  }
+
+  /** 收件箱与附件的实际路径：空串表示跟随数据容器 */
+  inboxDir(): string {
+    return inboxDirOf(this.settings.dataRoot, this.settings.inboxDir)
+  }
+
+  attachmentDir(): string {
+    return attachmentDirOf(this.settings.dataRoot, this.settings.attachmentDir)
+  }
+
+  /**
+   * 把旧版散在库根的 bz-bill-inbox / bz-bill-attachments 搬进数据容器。
+   * 目标非空就跳过——绝不拿新文件覆盖用户后来放进去的东西。
+   */
+  private async migrateScatteredDirs(): Promise<void> {
+    const pairs: Array<[string, string]> = [
+      ['bz-bill-inbox', this.inboxDir()],
+      ['bz-bill-attachments', this.attachmentDir()],
+    ]
+    for (const [oldDir, to] of pairs) {
+      if (to === oldDir || !(await this.app.vault.adapter.exists(oldDir).catch(() => false))) continue
+      const result = await moveRoot(this.app.vault.adapter, oldDir, to, () => undefined)
+      if (result.ok && result.moved > 0) {
+        new Notice(t('settings.data.dirMigrated', { from: oldDir, to }))
+      }
+    }
+  }
+
+  /**
+   * 改数据容器：先把整棵目录搬到新位置，逐份校验通过后才切指针。
+   * 中途失败时旧目录和旧指针都原样保留——账本不能因为换目录而看起来空了。
+   */
+  async changeDataRoot(raw: string): Promise<{ ok: boolean; message: string }> {
+    const next = normalizeDataRoot(raw)
+    const from = this.settings.dataRoot
+    if (next === from) return { ok: true, message: t('settings.data.sameDir') }
+    /* 搬之前先停监听器：否则它可能一边读旧目录、文件一边被复制走。
+       失败时按原设置重新监听，成功时下面切完指针再重启。 */
+    this.inbox?.stop()
+    this.inbox = null
+    const result = await moveRoot(this.app.vault.adapter, from, next, () => undefined)
+    if (!result.ok) {
+      this.restartInbox()
+      return { ok: false, message: result.message }
+    }
+
+    const remap = (dir: string): string =>
+      dir.startsWith(`${from}/`) ? `${next}/${dir.slice(from.length + 1)}` : dir
+    this.settings.dataRoot = next
+    this.settings.inboxDir = remap(this.settings.inboxDir)
+    this.settings.attachmentDir = remap(this.settings.attachmentDir)
+    await this.saveSettings()
+
+    this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
+    this.categoryCache = null
+    this.restartInbox()
+    for (const leaf of this.app.workspace.getLeavesOfType(SHELL_VIEW_TYPE)) {
+      if (leaf.view instanceof ShellView) await leaf.view.refreshAll()
+    }
+    return { ok: true, message: result.message }
   }
 
   /**
@@ -356,7 +427,7 @@ export default class BzBillPlugin extends Plugin {
 
   /** 备份账本到库内 zip */
   async backupNow(): Promise<BackupResult> {
-    return this.backupStore.create(this.storeDir())
+    return this.backupStore.create(this.storeDir(), backupDirOf(this.settings.dataRoot))
   }
 
   /**
@@ -661,7 +732,7 @@ export default class BzBillPlugin extends Plugin {
       if (image === undefined) continue
       try {
         const path = await this.attachments.save({
-          dir: this.settings.attachmentDir,
+          dir: this.attachmentDir(),
           date: new Date().toISOString().slice(0, 10),
           fileName: image.name,
           mime: image.mime,
@@ -814,7 +885,7 @@ export default class BzBillPlugin extends Plugin {
 
     this.inbox = new ObsidianInbox({
       app: this.app,
-      getInboxDir: () => this.settings.inboxDir,
+      getInboxDir: () => this.inboxDir(),
       onFile: (path, name, bytes) => this.enqueueInbox(name, bytes),
       onError: (message) => new Notice(t('main.notice.inbox', { message })),
     })
@@ -827,7 +898,7 @@ export default class BzBillPlugin extends Plugin {
 
     const scanner = new ObsidianInbox({
       app: this.app,
-      getInboxDir: () => this.settings.inboxDir,
+      getInboxDir: () => this.inboxDir(),
       onFile: (path, name, bytes) => this.enqueueInbox(name, bytes),
       onError: (message) => new Notice(t('main.notice.inbox', { message })),
     })

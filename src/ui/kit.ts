@@ -29,6 +29,7 @@ export type IconName =
   | 'alert'
   | 'close'
   | 'inbox'
+  | 'folder'
   | 'arrow-right'
   | 'message'
   | 'trash'
@@ -55,6 +56,7 @@ const ICONS: Record<IconName, string> = {
   check: '<path d="M4 12.5l5 5L20 6.5"/>',
   alert: '<path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="8.5"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h7A1.5 1.5 0 0 1 19 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 3 17.5z"/>',
   inbox:
     '<path d="M3 13l2.4-7.2A2 2 0 0 1 7.3 4.5h9.4a2 2 0 0 1 1.9 1.3L21 13v5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/><path d="M3 13h5l1 2h6l1-2h5"/>',
   'arrow-right': '<path d="M5 12h13M13 6l6 6-6 6"/>',

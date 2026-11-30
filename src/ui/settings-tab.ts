@@ -45,7 +45,41 @@ import { confirmAction } from './confirm-modal'
 import { formatCents } from './format'
 import { Pane, type ShellHost } from './pane'
 import { ModelPickerModal } from './model-picker-modal'
+import { folderLabel, pickFolder } from './folder-pick'
 import { renderAboutBar as renderReaderAboutBar } from './about-strip'
+
+/**
+ * 目录设置统一用文件夹选择器，不让用户手打路径（与 Reader 同一套）。
+ * 当前值直接显示在按钮上；「默认」把值清空，回到数据容器内的固定子目录。
+ */
+function folderSetting(
+  container: HTMLElement,
+  plugin: BzBillPlugin,
+  setting: Setting,
+  current: string,
+  fallback: string,
+  apply: (dir: string) => Promise<void>,
+): void {
+  setting
+    .addButton((btn) => {
+      btn.setButtonText(t('settings.data.dir.btn'))
+      btn.setTooltip(folderLabel(current === '' ? fallback : current))
+      btn.onClick(async () => {
+        const picked = await pickFolder(plugin.app, current)
+        if (picked === null) return
+        await apply(picked)
+        renderSettings(container, plugin)
+      })
+    })
+    .addButton((btn) => {
+      btn.setButtonText(t('settings.folder.default'))
+      btn.setDisabled(current === '')
+      btn.onClick(async () => {
+        await apply('')
+        renderSettings(container, plugin)
+      })
+    })
+}
 
 /* 类型与默认值在 settings-schema（纯模块，不 import obsidian）：
    设置页与 loadSettings 共用同一份归一化，读坏 data.json 不会白屏。 */
@@ -144,18 +178,19 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         })
     })
 
-  new Setting(general)
-    .setName(t('settings.attachmentDir.name'))
-    .setDesc(t('settings.attachmentDir.desc'))
-    .addText((text) => {
-      text
-        .setPlaceholder('bz-bill-attachments')
-        .setValue(plugin.settings.attachmentDir)
-        .onChange(async (value) => {
-          plugin.settings.attachmentDir = value.trim()
-          await plugin.saveSettings()
-        })
-    })
+  folderSetting(
+    container,
+    plugin,
+    new Setting(general)
+      .setName(t('settings.attachmentDir.name'))
+      .setDesc(plugin.attachmentDir()),
+    plugin.settings.attachmentDir,
+    plugin.attachmentDir(),
+    async (dir) => {
+      plugin.settings.attachmentDir = dir
+      await plugin.saveSettings()
+    },
+  )
 
   // ── 账单信箱 ──
   const inbox = settingsGroup(left, t('settings.section.inbox'), 'INBOX', 3)
@@ -170,19 +205,18 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
       })
     })
 
-  new Setting(inbox)
-    .setName(t('settings.inbox.dir.name'))
-    .setDesc(t('settings.inbox.dir.desc'))
-    .addText((text) => {
-      text
-        .setPlaceholder('bz-bill-inbox')
-        .setValue(plugin.settings.inboxDir)
-        .onChange(async (value) => {
-          plugin.settings.inboxDir = value.trim()
-          await plugin.saveSettings()
-          plugin.restartInbox()
-        })
-    })
+  folderSetting(
+    container,
+    plugin,
+    new Setting(inbox).setName(t('settings.inbox.dir.name')).setDesc(plugin.inboxDir()),
+    plugin.settings.inboxDir,
+    plugin.inboxDir(),
+    async (dir) => {
+      plugin.settings.inboxDir = dir
+      await plugin.saveSettings()
+      plugin.restartInbox()
+    },
+  )
 
   new Setting(inbox)
     .setName(t('settings.inbox.autoAi.name'))
@@ -221,7 +255,26 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
 
   // ── 数据 ──
   const data = settingsGroup(right, t('settings.section.data'), 'DATA', 5)
-  new Setting(data).setName(t('settings.data.dir')).setDesc(plugin.storeDir())
+  new Setting(data).setName(t('settings.data.dir.name')).setDesc(t('settings.data.dir.sub'))
+  folderSetting(
+    container,
+    plugin,
+    new Setting(data).setName(t('settings.data.dir.desc')).setDesc(plugin.storeDir()),
+    plugin.settings.dataRoot,
+    'bz-bill',
+    async (dir) => {
+      const result = await confirmAction(plugin.app, {
+        title: t('settings.data.dir.confirmTitle'),
+        body: t('settings.data.dir.confirmBody', { from: plugin.settings.dataRoot, to: dir || 'bz-bill' }),
+        confirmLabel: t('settings.data.dir.btn'),
+        danger: true,
+        icon: 'folder',
+      })
+      if (!result) return
+      const moved = await plugin.changeDataRoot(dir)
+      new Notice(moved.message)
+    },
+  )
 
   new Setting(data)
     .setName(t('settings.data.backup.name'))

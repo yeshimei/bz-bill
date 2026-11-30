@@ -6,6 +6,11 @@
  */
 
 import type { LanguagePref } from '../i18n/strings'
+import {
+  DEFAULT_DATA_ROOT,
+  isScatteredLegacyDir,
+  normalizeDataRoot,
+} from '../platform/data-paths'
 
 export interface BzBillSettings {
   /** 界面语言：跟随 Obsidian，或手动指定中/英 */
@@ -28,12 +33,17 @@ export interface BzBillSettings {
   aiThinkingOverrides: Record<string, string>
   /** 自己没配好时借用 bz Reader 的那一份（只读） */
   aiShareReader: boolean
-  /** 账单信箱：监听库内文件夹，落进去自动导入 */
+  /**
+   * 数据容器（库内相对路径，默认 `bz-bill`）。storage / backup / inbox /
+   * attachments 都由插件在这个目录里分配，不再散在库根。
+   */
+  dataRoot: string
+  /** 账单信箱：监听库内文件夹，落进去自动导入；空串 = 跟随数据容器 */
   inboxEnabled: boolean
   inboxDir: string
   /** 信箱导入后自动跑一轮 AI 认商户（会花 token） */
   inboxAutoAi: boolean
-  /** 截图/收据附件的库内目录 */
+  /** 截图/收据附件的库内目录；空串 = 跟随数据容器 */
   attachmentDir: string
   /** 已激活的码原文（data.json 是真相；localStorage 只是兜底） */
   licenseKey: string
@@ -64,10 +74,11 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   aiMaxTokensOverrides: {},
   aiThinkingOverrides: {},
   aiShareReader: false,
+  dataRoot: DEFAULT_DATA_ROOT,
   inboxEnabled: true,
-  inboxDir: 'bz-bill-inbox',
+  inboxDir: '',
   inboxAutoAi: false,
-  attachmentDir: 'bz-bill-attachments',
+  attachmentDir: '',
   licenseKey: '',
   licenseActivatedAt: 0,
   revokedMark: null,
@@ -114,6 +125,15 @@ function vaultDir(value: unknown, fallback: string): string {
   const parts = text.split('/')
   if (parts.some((part) => part === '..' || part === '')) return fallback
   return text
+}
+
+/**
+ * 旧版默认目录名（bz-bill-inbox / bz-bill-attachments）等价于「跟随容器」；
+ * 老用户从 data.json 读回来不会继续把文件散在库根。
+ */
+function followRootDir(value: unknown): string {
+  const text = str(value, '')
+  return isScatteredLegacyDir(text) ? '' : vaultDir(text, '')
 }
 
 /** 键值表：只留字符串值，空键丢掉 */
@@ -171,10 +191,11 @@ export function normalizeSettings(raw: unknown): BzBillSettings {
     aiMaxTokensOverrides: countMap(d.aiMaxTokensOverrides),
     aiThinkingOverrides: stringMap(d.aiThinkingOverrides),
     aiShareReader: bool(d.aiShareReader, DEFAULT_SETTINGS.aiShareReader),
+    dataRoot: normalizeDataRoot(d.dataRoot === undefined ? '' : String(d.dataRoot)),
     inboxEnabled: bool(d.inboxEnabled, DEFAULT_SETTINGS.inboxEnabled),
-    inboxDir: vaultDir(d.inboxDir, DEFAULT_SETTINGS.inboxDir),
+    inboxDir: followRootDir(d.inboxDir),
     inboxAutoAi: bool(d.inboxAutoAi, DEFAULT_SETTINGS.inboxAutoAi),
-    attachmentDir: vaultDir(d.attachmentDir, DEFAULT_SETTINGS.attachmentDir),
+    attachmentDir: followRootDir(d.attachmentDir),
     licenseKey: str(d.licenseKey, ''),
     licenseActivatedAt:
       typeof d.licenseActivatedAt === 'number' && Number.isFinite(d.licenseActivatedAt)

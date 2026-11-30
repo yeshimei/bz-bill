@@ -49,8 +49,11 @@ function isSafeRelative(path: string): boolean {
 export class BackupStore {
   constructor(private readonly app: App) {}
 
-  /** 把账本目录打成 zip，写到 `bz-bill/backup/bz-bill-<时间戳>.zip` */
-  async create(root: string): Promise<BackupResult> {
+  /**
+   * 把账本目录打成 zip。备份目录由调用方按当前数据容器算出来——
+   * 用户换了数据目录，备份必须跟着走，不能还写回默认的 bz-bill/backup。
+   */
+  async create(root: string, backupDir: string = BACKUP_DIR): Promise<BackupResult> {
     const adapter = this.app.vault.adapter
     const files = await walk(adapter, root)
     if (files.length === 0) throw new Error(t('err.io.emptyStore'))
@@ -70,10 +73,10 @@ export class BackupStore {
 
     const zipped = zipSync(entries, { level: 6 })
     const stamp = createdAt.replace(/[-:T]/g, '').slice(0, 12)
-    const path = `${BACKUP_DIR}/bz-bill-${stamp}.zip`
+    const path = `${backupDir}/bz-bill-${stamp}.zip`
 
-    if (!(await adapter.exists(BACKUP_DIR))) {
-      await new ObsidianFilePort(adapter).mkdirp(BACKUP_DIR)
+    if (!(await adapter.exists(backupDir))) {
+      await new ObsidianFilePort(adapter).mkdirp(backupDir)
     }
     await adapter.writeBinary(path, zipped.buffer.slice(
       zipped.byteOffset,

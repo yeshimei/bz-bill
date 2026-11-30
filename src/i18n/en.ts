@@ -187,6 +187,15 @@ export const EN: Record<MsgKey, string> = {
 
   // ── settings · data ─────────────────────────────────────
   'settings.data.dir': 'Data folder',
+  'settings.data.dir.name': 'Data folder',
+  'settings.folder.default': 'Default',
+  'settings.data.dir.confirmTitle': 'Move the data folder?',
+  'settings.data.dir.confirmBody': 'Ledger, backups, inbox and attachments under "{from}" will be copied to "{to}", verified, then the old folder removed. The target must be empty; on failure the original data is kept.',
+  'settings.data.dir.desc': 'Vault-relative path. Use Choose to pick an empty folder; your ledger, backups, inbox and attachments move with it. Leave empty for bz-bill.',
+  'settings.data.dir.btn': 'Choose',
+  'settings.data.dir.sub': 'Subfolders are allocated inside: storage (ledger), backup, inbox, attachments.',
+  'settings.data.sameDir': 'Folder unchanged.',
+  'settings.data.dirMigrated': 'Moved files from "{from}" into "{to}".',
   'settings.data.backup.name': 'Back up ledger',
   'settings.data.backup.desc': 'Zips the ledger into bz-bill/backup/ inside the vault, so it syncs with the vault or stays for your own keeping.',
   'settings.data.backup.btn': 'Back up now',

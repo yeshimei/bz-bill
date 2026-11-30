@@ -1,30 +1,90 @@
 /**
  * 插件数据在库内的位置。
  *
- * 为什么放库根 `bz-bill/` 而不是 `.obsidian/plugins/bz-bill/`：
- *   1. 很多同步方案默认跳过配置目录，账本跟着丢；
- *   2. 换版本 / 重装插件时，插件目录容易被一起清掉；
- *   3. 手机端看不见 `.obsidian`，出了问题没法自救。
+ * 容器只有一个：库根的 `bz-bill/`（用户可以在设置里换成别的文件夹）。
+ * 插件自己在容器里分配四个子目录，不再往库根散落 `bz-bill-inbox` /
+ * `bz-bill-attachments`：
  *
- * 容器里再按用途分：
- *   storage/  账本 JSONL 与索引（插件私有数据）
- *   backup/   账本备份 zip（用户可单独拷走）
+ *   storage/     账本 JSONL、索引、manifest（插件私有数据）
+ *   backup/      账本备份 zip（用户可单独拷走）
+ *   inbox/       自动导入的账单文件 + 已导入/
+ *   attachments/ 截图与票据原图
  *
- * 与 bz Reader 的 `bz-reader/storage`、bz Review 的 `bz-review/storage`
- * 同形制；目录名不带空格，避免同步工具与命令行反复翻车。
+ * 为什么放库根而不是 `.obsidian/plugins/bz-bill/`：同步方案默认跳过配置目录；
+ * 重装插件容易连目录一起清掉；手机端看不见 `.obsidian`，出事没法自救。
+ *
+ * 这一层只算路径字符串，不碰 Obsidian——桌面和手机同一套口径。
  */
 
-/** 库根的数据容器 */
-export const DATA_ROOT = 'bz-bill'
+/** 默认数据容器（库根相对路径） */
+export const DEFAULT_DATA_ROOT = 'bz-bill'
 
-/** 账本 JSONL 与索引 */
-export const STORE_DIR = `${DATA_ROOT}/storage`
+/** 容器内的固定子目录名 */
+export const SUB_STORAGE = 'storage'
+export const SUB_BACKUP = 'backup'
+export const SUB_INBOX = 'inbox'
+export const SUB_ATTACHMENTS = 'attachments'
 
-/** 账本备份 zip */
-export const BACKUP_DIR = `${DATA_ROOT}/backup`
+/** 默认容器下的路径，供迁移与文案兜底；运行路径一律走 *DirOf */
+export const DATA_ROOT = DEFAULT_DATA_ROOT
+export const STORE_DIR = `${DATA_ROOT}/${SUB_STORAGE}`
+export const BACKUP_DIR = `${DATA_ROOT}/${SUB_BACKUP}`
 
 /** 旧版账本目录：0.0.1 之前写在插件目录里 */
 export const LEGACY_STORE_DIR = '.obsidian/plugins/bz-bill/store'
 
 /** 一次性布局迁移的完成标记；旧目录被同步工具复活时靠它兜底 */
 export const LAYOUT_MARKER = `${DATA_ROOT}/.layout-v1`
+
+/** 旧版散在库根的两个目录；归一化时当作「跟随数据容器」处理 */
+export function isScatteredLegacyDir(dir: string): boolean {
+  return dir === 'bz-bill-inbox' || dir === 'bz-bill-attachments'
+}
+
+/**
+ * 收口径：反斜杠转正、去首尾斜杠、拒绝绝对路径 / 上跳 / 点目录 / 重复斜杠。
+ * 空值回默认容器——监听库根或写到库外都是拿用户数据冒险。
+ */
+export function normalizeDataRoot(raw: string): string {
+  const source = String(raw || '').trim()
+  /* 绝对路径先挡掉：去首尾斜杠会把 /abs 变成合法的 abs */
+  if (source.startsWith('/') || source.startsWith('\\') || /^[A-Za-z]:/.test(source)) {
+    return DEFAULT_DATA_ROOT
+  }
+  const text = source
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .trim()
+  if (text === '') return DEFAULT_DATA_ROOT
+  const parts = text.split('/')
+  if (parts.some((p) => p === '..' || p === '.' || p.startsWith('.') || p === '')) {
+    return DEFAULT_DATA_ROOT
+  }
+  return parts.join('/')
+}
+
+export function storeDirOf(root: string): string {
+  return `${normalizeDataRoot(root)}/${SUB_STORAGE}`
+}
+
+export function backupDirOf(root: string): string {
+  return `${normalizeDataRoot(root)}/${SUB_BACKUP}`
+}
+
+/** 用户没指定（空串 / 旧默认值）就用容器内固定子目录 */
+export function resolveDir(root: string, custom: string, sub: string): string {
+  const value = String(custom || '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+  if (value === '' || isScatteredLegacyDir(value)) return `${normalizeDataRoot(root)}/${sub}`
+  return value
+}
+
+export function inboxDirOf(root: string, custom: string): string {
+  return resolveDir(root, custom, SUB_INBOX)
+}
+
+export function attachmentDirOf(root: string, custom: string): string {
+  return resolveDir(root, custom, SUB_ATTACHMENTS)
+}

@@ -74,6 +74,21 @@ describe('坏输入夹回默认', () => {
     expect(normalizeSettings({ inboxDir: '账单/信箱' }).inboxDir).toBe('账单/信箱')
   })
 
+  it('数据容器：坏值回 bz-bill，合法值原样保留', () => {
+    expect(normalizeSettings({}).dataRoot).toBe('bz-bill')
+    expect(normalizeSettings({ dataRoot: '账单/数据' }).dataRoot).toBe('账单/数据')
+    for (const bad of ['/', '../outside', '.hidden', 'C:\\账单', 'a//b']) {
+      expect(normalizeSettings({ dataRoot: bad }).dataRoot).toBe('bz-bill')
+    }
+  })
+
+  it('旧版散在库根的目录名当作「跟随数据容器」', () => {
+    expect(normalizeSettings({ inboxDir: 'bz-bill-inbox' }).inboxDir).toBe('')
+    expect(normalizeSettings({ attachmentDir: 'bz-bill-attachments' }).attachmentDir).toBe('')
+    /* 用户自己取的同名目录不在这里，别误伤——只有完整旧默认值才映射 */
+    expect(normalizeSettings({ inboxDir: '收件箱' }).inboxDir).toBe('收件箱')
+  })
+
   it('布尔字段只认 true / false', () => {
     const out = normalizeSettings({ inboxEnabled: 'yes', aiShareReader: 0, inboxAutoAi: null })
     expect(out.inboxEnabled).toBe(DEFAULT_SETTINGS.inboxEnabled)
