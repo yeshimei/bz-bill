@@ -72,6 +72,8 @@ function folderSetting(
    设置页与 loadSettings 共用同一份归一化，读坏 data.json 不会白屏。 */
 import { DEFAULT_SETTINGS, normalizeSettings, type BzBillSettings } from './settings-schema'
 
+const API_ENDPOINT_PLACEHOLDER = 'https://api.example.com/v1'
+
 export { DEFAULT_SETTINGS, normalizeSettings }
 export type { BzBillSettings }
 
@@ -327,9 +329,9 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
     .setName(t('settings.data.clear.name'))
     .setDesc(t('settings.data.clear.desc'))
     .addButton((button) => {
+      button.buttonEl.addClass('mod-warning')
       button
         .setButtonText(t('settings.data.clear.btn'))
-        .setWarning()
         .onClick(async () => {
           const entries = await plugin.repo.listEntries()
           if (entries.length === 0) return
@@ -454,7 +456,7 @@ function renderAiSection(host: HTMLElement, plugin: BzBillPlugin): void {
         .addText((text) => {
           text.inputEl.type = 'url'
           text
-            .setPlaceholder('https://api.example.com/v1')
+            .setPlaceholder(API_ENDPOINT_PLACEHOLDER)
             .setValue(plugin.settings.aiCustomEndpoint)
             .onChange(async (value) => {
               plugin.settings.aiCustomEndpoint = value.trim().replace(/\/+$/, '')
@@ -681,9 +683,9 @@ async function renderBatchHistory(
 
     if (entries.length > 0) {
       row.addButton((btn) => {
+        btn.buttonEl.addClass('mod-warning')
         btn
           .setButtonText(t('settings.batches.undo'))
-          .setWarning()
           .onClick(async () => {
             const ok = await confirmAction(plugin.app, {
               title: t('confirm.undoBatch.title'),
@@ -999,9 +1001,9 @@ async function renderRules(
     })
 
     row.addButton((btn) => {
+      btn.buttonEl.addClass('mod-warning')
       btn
         .setButtonText(t('common.delete'))
-        .setWarning()
         .onClick(async () => {
           const ok = await confirmAction(plugin.app, {
             title: t('confirm.ruleDelete.title'),
@@ -1052,9 +1054,9 @@ async function renderCategories(
       )}`,
     )
     row.addButton((btn) => {
+      btn.buttonEl.addClass('mod-warning')
       btn
         .setButtonText(t('common.delete'))
-        .setWarning()
         .onClick(async () => {
           const ok = await confirmAction(plugin.app, {
             title: t('confirm.categoryHide.title'),

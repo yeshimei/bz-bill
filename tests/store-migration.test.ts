@@ -37,7 +37,7 @@ describe('migrateLegacyStore', () => {
     put(adapter, `${OLD}/raw/b1.jsonl`, '{"row":1}\n')
     put(adapter, `${OLD}/index/fingerprints.txt`, 'fp1\n')
 
-    const moved = await migrateLegacyStore(asDataAdapter(adapter))
+    const moved = await migrateLegacyStore(asDataAdapter(adapter), '.obsidian')
 
     expect(moved).toBe(3)
     expect(adapter.files.get(`${NEW}/txns/2026-11.jsonl`)).toBe('{"id":"e1"}\n')
@@ -51,7 +51,7 @@ describe('migrateLegacyStore', () => {
   it('旧目录不存在时不动任何账本，仍落完成标记', async () => {
     const adapter = makeAdapter()
 
-    const moved = await migrateLegacyStore(asDataAdapter(adapter))
+    const moved = await migrateLegacyStore(asDataAdapter(adapter), '.obsidian')
 
     expect(moved).toBe(0)
     expect([...adapter.files.keys()].filter((path) => path.startsWith(`${NEW}/`) && path !== MARKER)).toEqual([])
@@ -64,7 +64,7 @@ describe('migrateLegacyStore', () => {
     put(adapter, `${NEW}/txns/2026-12.jsonl`, '{"id":"new"}\n')
     put(adapter, `${OLD}/txns/2026-11.jsonl`, '{"id":"old"}\n')
 
-    const moved = await migrateLegacyStore(asDataAdapter(adapter))
+    const moved = await migrateLegacyStore(asDataAdapter(adapter), '.obsidian')
 
     expect(moved).toBe(0)
     expect(adapter.files.get(`${NEW}/txns/2026-12.jsonl`)).toBe('{"id":"new"}\n')

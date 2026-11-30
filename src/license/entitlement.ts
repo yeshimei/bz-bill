@@ -106,7 +106,7 @@ let storageOverride: LicenseStorage | null = null
 function store(): LicenseStorage | null {
   if (storageOverride) return storageOverride
   try {
-    return typeof localStorage === 'undefined' ? null : localStorage
+    return typeof window.localStorage === 'undefined' ? null : window.localStorage
   } catch {
     return null
   }

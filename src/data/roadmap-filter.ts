@@ -85,7 +85,7 @@ export function sharedStats(doc: unknown): { reward: number; pro: number; patron
   if (!isObject(doc) || !isObject(doc.stats)) return null
   const stats = doc.stats
   const number = (key: string): number =>
-    typeof stats[key] === 'number' && Number.isFinite(stats[key]) ? (stats[key] as number) : 0
+    typeof stats[key] === 'number' && Number.isFinite(stats[key]) ? stats[key] : 0
   const patrons = number('patrons')
   return { reward: number('reward'), pro: patrons, patrons }
 }

@@ -13,7 +13,8 @@ import type {
   Rule,
   Txn,
 } from '../src/core/model/types'
-import { JsonlRepo, MemoryRepo, NodeFilePort } from '../src/core/store/index'
+import { JsonlRepo, MemoryRepo } from '../src/core/store/index'
+import { NodeFilePort } from './helpers/node-file-port'
 
 // ============================================================
 // 临时目录（JsonlRepo 用例共用，afterAll 一次性清理）

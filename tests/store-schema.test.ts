@@ -4,7 +4,8 @@ import { join } from 'node:path'
 
 import { afterAll, describe, expect, it } from 'vitest'
 
-import { JsonlRepo, NodeFilePort } from '../src/core/store/index'
+import { JsonlRepo } from '../src/core/store/index'
+import { NodeFilePort } from './helpers/node-file-port'
 import {
   STORE_SCHEMA,
   formatManifest,

@@ -109,7 +109,7 @@ let storageOverride: UpdateStorage | null = null
 function store(): UpdateStorage | null {
   if (storageOverride) return storageOverride
   try {
-    return typeof localStorage === 'undefined' ? null : localStorage
+    return typeof window.localStorage === 'undefined' ? null : window.localStorage
   } catch {
     /* 隐私模式：拿不到就算了 */
     return null

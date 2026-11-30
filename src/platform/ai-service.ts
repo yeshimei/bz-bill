@@ -142,7 +142,7 @@ export function createAiChatPort(config: AiRuntimeConfig): ChatPort {
 
     let response: Response
     try {
-      response = await fetch(urlOf(config), {
+      response = await window.fetch(urlOf(config), {
         method: 'POST',
         headers: headersOf(config),
         body: JSON.stringify(bodyOf(request, config, true)),

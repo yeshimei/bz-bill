@@ -204,7 +204,7 @@ export default class BzBillPlugin extends Plugin {
 
     // 旧版账本写在插件目录里；搬到库根只做一次，失败不挡启动
     try {
-      const migrated = await migrateLegacyStore(this.app.vault.adapter, this.settings.dataRoot)
+      const migrated = await migrateLegacyStore(this.app.vault.adapter, this.app.vault.configDir, this.settings.dataRoot)
       if (migrated > 0) new Notice(t('settings.data.migrated', { n: migrated }))
     } catch (error) {
       new Notice(
@@ -240,7 +240,7 @@ export default class BzBillPlugin extends Plugin {
 
     // 侧边栏只留两个：进主面板、记一笔。页面切换在面板自己的顶栏里，
     // 不必在 Obsidian 的图标栏上再摆一遍。
-    this.addRibbonIcon('layout-dashboard', 'bz bill', () => {
+    this.addRibbonIcon('layout-dashboard', t('app.name'), () => {
       void this.openPane('home')
     })
     this.addRibbonIcon('plus-circle', t('ribbon.entry'), () => {

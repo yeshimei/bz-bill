@@ -231,7 +231,7 @@ let storageOverride: ChangelogStorage | null = null
 function store(): ChangelogStorage | null {
   if (storageOverride) return storageOverride
   try {
-    return typeof localStorage === 'undefined' ? null : localStorage
+    return typeof window.localStorage === 'undefined' ? null : window.localStorage
   } catch {
     return null
   }

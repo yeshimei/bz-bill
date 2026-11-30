@@ -1,8 +1,5 @@
-import { access, appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
-
 /**
- * 文件读写适配器。
+ * 文件读写适配器接口。
  *
  * `src/core/` 不直接依赖宿主：Obsidian 用 Vault adapter，Node/测试用 NodeFilePort。
  * 路径一律是宿主能理解的绝对或相对路径，core 只负责拼接。
@@ -31,79 +28,4 @@ export interface FilePort {
    * 实现后用于「先写 .tmp 再换名」的原子落盘，避免写到一半崩溃把整月分片截断。
    */
   rename?(from: string, to: string): Promise<void>
-}
-
-function isNotFound(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    (err as { code?: unknown }).code === 'ENOENT'
-  )
-}
-
-/** 基于 `node:fs/promises` 的实现，用于测试与 Node 环境。 */
-export class NodeFilePort implements FilePort {
-  async readText(path: string): Promise<string | null> {
-    try {
-      return await readFile(path, 'utf8')
-    } catch (err) {
-      if (isNotFound(err)) return null
-      throw err
-    }
-  }
-
-  async writeText(path: string, content: string): Promise<void> {
-    await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, content, 'utf8')
-  }
-
-  async writeBinary(path: string, bytes: Uint8Array): Promise<void> {
-    await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, bytes)
-  }
-
-  async readBinary(path: string): Promise<Uint8Array | null> {
-    try {
-      return await readFile(path)
-    } catch (err) {
-      if (isNotFound(err)) return null
-      throw err
-    }
-  }
-
-  async appendText(path: string, content: string): Promise<void> {
-    await mkdir(dirname(path), { recursive: true })
-    await appendFile(path, content, 'utf8')
-  }
-
-  async exists(path: string): Promise<boolean> {
-    try {
-      await access(path)
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  async remove(path: string): Promise<void> {
-    await rm(path, { force: true })
-  }
-
-  async listDir(path: string): Promise<string[]> {
-    try {
-      return await readdir(path)
-    } catch (err) {
-      if (isNotFound(err)) return []
-      throw err
-    }
-  }
-
-  async mkdirp(path: string): Promise<void> {
-    await mkdir(path, { recursive: true })
-  }
-
-  async rename(from: string, to: string): Promise<void> {
-    await mkdir(dirname(to), { recursive: true })
-    await rename(from, to)
-  }
 }

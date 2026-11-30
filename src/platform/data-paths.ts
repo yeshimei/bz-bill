@@ -31,7 +31,9 @@ export const STORE_DIR = DATA_ROOT
 export const BACKUP_DIR = `${DATA_ROOT}/${SUB_BACKUP}`
 
 /** 旧版账本目录：0.0.1 之前写在插件目录里 */
-export const LEGACY_STORE_DIR = '.obsidian/plugins/bz-bill/store'
+export function legacyStoreDirOf(configDir: string): string {
+  return `${configDir}/plugins/bz-bill/store`
+}
 
 /** 一次性布局迁移的完成标记；旧目录被同步工具复活时靠它兜底 */
 export const LAYOUT_MARKER = `${DATA_ROOT}/.layout-v1`

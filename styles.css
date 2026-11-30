@@ -310,7 +310,7 @@ button.bz-review-pill:hover {
    信息播两遍；手机上标签栏收起来了，pill 才是唯一的入口。 */
 @media (min-width: 861px) {
   button.bz-review-pill {
-    display: none !important;
+    display: none;
   }
 }
 
@@ -1155,11 +1155,11 @@ button.bz-btn:active {
   color: var(--bz-ink-2);
 }
 
-/* 工具类：开关任何元素都靠它。加 !important 是因为按钮变体
+/* 工具类：开关任何元素都靠它。加 是因为按钮变体
    （button.bz-btn，0,1,1）比单类名优先级高——「停止」按钮明明带着
    bz-hidden，display:inline-flex 照样把它画出来。 */
 .bz-hidden {
-  display: none !important;
+  display: none;
 }
 
 /* AI 入口条 */
@@ -4020,8 +4020,8 @@ button.bz-year-month-enter {
 .bz-settings :is(input, textarea, select):is(:focus, :focus-visible),
 .bz-home :is(input, select):is(:focus, :focus-visible),
 .bz-insight :is(input, select):is(:focus, :focus-visible) {
-  outline: none !important;
-  box-shadow: none !important;
+  outline: none;
+  box-shadow: none;
 }
 
 /* ==========================================================================
@@ -4388,8 +4388,7 @@ button.bz-year-month-enter {
 /* 审核页金额可点：提示这里能改金额/日期/商户 */
 .bz-txn-amount.is-editable {
   cursor: pointer;
-  text-decoration: underline dotted var(--bz-faint);
-  text-underline-offset: 3px;
+  border-bottom: 1px dotted var(--bz-faint);
 }
 
 .bz-txn-amount.is-editable:hover {
@@ -4769,7 +4768,7 @@ button.bz-year-month-enter {
   border-radius: 10px;
   background: var(--bz-surface);
   color: var(--bz-accent);
-  font-family: var(--font-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-family: var(--font-monospace);
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -5092,7 +5091,7 @@ button.bz-year-month-enter {
 
 .bz-preview-table td.is-time {
   color: var(--bz-muted);
-  font-family: var(--font-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-family: var(--font-monospace);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
@@ -7282,15 +7281,15 @@ button.bz-year-month-enter {
    即得面板主色，锁定态底走 --bz-surface-1（= 面板字段色）保其虚线半透语义，tint 底色来自域内联。 */
 :is(.bz-sp-desk, .bz-sp-mobile, .bz-sp-skin, #bz-up-manager-popup, #bz-rss-manager-popup, #bz-model-picker-popup, #bz-checkup-popup)
   .bz-chip:not(.bz-chip--on):not(.bz-chip--sel):not(.bz-chip--tint):not(.bz-chip--locked) {
-  background: var(--sp-bg) !important;
-  border-color: var(--sp-line) !important;
-  color: var(--sp-ink-2) !important;
+  background: var(--sp-bg);
+  border-color: var(--sp-line);
+  color: var(--sp-ink-2);
 }@media (hover: hover) {
 
 :is(.bz-sp-desk, .bz-sp-mobile, .bz-sp-skin, #bz-up-manager-popup, #bz-rss-manager-popup, #bz-model-picker-popup, #bz-checkup-popup)
   .bz-chip:not(.bz-chip--on):not(.bz-chip--sel):not(.bz-chip--tint):not(.bz-chip--locked):hover {
-  background: var(--sp-accent-soft) !important;
-  color: var(--sp-ink) !important;
+  background: var(--sp-accent-soft);
+  color: var(--sp-ink);
 }
 }
 
@@ -7300,13 +7299,13 @@ button.bz-year-month-enter {
    hover 另立一条——本规则特异性高于 core 的 .bz-btn:hover，不补就会把悬停反馈一并压掉。 */
 :is(.bz-sp-desk, .bz-sp-mobile, .bz-sp-skin, #bz-up-manager-popup, #bz-rss-manager-popup, #bz-model-picker-popup, #bz-checkup-popup)
   .bz-btn:not(.bz-btn--primary):not(.bz-btn--danger):not(.bz-btn--danger-ghost):not(.bz-btn--ghost) {
-  background: var(--sp-bg) !important;
-  border-color: var(--sp-line) !important;
+  background: var(--sp-bg);
+  border-color: var(--sp-line);
 }@media (hover: hover) {
 
 :is(.bz-sp-desk, .bz-sp-mobile, .bz-sp-skin, #bz-up-manager-popup, #bz-rss-manager-popup, #bz-model-picker-popup, #bz-checkup-popup)
   .bz-btn:not(.bz-btn--primary):not(.bz-btn--danger):not(.bz-btn--danger-ghost):not(.bz-btn--ghost):hover {
-  background: var(--sp-accent-soft) !important;
+  background: var(--sp-accent-soft);
 }
 }
 
@@ -8187,7 +8186,6 @@ button.bz-year-month-enter {
 .bz-rw-kicker {
   font-size: 10px;
   letter-spacing: .44em;
-  text-indent: .44em;
   color: var(--rw-gold-deep);
   display: flex;
   align-items: center;
@@ -8261,7 +8259,6 @@ button.bz-year-month-enter {
   gap: 9px;
   font-size: 10px;
   letter-spacing: .18em;
-  text-indent: .18em;
   color: var(--rw-faint);
 }
 
@@ -8295,7 +8292,6 @@ button.bz-year-month-enter {
   font-family: var(--rw-serif);
   font-size: 11.5px;
   letter-spacing: .1em;
-  text-indent: .1em;
   color: var(--rw-gold-deep);
   text-decoration: none;
   padding-bottom: 2px;
@@ -8519,7 +8515,7 @@ button.bz-year-month-enter {
     left: 0;
     transform: none;
     width: 100vw;
-    max-width: 100vw !important;
+    max-width: 100vw;
     height: var(--bz-vvh, 100vh);
     max-height: var(--bz-vvh, 100vh);
     border-radius: 0;
@@ -9029,7 +9025,7 @@ button.bz-year-month-enter {
 
 
 /* Git 提交短 id：等宽字 + 强调色，和可点来源徽标同排 */
-.bzs-chgn-fbcommit{font-family:var(--font-monospace, SFMono-Regular, Menlo, Consolas, monospace);text-decoration:none;color:var(--chg-accent);font-weight:600}
+.bzs-chgn-fbcommit{font-family:var(--font-monospace);text-decoration:none;color:var(--chg-accent);font-weight:600}
 
 
 .bzs-chgn-fbempty{grid-column:1/-1;padding:26px 0;text-align:center;font-size:11px;color:var(--chg-ink-3)}
@@ -9213,7 +9209,6 @@ button.bz-year-month-enter {
   font-family: var(--rw-serif);
   font-size: 11px;
   letter-spacing: 0.32em;
-  text-indent: 0.32em;
 }
 
 .bz-rw-modal .bz-rw-kicker::before,

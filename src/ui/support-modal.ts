@@ -102,6 +102,10 @@ export class SupportModal extends Modal {
     this.untrack = trackModal(this)
     this.modalEl.addClass('bz-rw-modal')
     this.modalEl.addClass('bz-overlay-popup')
+    /* 移动端全屏：宿主给弹层内联了 maxWidth，CSS 压不过；在下一帧补一次内联覆盖 */
+    if (window.innerWidth <= 768) {
+      window.setTimeout(() => this.modalEl.setCssProps({ maxWidth: '100vw' }), 0)
+    }
     /* 与更新日志窗同一口径：宿主自带的 × 和自绘的 × 并排像关不掉。
        DOM 层摘掉，CSS 的 display:none 只作兜底。 */
     this.modalEl.querySelector('.modal-close-button')?.remove()
