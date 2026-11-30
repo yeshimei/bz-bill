@@ -68,6 +68,18 @@ export function locale(): Locale {
   return current
 }
 
+/**
+ * 界面是不是简体中文——「中文生态」入口（QQ 群、B 站教程、微信赞赏码）
+ * 只在这一种语言下显示。
+ *
+ * 与 bz Reader 同一口径（`isChineseUI`）：语言是这里唯一可靠的信号，
+ * 不猜国籍、不联网判地区。英文界面里这些入口对用户没有用处，
+ * 露着只会挤占位置。
+ */
+export function isChineseUI(): boolean {
+  return current === 'zh'
+}
+
 /** 切换界面语言。返回「是否真的变了」——调用方据此决定要不要重绘。 */
 export function setLocale(next: Locale): boolean {
   const code = normalizeLocale(next)

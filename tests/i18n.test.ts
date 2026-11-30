@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   LOCALES,
+  isChineseUI,
   normalizeLocale,
   onLocaleChange,
   resolveLocale,
@@ -132,5 +133,15 @@ describe('setLocale / onLocaleChange', () => {
 describe('LOCALES', () => {
   it('只做中英两档', () => {
     expect([...LOCALES]).toEqual(['zh', 'en'])
+  })
+})
+
+describe('isChineseUI', () => {
+  it('只有简体中文算中文生态', () => {
+    setLocale('zh')
+    expect(isChineseUI()).toBe(true)
+    setLocale('en')
+    expect(isChineseUI()).toBe(false)
+    setLocale('zh')
   })
 })
