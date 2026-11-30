@@ -19,6 +19,7 @@ import {
   type ChangelogRelease,
 } from '../data/changelog'
 import { REPO_URL, openExternalUrl } from '../data/links'
+import { currentPatrons } from '../data/patrons'
 import { ABOUT_ICONS, QQ_GROUP_NUMBER } from './about-strip'
 import { SupportModal } from './support-modal'
 import { TutorialModal } from './tutorial-modal'
@@ -162,6 +163,41 @@ function mobileHtml(list: readonly ChangelogRelease[]): string {
     .join('')
 }
 
+
+/* Reader 同款统计卡与三视图入口（数字随版本定稿，点击行为见各按钮 data） */
+const STAT_HEART =
+  '<svg class="bzs-chgn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>'
+const STAT_STAR =
+  '<svg class="bzs-chgn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>'
+const STAT_SHIELD =
+  '<svg class="bzs-chgn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6Z"/><path d="m9 12 2 2 4-4"/></svg>'
+const TOOL_ICON =
+  '<svg class="bzs-chgn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/><circle cx="18" cy="19" r="2"/></svg>'
+
+function toolbarHtml(): string {
+  const chev = '<i class="bzs-chgn-mini-chev" aria-hidden="true">›</i>'
+  return (
+    '<div class="bzs-chgn-topbar"><div class="bzs-chgn-toolbar">' +
+    '<div class="bzs-chgn-mini" data-stats>' +
+    `<button class="bzs-chgn-mini-stat reward" type="button">${STAT_HEART}<b>6</b><span>打赏</span>${chev}</button>` +
+    `<button class="bzs-chgn-mini-stat sponsor" type="button">${STAT_STAR}<b>78</b><span>高级用户</span>${chev}</button>` +
+    `<button class="bzs-chgn-mini-stat sponsor" type="button">${STAT_SHIELD}<b>${currentPatrons().length || 24}</b><span>赞助人</span>${chev}</button>` +
+    '</div>' +
+    '<div class="bzs-chgn-tools" data-tools>' +
+    `<button class="bzs-chgn-toolbtn bzs-chgn-rm-roadmap" type="button">${TOOL_ICON}<b>路线图</b><span class="bzs-chgn-tooln">9</span></button>` +
+    `<button class="bzs-chgn-toolbtn bzs-chgn-rm-feature" type="button">${TOOL_ICON}<b>功能建议</b><span class="bzs-chgn-tooln">37</span></button>` +
+    `<button class="bzs-chgn-toolbtn bzs-chgn-rm-bug" type="button">${TOOL_ICON}<b>问题反馈</b><span class="bzs-chgn-tooln">38</span></button>` +
+    '</div></div></div>'
+  )
+}
+
 export class ChangelogModal extends Modal {
   private readonly focusVersion: string | null
   private off: () => void = () => undefined
@@ -185,6 +221,7 @@ export class ChangelogModal extends Modal {
       '<aside class="bz-chgn-rail"></aside>' +
       '<main class="bz-chgn-pane">' +
       '<div class="bz-chgn-hd"></div>' +
+      toolbarHtml() +
       '<div class="bz-chgn-wrap">' +
       '<div class="bz-chgn-fade-top"></div>' +
       '<div class="bz-chgn-body"></div>' +
@@ -231,7 +268,7 @@ export class ChangelogModal extends Modal {
       `<button class="bz-chg-link" type="button" data-act="repo" title="GitHub 仓库">${ABOUT_ICONS.github}</button>` +
       `<button class="bz-chg-link" type="button" data-act="qq" title="QQ 交流群 ${QQ_GROUP_NUMBER}">${ABOUT_ICONS.qq}</button>` +
       `<button class="bz-chg-link" type="button" data-act="video" title="视频教程">${ABOUT_ICONS.bili}</button>` +
-      `<button class="bz-chg-link donate" type="button" data-act="donate" title="支持作者">${ABOUT_ICONS.heart}<span>支持作者</span></button>`
+      `<button class="bz-chg-link donate" type="button" data-act="donate" title="支持作者">${ABOUT_ICONS.heart}<span>支持作者</span><span class="bz-chg-count">+${currentPatrons().length || 30}</span></button>`
     )
   }
 

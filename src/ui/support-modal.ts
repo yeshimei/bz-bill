@@ -111,8 +111,8 @@ export class SupportModal extends Modal {
     const head = document.createElement('div')
     head.className = 'bz-rw-head'
     head.innerHTML =
-      '<div class="bz-rw-kicker">题赠</div>' +
-      '<p class="bz-rw-lead">支持作者<br>这个插件和这些教程都是一个人在做。</p>'
+      '<div class="bz-rw-kicker">支持作者</div>' +
+      '<p class="bz-rw-lead">这个插件和这些教程都是一个人在做。</p>'
     root.appendChild(head)
 
     const code = document.createElement('div')
@@ -163,7 +163,13 @@ export class SupportModal extends Modal {
 
     const foot = document.createElement('div')
     foot.className = 'bz-rw-foot'
-    foot.innerHTML = FOOT_ARC
+    foot.createSpan({ cls: 'bz-rw-foot-note', text: '打赏后会出现在这份名单里。' })
+    const done = document.createElement('button')
+    done.type = 'button'
+    done.className = 'bz-rw-done'
+    done.textContent = '知道了'
+    done.addEventListener('click', () => this.close())
+    foot.appendChild(done)
     root.appendChild(foot)
 
     this.contentEl.appendChild(root)
