@@ -5304,7 +5304,7 @@ button.bz-year-month-enter {
   }
 
   .bz-preview-select-wrap {
-    flex: 1 1 150px;
+    flex: 1 1 100%;
     max-width: none;
   }
 
