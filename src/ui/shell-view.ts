@@ -19,6 +19,7 @@ import { Pane, type PaneId, type ShellHost } from './pane'
 import { ReviewPane } from './review-view'
 import { SettingsPane } from './settings-tab'
 import { mountUpdateBar } from './update-bar'
+import { setHtml, setSvg } from './dom'
 
 export const SHELL_VIEW_TYPE = 'bz-bill-shell'
 
@@ -43,7 +44,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 function svg(parent: HTMLElement, markup: string): void {
   const element = parent.ownerDocument.createElementNS(SVG_NS, 'svg')
   element.setAttribute('viewBox', '0 0 24 24')
-  element.innerHTML = markup
+  setSvg(element, markup)
   parent.appendChild(element)
 }
 
@@ -89,7 +90,7 @@ export class ShellView extends ItemView implements ShellHost {
 
   override async onOpen(): Promise<void> {
     this.renderShell()
-    await this.go('home', { refresh: false })
+    this.go('home', { refresh: false })
     /* 升级后第一次打开主面板：弹一次这一版的更新日志（每版一次，
        记录在 data.json 的 changelogSeenVersion）。放在 go() 之后，
        不抢首屏渲染。 */
@@ -97,7 +98,11 @@ export class ShellView extends ItemView implements ShellHost {
   }
 
   /** 外部（命令 / 侧边栏 / 其它界面）请求换页 */
-  async go(pane: PaneId, opts: { refresh?: boolean } = {}): Promise<void> {
+  go(pane: PaneId, opts: { refresh?: boolean } = {}): void {
+    void this.goAsync(pane, opts)
+  }
+
+  private async goAsync(pane: PaneId, opts: { refresh?: boolean } = {}): Promise<void> {
     const token = ++this.switchToken
     // 借 Reader 配置的话，切页前先把缓存对齐；TTL 内只是一次内存判断
     await this.plugin.refreshAiShare()
@@ -161,7 +166,7 @@ export class ShellView extends ItemView implements ShellHost {
     this.moreMenu = null
     const current = this.current
     this.renderShell()
-    await this.go(current, { refresh: false })
+    this.go(current, { refresh: false })
   }
 
   private createPane(id: PaneId, element: HTMLElement): Pane | null {
@@ -207,7 +212,7 @@ export class ShellView extends ItemView implements ShellHost {
       this.tabButtons.set(spec.id, buttonElement)
     }
 
-    const actions = topbar.createEl('div', { cls: 'bz-top-actions' })
+    const actions = topbar.createDiv({ cls: 'bz-top-actions' })
 
     const pill = actions.createEl('button', { cls: 'bz-review-pill' })
     pill.type = 'button'

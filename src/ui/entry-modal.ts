@@ -256,11 +256,11 @@ export class EntryModal extends Modal {
     const form = root.createDiv({ cls: 'bz-form' })
 
     const errorBox = form.createDiv({ cls: 'bz-form-errors' })
-    errorBox.style.display = 'none'
+    errorBox.setCssProps({ display: 'none' })
 
     const field = (label: string, hint?: string, full = false): HTMLElement => {
       const wrap = form.createDiv({ cls: 'bz-field' })
-      if (full) wrap.style.gridColumn = '1 / -1'
+      if (full) wrap.setCssProps({ gridColumn: '1 / -1' })
       const head = wrap.createDiv({ cls: 'bz-field-head' })
       head.createSpan({ cls: 'bz-field-label', text: label })
       if (hint !== undefined) head.createSpan({ cls: 'bz-field-hint', text: hint })
@@ -420,9 +420,11 @@ export class EntryModal extends Modal {
         text: t('entry.noKey'),
       })
     } else {
-      warn.style.background = 'var(--bz-accent-soft)'
-      warn.style.borderColor = 'transparent'
-      warn.style.color = 'var(--bz-muted)'
+      warn.setCssProps({
+        background: 'var(--bz-accent-soft)',
+        borderColor: 'transparent',
+        color: 'var(--bz-muted)',
+      })
       warn.createSpan({ cls: 'bz-dot' })
       warn.createSpan({
         text:
@@ -441,7 +443,7 @@ export class EntryModal extends Modal {
     const picker = drop.createEl('input', { type: 'file' })
     picker.accept = IMAGE_TYPES.join(',')
     picker.multiple = true
-    picker.style.display = 'none'
+    picker.setCssProps({ display: 'none' })
 
     drop.addEventListener('click', () => picker.click())
     picker.addEventListener('change', () => {

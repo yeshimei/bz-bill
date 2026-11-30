@@ -134,6 +134,7 @@ export function parseOpenAiPayload(text: string): ChatResponse {
   const parsed = parseJson(text)
   if (!isRecord(parsed)) return { content: '' }
   const choices = parsed.choices
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- choices 来自 any[]，Tree 已用 Array.isArray 守卫
   const choice = Array.isArray(choices) ? choices[0] : undefined
   const message = isRecord(choice) && isRecord(choice.message) ? choice.message : undefined
   const content = message?.content
@@ -167,6 +168,7 @@ export function readOpenAiChunk(payload: string): StreamChunkResult {
   const parsed = parseJson(payload)
   if (!isRecord(parsed)) return { delta: '', usage: undefined }
   const choices = parsed.choices
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- choices 来自 any[]，Tree 已用 Array.isArray 守卫
   const choice = Array.isArray(choices) ? choices[0] : undefined
   const deltaBlock = isRecord(choice) && isRecord(choice.delta) ? choice.delta : undefined
   const delta = typeof deltaBlock?.content === 'string' ? deltaBlock.content : ''

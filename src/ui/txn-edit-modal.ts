@@ -44,7 +44,7 @@ export class TxnEditModal extends Modal {
     const form = root.createDiv({ cls: 'bz-form bz-detail-form' })
     const field = (label: string, full = false): HTMLElement => {
       const wrap = form.createDiv({ cls: 'bz-field' })
-      if (full) wrap.style.gridColumn = '1 / -1'
+      if (full) wrap.setCssProps({ gridColumn: '1 / -1' })
       wrap.createDiv({ cls: 'bz-field-head' }).createSpan({ cls: 'bz-field-label', text: label })
       return wrap
     }

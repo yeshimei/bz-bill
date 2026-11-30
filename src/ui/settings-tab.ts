@@ -279,7 +279,7 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
     .setDesc(t('settings.data.restore.desc'))
     .addButton((btn) => {
       btn.setButtonText(t('settings.data.restore.btn')).onClick(() => {
-        const input = document.createElement('input')
+        const input = createEl('input')
         input.type = 'file'
         input.accept = '.zip'
         input.addEventListener('change', () => {
@@ -801,7 +801,7 @@ function flatCategoryOptions(plugin: BzBillPlugin): { value: string; label: stri
   for (const top of plugin.allCategories().filter((category) => category.parentId === undefined)) {
     out.push({ value: top.id, label: top.name })
     for (const child of plugin.allCategories().filter((category) => category.parentId === top.id)) {
-      out.push({ value: child.id, label: `　${child.name}` })
+      out.push({ value: child.id, label: `  ${child.name}` })
     }
   }
   return out

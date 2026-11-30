@@ -31,7 +31,13 @@ export interface FeedbackItem {
 export type FeedbackState = 'accepted' | 'doing' | 'done' | 'rejected' | 'invalid'
 
 function esc(text: unknown): string {
-  return String(text ?? '')
+  const raw =
+    typeof text === 'string'
+      ? text
+      : typeof text === 'number' || typeof text === 'boolean'
+        ? String(text)
+        : ''
+  return raw
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

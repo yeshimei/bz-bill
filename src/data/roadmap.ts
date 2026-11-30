@@ -65,7 +65,7 @@ export async function refreshRoadmap(force = false): Promise<boolean> {
       const got = await fetchFirstValid(
         async (source, timeoutMs) => {
           try {
-            const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs))
+            const timeout = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs))
             const req = requestUrl({ url: withBust(URLS[source]), method: 'GET', throw: false }).then(
               (response) =>
                 response !== undefined && response.status >= 200 && response.status < 300

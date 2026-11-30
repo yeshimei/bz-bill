@@ -26,9 +26,9 @@ function msg(key: string): string {
 }
 
 function checkIcon(): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  const svg = createSvg('svg')
   svg.setAttribute('viewBox', '0 0 24 24')
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  const path = createSvg('path')
   path.setAttribute('d', 'M5 12.5 10 17.5 19 7')
   svg.appendChild(path)
   return svg

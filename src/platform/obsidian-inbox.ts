@@ -48,7 +48,7 @@ export class ObsidianInbox {
   private readonly app: App
   private readonly options: ObsidianInboxOptions
   private started = false
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly timers = new Map<string, number>()
   private readonly observations = new Map<string, FileObservation>()
   private readonly attempts = new Map<string, number>()
   /** 本进程内已处理（成功或明确失败）的路径，防止同一文件反复触发 */
@@ -91,11 +91,11 @@ export class ObsidianInbox {
     this.started = false
 
     for (const listener of this.listeners) {
-      this.app.vault.off(listener.event, listener.handler as never)
+      this.app.vault.off(listener.event, listener.handler)
     }
     this.listeners.length = 0
 
-    for (const timer of this.timers.values()) clearTimeout(timer)
+    for (const timer of this.timers.values()) window.clearTimeout(timer)
     this.timers.clear()
     this.observations.clear()
     this.attempts.clear()
@@ -130,7 +130,7 @@ export class ObsidianInbox {
     if (!(file instanceof TFile)) return
     const path = file.path
     const timer = this.timers.get(path)
-    if (timer !== undefined) clearTimeout(timer)
+    if (timer !== undefined) window.clearTimeout(timer)
     this.timers.delete(path)
     this.observations.delete(path)
     this.attempts.delete(path)
@@ -147,9 +147,9 @@ export class ObsidianInbox {
 
   private schedule(path: string, delay: number): void {
     const existing = this.timers.get(path)
-    if (existing !== undefined) clearTimeout(existing)
+    if (existing !== undefined) window.clearTimeout(existing)
 
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       this.timers.delete(path)
       void this.tryHandle(path)
     }, delay)

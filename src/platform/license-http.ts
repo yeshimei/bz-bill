@@ -21,11 +21,11 @@ import { noteServerDateHeader } from '../license/trusted-clock'
 /** 拉一条 URL 的文本；对象 = 失败原因；null = 没拿到（保留给「没有网络」的默认通道） */
 export function createRevokedHttp(): RevokedHttp {
   return async (url: string, timeoutMs: number): Promise<string | RevokedHttpError | null> => {
-    let timer: ReturnType<typeof setTimeout> | null = null
+    let timer: number | null = null
     try {
       /* 超时算源不可达：本机没网时通常直接报错，不会拖满超时 */
       const timeout = new Promise<RevokedHttpError>((resolve) => {
-        timer = setTimeout(() => resolve({ error: 'source' }), timeoutMs)
+        timer = window.setTimeout(() => resolve({ error: 'source' }), timeoutMs)
       })
       const req = requestUrl({ url, method: 'GET', throw: false })
         .then((resp) => {
@@ -47,7 +47,7 @@ export function createRevokedHttp(): RevokedHttp {
     } catch (error) {
       return { error: revokedFailureOf(error) }
     } finally {
-      if (timer !== null) clearTimeout(timer)
+      if (timer !== null) window.clearTimeout(timer)
     }
   }
 }

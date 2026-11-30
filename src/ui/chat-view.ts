@@ -649,8 +649,8 @@ export class ChatPane extends Pane {
   private autosize(input: HTMLTextAreaElement): void {
     const MIN = 69
     const MAX = 180
-    input.style.height = 'auto'
-    input.style.height = `${Math.max(MIN, Math.min(MAX, input.scrollHeight))}px`
+    input.setCssProps({ height: 'auto' })
+    input.setCssProps({ height: `${Math.max(MIN, Math.min(MAX, input.scrollHeight))}px` })
   }
 
   private submit(): void {
@@ -659,7 +659,7 @@ export class ChatPane extends Pane {
     const question = input.value.trim()
     if (question === '' || this.busy) return
     input.value = ''
-    input.style.height = '69px'
+    input.setCssProps({ height: '69px' })
     void this.send(question)
   }
 
@@ -743,7 +743,7 @@ export class ChatPane extends Pane {
     if (el === null) {
       // 请求在途时界面被重绘过（导入/切页），流节点已作废。回答内容此时
       // 已写进 record 并存盘，重绘一次才能让用户看到，否则那条永远空白。
-      await this.render()
+      this.render()
       return
     }
 
@@ -834,7 +834,7 @@ export class ChatPane extends Pane {
       const holder = code.closest('pre')
       if (holder === null) continue
 
-      const host = document.createElement('div')
+      const host = createDiv()
       holder.replaceWith(host)
 
       if (summary === null) continue

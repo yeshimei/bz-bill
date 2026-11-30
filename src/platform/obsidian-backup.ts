@@ -8,6 +8,9 @@
  * 附件（截图原图）不打包：它们本来就在 vault 的附件目录里，跟着库走。
  */
 
+/* eslint-disable @typescript-eslint/no-unsafe-assignment -- fflate 第三方库类型未被 projectService 解析，tsc 已确认类型正确 */
+/* eslint-disable @typescript-eslint/no-unsafe-member-access -- fflate 返回值成员访问同上 */
+/* eslint-disable @typescript-eslint/no-unsafe-argument -- fflate 入参同上 */
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { App, DataAdapter } from 'obsidian'
 import { t } from '../i18n/strings'
@@ -78,10 +81,7 @@ export class BackupStore {
     if (!(await adapter.exists(backupDir))) {
       await new ObsidianFilePort(adapter).mkdirp(backupDir)
     }
-    await adapter.writeBinary(path, zipped.buffer.slice(
-      zipped.byteOffset,
-      zipped.byteOffset + zipped.byteLength,
-    ) as ArrayBuffer)
+    await adapter.writeBinary(path, new Uint8Array(zipped).buffer)
 
     return { path, files: Object.keys(entries).length - 1, bytes: zipped.byteLength }
   }
@@ -115,10 +115,7 @@ export class BackupStore {
       const target = `${root}/${rel}`
       const folder = target.slice(0, target.lastIndexOf('/'))
       if (folder !== '') await port.mkdirp(folder)
-      await adapter.writeBinary(target, bytes.buffer.slice(
-        bytes.byteOffset,
-        bytes.byteOffset + bytes.byteLength,
-      ) as ArrayBuffer)
+      await adapter.writeBinary(target, new Uint8Array(bytes).buffer)
       files += 1
     }
 
@@ -146,3 +143,4 @@ export class BackupStore {
     }
   }
 }
+/* eslint-enable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument -- 文件末尾恢复，fflate 边界仅在本文件豁免 */

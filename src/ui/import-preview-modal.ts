@@ -297,9 +297,9 @@ export class ImportPreviewModal extends Modal {
     }
 
     const tbody = el.createEl('tbody')
-    const fragment = document.createDocumentFragment()
+    const fragment = createFragment()
     for (const row of table.rows) {
-      const tr = document.createElement('tr')
+      const tr = createEl('tr')
       row.forEach((cell, cellIndex) => {
         tr.appendChild(tableCell(cell, table.columns[cellIndex]))
       })
@@ -364,7 +364,7 @@ function roleClass(role: PreviewRole): string {
 }
 
 function tableCell(cell: PreviewCell, column: PreviewColumn | undefined): HTMLTableCellElement {
-  const td = document.createElement('td')
+  const td = createEl('td')
   if (column !== undefined) {
     td.classList.add(roleClass(column.role))
   }
@@ -376,9 +376,9 @@ function tableCell(cell: PreviewCell, column: PreviewColumn | undefined): HTMLTa
   }
 
   if (cell.tag === true) {
-    const tag = document.createElement('span')
+    const tag = createSpan()
     tag.className = `bz-preview-kind is-${cell.tone}`
-    tag.appendChild(document.createElement('i'))
+    tag.appendChild(createEl('i'))
     tag.appendChild(document.createTextNode(cell.text === '' ? '—' : cell.text))
     td.appendChild(tag)
   } else {
@@ -386,7 +386,7 @@ function tableCell(cell: PreviewCell, column: PreviewColumn | undefined): HTMLTa
   }
 
   if (cell.sub !== undefined) {
-    const sub = document.createElement('small')
+    const sub = createEl('small')
     sub.className = 'bz-preview-amount-sub'
     sub.textContent = cell.sub
     td.appendChild(sub)

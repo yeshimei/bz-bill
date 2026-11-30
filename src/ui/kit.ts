@@ -13,6 +13,7 @@ import { getIconIds, setIcon } from 'obsidian'
 import { t } from '../i18n/strings'
 import { avatarColor, initialOf } from './avatar'
 import { highlightRanges } from './highlight'
+import { setSvg } from './dom'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
@@ -80,7 +81,7 @@ const ICONS: Record<IconName, string> = {
 export function icon(parent: HTMLElement, name: IconName): void {
   const svg = parent.ownerDocument.createElementNS(SVG_NS, 'svg')
   svg.setAttribute('viewBox', '0 0 24 24')
-  svg.innerHTML = ICONS[name]
+  setSvg(svg, ICONS[name])
   parent.appendChild(svg)
 }
 

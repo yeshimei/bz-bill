@@ -31,10 +31,7 @@ export class ObsidianFilePort implements FilePort {
   async writeBinary(path: string, bytes: Uint8Array): Promise<void> {
     await this.mkdirp(parentOf(path))
     // Uint8Array 可能是 Buffer 的切片，必须按 offset/length 取，不能直接传整个 buffer
-    const buffer = bytes.buffer.slice(
-      bytes.byteOffset,
-      bytes.byteOffset + bytes.byteLength,
-    ) as ArrayBuffer
+    const buffer = new Uint8Array(bytes).buffer
     await this.adapter.writeBinary(path, buffer)
   }
 

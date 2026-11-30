@@ -251,6 +251,7 @@ export async function askLedger(
 
   // 有流式回调就优先流式：模型第一个字通常 1 秒内就到，
   // 非流式要等十几秒才能看到任何东西，观感差一个量级。
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- 下面显式 .call 绑定，this 不会丢
   const stream = deps.port.stream
   if (deps.onDelta !== undefined && stream !== undefined) {
     const response = await stream.call(deps.port, request, deps.onDelta)

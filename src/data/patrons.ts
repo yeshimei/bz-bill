@@ -92,10 +92,10 @@ const listeners = new Set<(list: readonly Patron[]) => void>()
 
 /** 生产通道：requestUrl（移动端可用、免 CORS）。race 兜超时，迟到的结果弃用 */
 async function requestText(url: string, timeoutMs: number): Promise<string | null> {
-  let timer: ReturnType<typeof setTimeout> | null = null
+  let timer: number | null = null
   try {
     const timeout = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), timeoutMs)
+      timer = window.setTimeout(() => resolve(null), timeoutMs)
     })
     const req = requestUrl({ url, method: 'GET', throw: false }).then((resp) => {
       if (!resp || resp.status < 200 || resp.status >= 300) return null
@@ -105,7 +105,7 @@ async function requestText(url: string, timeoutMs: number): Promise<string | nul
   } catch {
     return null
   } finally {
-    if (timer !== null) clearTimeout(timer)
+    if (timer !== null) window.clearTimeout(timer)
   }
 }
 

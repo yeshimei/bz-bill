@@ -42,6 +42,7 @@ import {
 import { confirmAction } from './confirm-modal'
 import { trackModal } from './modal-registry'
 import { SupportModal } from './support-modal'
+import { replaceHtml, setHtml } from './dom'
 
 export class ChangelogModal extends Modal {
   private readonly focusVersion: string | null
@@ -69,11 +70,11 @@ export class ChangelogModal extends Modal {
     this.modalEl.querySelector('.modal-close-button')?.remove()
     this.contentEl.empty()
     const data = this.toolbarData()
-    this.shell = document.createElement('div')
+    this.shell = createDiv()
     this.shell.className = 'bz-log-shell'
     /* 语言标记只给样式用：英文的域名与入口标签更长，窄列会截断 */
     this.shell.dataset.locale = locale()
-    this.shell.innerHTML =
+    setHtml(this.shell,
       '<div class="bz-chgn bzs-chgn">' +
       '<aside class="bz-chgn-rail"></aside>' +
       '<main class="bz-chgn-pane">' +
@@ -102,7 +103,8 @@ export class ChangelogModal extends Modal {
       '<div class="bz-chgn-mpage"></div>' +
       viewsHtml(this.viewsData()) +
       `<div class="bz-chgn-mtools">${footerLinksHtml(data.patrons)}</div>` +
-      '</div>'
+      '</div>',
+    )
 
     this.contentEl.appendChild(this.shell)
     this.shell.querySelectorAll('.bz-chgn-close').forEach((button) => {
@@ -220,13 +222,13 @@ export class ChangelogModal extends Modal {
     /* 桌面与手机各有一条统计条，两处都要换：只取 querySelector 的第一个，
        手机那条会一直停在打开时的 0（2026-11-30 真机就是这个症状）。 */
     for (const host of Array.from(shell.querySelectorAll<HTMLElement>('[data-stats]'))) {
-      if (statsHtml !== undefined) host.outerHTML = statsHtml
+      if (statsHtml !== undefined) replaceHtml(host, statsHtml)
     }
     for (const host of Array.from(shell.querySelectorAll<HTMLElement>('[data-tools]'))) {
-      if (toolsHtml !== undefined) host.innerHTML = toolsHtml
+      if (toolsHtml !== undefined) setHtml(host, toolsHtml)
     }
     for (const host of Array.from(shell.querySelectorAll<HTMLElement>('[data-views]'))) {
-      host.outerHTML = viewsHtml(this.viewsData())
+      replaceHtml(host, viewsHtml(this.viewsData()))
     }
     this.applyView()
 
@@ -251,12 +253,12 @@ export class ChangelogModal extends Modal {
             : `<div class="bz-chgn-empty">${t('changelog.empty')}</div>`
         : ''
 
-    if (rail !== null) rail.innerHTML = all.length === 0 ? '' : railHtml(all, this.active)
+    if (rail !== null) setHtml(rail, all.length === 0 ? '' : railHtml(all, this.active))
     if (head !== null) {
-      head.innerHTML = all.length === 0 ? '' : headHtml(all[this.active]!, this.active === 0)
+      setHtml(head, all.length === 0 ? '' : headHtml(all[this.active]!, this.active === 0))
     }
-    if (body !== null) body.innerHTML = all.length === 0 ? empty : groupsHtml(all[this.active]!)
-    if (mobile !== null) mobile.innerHTML = all.length === 0 ? empty : mobileHtml(all)
+    if (body !== null) setHtml(body, all.length === 0 ? empty : groupsHtml(all[this.active]!))
+    if (mobile !== null) setHtml(mobile, all.length === 0 ? empty : mobileHtml(all))
   }
 
   override onClose(): void {

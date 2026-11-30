@@ -253,10 +253,10 @@ const listeners = new Set<(list: readonly ChangelogRelease[]) => void>()
 export type ChangelogHttp = (url: string, timeoutMs: number) => Promise<string | null>
 
 async function requestText(url: string, timeoutMs: number): Promise<string | null> {
-  let timer: ReturnType<typeof setTimeout> | null = null
+  let timer: number | null = null
   try {
     const timeout = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), timeoutMs)
+      timer = window.setTimeout(() => resolve(null), timeoutMs)
     })
     const req = requestUrl({ url, method: 'GET', throw: false }).then((resp) =>
       resp && resp.status >= 200 && resp.status < 300 ? resp.text : null,
@@ -265,7 +265,7 @@ async function requestText(url: string, timeoutMs: number): Promise<string | nul
   } catch {
     return null
   } finally {
-    if (timer !== null) clearTimeout(timer)
+    if (timer !== null) window.clearTimeout(timer)
   }
 }
 

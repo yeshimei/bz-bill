@@ -38,16 +38,16 @@ function describeFailure(status: number, body: string): string {
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       reject(new Error(t('err.api.timeout', { seconds: Math.round(timeoutMs / 1000) })))
     }, timeoutMs)
     promise.then(
       (value) => {
-        clearTimeout(timer)
+        window.clearTimeout(timer)
         resolve(value)
       },
       (error: unknown) => {
-        clearTimeout(timer)
+        window.clearTimeout(timer)
         reject(error instanceof Error ? error : new Error(String(error)))
       },
     )
@@ -138,7 +138,7 @@ export function createAiChatPort(config: AiRuntimeConfig): ChatPort {
   async function stream(request: ChatRequest, onDelta: (delta: string) => void): Promise<ChatResponse> {
     ensureConfigured()
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), Math.max(DEFAULT_TIMEOUT_MS, STREAM_TIMEOUT_MS))
+    const timer = window.setTimeout(() => controller.abort(), Math.max(DEFAULT_TIMEOUT_MS, STREAM_TIMEOUT_MS))
 
     let response: Response
     try {
@@ -149,12 +149,12 @@ export function createAiChatPort(config: AiRuntimeConfig): ChatPort {
         signal: controller.signal,
       })
     } catch {
-      clearTimeout(timer)
+      window.clearTimeout(timer)
       const fallback = await chat(request)
       onDelta(fallback.content)
       return fallback
     }
-    clearTimeout(timer)
+    window.clearTimeout(timer)
 
     if (!response.ok) {
       const text = await response.text().catch(() => '')
@@ -224,13 +224,13 @@ function modelIdsOf(providerId: string, raw: unknown): string[] {
     const list = record.models
     if (!Array.isArray(list)) return []
     return list
-      .map((item) => (typeof item === 'object' && item !== null ? String((item as { name?: unknown }).name ?? '') : ''))
+      .map((item) => (typeof item === 'object' && item !== null ? typeof (item as { name?: unknown }).name === 'string' ? (item as { name: string }).name : '' : ''))
       .filter((id) => id !== '')
   }
   const list = record.data
   if (!Array.isArray(list)) return []
   return list
-    .map((item) => (typeof item === 'object' && item !== null ? String((item as { id?: unknown }).id ?? '') : ''))
+    .map((item) => (typeof item === 'object' && item !== null ? typeof (item as { id?: unknown }).id === 'string' ? (item as { id: string }).id : '' : ''))
     .filter((id) => id !== '')
 }
 

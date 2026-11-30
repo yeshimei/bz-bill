@@ -104,8 +104,8 @@ function describeChange(change: ChangeRecord): string {
   }
   const next = t(change.after.flowType === 'refund' ? 'revi.change.flowAdded' : 'revi.change.flowUpdate')
   const status = t('revi.change.status', {
-    before: String(change.before.sourceStatus || '—'),
-    after: String(change.after.sourceStatus || '—'),
+    before: typeof change.before.sourceStatus === 'string' ? change.before.sourceStatus || '—' : '—',
+    after: typeof change.after.sourceStatus === 'string' ? change.after.sourceStatus || '—' : '—',
   })
   /* 中文用全角括号自带间距，英文的圆括号前要一个空格 */
   return status + (isChineseUI() ? '' : ' ') + t('revi.change.note', { text: next })
@@ -358,7 +358,11 @@ export class ReviewPane extends Pane {
       const text = row.createDiv({ cls: 'bz-change-text' })
       text.createDiv({
         cls: 'bz-change-merchant',
-        text: String(change.before.merchant ?? change.after.merchant ?? t('detail.noMerchant')),
+        text: [
+          change.before.merchant,
+          change.after.merchant,
+          t('detail.noMerchant'),
+        ].find((v): v is string => typeof v === 'string' && v !== '') ?? '',
       })
       text.createDiv({ cls: 'bz-change-detail', text: describeChange(change) })
 
@@ -1310,6 +1314,6 @@ export class ReviewPane extends Pane {
     this.render()
     void this.plugin.refreshViews()
 
-    if (next === 'bills' && left === 0) await this.host.go('bills')
+    if (next === 'bills' && left === 0) void this.host.go('bills')
   }
 }

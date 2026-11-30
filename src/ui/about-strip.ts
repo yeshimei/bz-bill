@@ -18,6 +18,7 @@ import type BzBillPlugin from '../main'
 import { BRAND_ICONS } from './brand-icons'
 import { ChangelogModal } from './changelog-modal'
 import { SupportModal } from './support-modal'
+import { setSvg } from './dom'
 
 export { QQ_GROUP_NUMBER }
 
@@ -90,7 +91,11 @@ export function renderAboutBar(page: HTMLElement, plugin: BzBillPlugin): void {
     if (index > 0) bar.createSpan({ cls: 'bz-about-dot', text: '·' })
     const button = bar.createEl('button', { cls: 'bz-about-link' })
     button.type = 'button'
-    button.innerHTML = item.icon
+    const iconSpan = button.createSpan({ cls: 'bz-about-icon' })
+    const svg = createSvg('svg') as SVGElement
+    svg.setAttribute('viewBox', '0 0 24 24')
+    setSvg(svg, item.icon)
+    iconSpan.appendChild(svg)
     button.createSpan({ text: item.label })
     item.extra?.(button)
     button.addEventListener('click', item.onClick)

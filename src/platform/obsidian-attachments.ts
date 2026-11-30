@@ -42,10 +42,7 @@ export class AttachmentStore {
       await adapter.mkdir(folder)
     }
 
-    const buffer = input.bytes.buffer.slice(
-      input.bytes.byteOffset,
-      input.bytes.byteOffset + input.bytes.byteLength,
-    ) as ArrayBuffer
+    const buffer = new Uint8Array(input.bytes).buffer
     await adapter.writeBinary(path, buffer)
     return path
   }

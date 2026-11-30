@@ -26,6 +26,7 @@ import {
 import { isChineseUI, t } from '../i18n/strings'
 import rewardCodeUrl from './assets/reward-code.png'
 import { trackModal } from './modal-registry'
+import { setHtml } from './dom'
 
 function escapeHtml(text: string): string {
   return String(text)
@@ -37,9 +38,9 @@ function escapeHtml(text: string): string {
 
 function renderList(names: readonly Patron[], status: PatronsStatus): HTMLElement {
   if (names.length > 0) {
-    const ol = document.createElement('ol')
+    const ol = createEl('ol')
     ol.className = 'bz-rw-names'
-    ol.innerHTML = names
+    const listHtml = names
       .map((it, i) => {
         const no = String(names.length - i).padStart(2, '0')
         const msg = it.message ? `<p class="bz-rw-msg">${escapeHtml(it.message)}</p>` : ''
@@ -59,13 +60,14 @@ function renderList(names: readonly Patron[], status: PatronsStatus): HTMLElemen
         </li>`
       })
       .join('')
+    setHtml(ol, listHtml)
     return ol
   }
 
-  const note = document.createElement('div')
+  const note = createDiv()
   note.className = 'bz-rw-empty'
-  note.innerHTML = '<div class="bz-rw-mark"></div>'
-  const p = document.createElement('p')
+  setHtml(note, '<div class="bz-rw-mark"></div>')
+  const p = createEl('p')
   p.textContent =
     status === 'loading'
       ? t('support.loading')
@@ -74,7 +76,7 @@ function renderList(names: readonly Patron[], status: PatronsStatus): HTMLElemen
         : t('support.empty')
   note.appendChild(p)
   if (status === 'failed') {
-    const retry = document.createElement('button')
+    const retry = createEl('button')
     retry.type = 'button'
     retry.className = 'bz-rw-retry'
     retry.dataset.role = 'rwretry'
@@ -108,56 +110,58 @@ export class SupportModal extends Modal {
     this.modalEl.addClass('bz-sp-skin')
 
     const zh = isChineseUI()
-    const root = document.createElement('div')
+    const root = createDiv()
     root.className = 'bz-rw'
 
-    const close = document.createElement('button')
+    const close = createEl('button')
     close.className = 'bz-rw-close'
     close.type = 'button'
     close.setAttribute('aria-label', t('support.close'))
-    close.innerHTML =
+    setHtml(close,
       '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" ' +
-      'stroke-width="1.3" stroke-linecap="round"><path d="M1 1l11 11M12 1L1 12"/></svg>'
+      'stroke-width="1.3" stroke-linecap="round"><path d="M1 1l11 11M12 1L1 12"/></svg>',
+    )
     close.addEventListener('click', () => this.close())
     root.appendChild(close)
 
-    const head = document.createElement('div')
+    const head = createDiv()
     head.className = 'bz-rw-head'
-    head.innerHTML =
+    setHtml(head,
       `<div class="bz-rw-kicker">${escapeHtml(t('support.title'))}</div>` +
-      `<p class="bz-rw-lead">${escapeHtml(t('support.lead'))}</p>`
+      `<p class="bz-rw-lead">${escapeHtml(t('support.lead'))}</p>`,
+    )
     root.appendChild(head)
 
-    const code = document.createElement('div')
+    const code = createDiv()
     code.className = 'bz-rw-code'
     /* 赞赏码与扫码说明是中文生态：英文界面整块不出现，只留两个出口 */
     if (zh) {
-      const box = document.createElement('div')
+      const box = createDiv()
       box.className = 'bz-rw-code-box'
-      const img = document.createElement('img')
+      const img = createEl('img')
       img.src = rewardCodeUrl
       img.alt = t('support.codeAlt')
       box.appendChild(img)
       code.appendChild(box)
-      const ways = document.createElement('p')
+      const ways = createEl('p')
       ways.className = 'bz-rw-ways'
       ways.textContent = t('support.ways')
       code.appendChild(ways)
     }
 
-    const exits = document.createElement('p')
+    const exits = createEl('p')
     exits.className = 'bz-rw-exits'
-    const sponsor = document.createElement('button')
+    const sponsor = createEl('button')
     sponsor.type = 'button'
     sponsor.className = 'bz-rw-sponsor-link'
     /* 中文是「成为赞助人」；非中文合并成「支持作者」（与 Reader 一致），
        按钮文案用 support.title，八种语言都有正式翻译。 */
     sponsor.textContent = zh ? t('support.sponsor') : t('support.title')
     sponsor.addEventListener('click', () => openExternalUrl(purchaseUrl()))
-    const sep = document.createElement('span')
+    const sep = createSpan()
     sep.className = 'bz-rw-exit-sep'
     sep.textContent = '·'
-    const star = document.createElement('button')
+    const star = createEl('button')
     star.type = 'button'
     star.className = 'bz-rw-sponsor-link'
     star.textContent = t('support.star')
@@ -166,23 +170,23 @@ export class SupportModal extends Modal {
     code.appendChild(exits)
     root.appendChild(code)
 
-    const list = document.createElement('div')
+    const list = createDiv()
     list.className = 'bz-rw-list'
     list.dataset.role = 'rwlist'
-    const listHead = document.createElement('div')
+    const listHead = createDiv()
     listHead.className = 'bz-rw-list-hd'
     listHead.createSpan({ text: t('support.list') })
     this.countEl = listHead.createSpan({ cls: 'bz-rw-list-count', text: String(currentPatrons().length) })
     list.appendChild(listHead)
-    this.listEl = document.createElement('div')
+    this.listEl = createDiv()
     list.appendChild(this.listEl)
     this.listEl.appendChild(renderList(currentPatrons(), patronsStatus()))
     root.appendChild(list)
 
-    const foot = document.createElement('div')
+    const foot = createDiv()
     foot.className = 'bz-rw-foot'
     foot.createSpan({ cls: 'bz-rw-foot-note', text: t('support.note') })
-    const done = document.createElement('button')
+    const done = createEl('button')
     done.type = 'button'
     done.className = 'bz-rw-done'
     done.textContent = t('support.done')

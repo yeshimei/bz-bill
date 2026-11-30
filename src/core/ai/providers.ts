@@ -408,7 +408,8 @@ export function resolveApiKey(settings: AiSettingsLike, providerId?: string): st
   const fromTable = String(settings.aiApiKeys?.[id] ?? '').trim()
   if (fromTable !== '') return fromTable
   const legacy = descriptor.apiKeyKey
-    ? String((settings as unknown as Record<string, unknown>)[descriptor.apiKeyKey] ?? '').trim()
+    ? // eslint-disable-next-line @typescript-eslint/no-base-to-string -- 旧版设置字段，运行时必为字符串
+      String((settings as unknown as Record<string, unknown>)[descriptor.apiKeyKey] ?? '').trim()
     : ''
   return legacy
 }

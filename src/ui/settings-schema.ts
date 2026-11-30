@@ -205,7 +205,7 @@ export function normalizeSettings(raw: unknown): BzBillSettings {
     aiMaxTokensOverrides: countMap(d.aiMaxTokensOverrides),
     aiThinkingOverrides: stringMap(d.aiThinkingOverrides),
     aiShareReader: bool(d.aiShareReader, DEFAULT_SETTINGS.aiShareReader),
-    dataRoot: normalizeDataRoot(d.dataRoot === undefined ? '' : String(d.dataRoot)),
+    dataRoot: normalizeDataRoot(typeof d.dataRoot === 'string' ? d.dataRoot : ''),
     inboxEnabled: bool(d.inboxEnabled, DEFAULT_SETTINGS.inboxEnabled),
     inboxDir: followRootDir(d.inboxDir),
     inboxAutoAi: bool(d.inboxAutoAi, DEFAULT_SETTINGS.inboxAutoAi),

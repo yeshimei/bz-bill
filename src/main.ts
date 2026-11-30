@@ -145,7 +145,7 @@ export default class BzBillPlugin extends Plugin {
   private inbox: ObsidianInbox | null = null
   /** 信箱攒批缓冲：一次导入多个文件才能在同一个批次里去重 */
   private inboxPending = new Map<string, PendingInboxFile>()
-  private inboxTimer: ReturnType<typeof setTimeout> | null = null
+  private inboxTimer: number | null = null
   /** 挂在 body 上的临时文件选择框，取消/卸载时都要清掉 */
   private filePicker: HTMLInputElement | null = null
 
@@ -319,7 +319,7 @@ export default class BzBillPlugin extends Plugin {
     closeTrackedModals()
     this.inbox?.stop()
     this.inbox = null
-    if (this.inboxTimer !== null) clearTimeout(this.inboxTimer)
+    if (this.inboxTimer !== null) window.clearTimeout(this.inboxTimer)
     this.inboxTimer = null
     this.filePicker?.remove()
     this.filePicker = null
@@ -628,11 +628,11 @@ export default class BzBillPlugin extends Plugin {
 
   /** 打开系统文件选择框，导入后跳到审核页 */
   pickFile(): void {
-    const input = document.createElement('input')
+    const input = createEl('input')
     input.type = 'file'
     input.accept = '.csv,.xlsx,.zip'
     input.multiple = true
-    input.style.display = 'none'
+    input.setCssProps({ display: 'none' })
     document.body.appendChild(input)
     // 用户取消系统选择框时 change 不触发；把 input 存下来，cancel 与插件
     // 卸载时都能清掉，避免 body 里攒一堆隐藏 input。
@@ -797,14 +797,14 @@ export default class BzBillPlugin extends Plugin {
     if (first) {
       this.app.workspace.setActiveLeaf(first, { focus: true })
       const view = first.view
-      if (view instanceof ShellView) await view.go(pane, opts)
+      if (view instanceof ShellView) view.go(pane, opts)
       return
     }
     const leaf = this.app.workspace.getLeaf('tab')
     await leaf.setViewState({ type: SHELL_VIEW_TYPE, active: true })
-    this.app.workspace.revealLeaf(leaf)
+    void this.app.workspace.revealLeaf(leaf)
     const view = leaf.view
-    if (view instanceof ShellView) await view.go(pane, opts)
+    if (view instanceof ShellView) view.go(pane, opts)
   }
 
   async openHome(): Promise<void> {
@@ -943,8 +943,8 @@ export default class BzBillPlugin extends Plugin {
   private enqueueInbox(name: string, bytes: Uint8Array): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       this.inboxPending.set(name, { bytes, resolve, reject })
-      if (this.inboxTimer !== null) clearTimeout(this.inboxTimer)
-      this.inboxTimer = setTimeout(() => void this.flushInbox(), INBOX_BATCH_MS)
+      if (this.inboxTimer !== null) window.clearTimeout(this.inboxTimer)
+      this.inboxTimer = window.setTimeout(() => void this.flushInbox(), INBOX_BATCH_MS)
     })
   }
 

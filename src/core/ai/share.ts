@@ -75,7 +75,7 @@ export function borrowAiFromReader(raw: unknown): Partial<AiSettingsLike> | null
 
 /** 借来的这一份能不能真的发请求（只看本地能判的部分） */
 export function isUsableAiPatch(patch: Partial<AiSettingsLike>): boolean {
-  return isAiConfigured(patch as AiSettingsLike)
+  return isAiConfigured(patch)
 }
 
 /**

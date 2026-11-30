@@ -120,7 +120,7 @@ function parseCsvText(text: string, warnings: string[]): string[][] {
   if (parsed.errors.length > 0) {
     warnings.push(t('warn.csv.parseErrors', { n: parsed.errors.length }))
   }
-  return toRows(parsed.data as unknown[])
+  return toRows(parsed.data)
 }
 
 /** zip 内候选文件名排序：优先带账单/流水/明细字样的 */
