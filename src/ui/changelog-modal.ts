@@ -63,6 +63,10 @@ export class ChangelogModal extends Modal {
     this.untrack = trackModal(this)
     this.modalEl.addClass('bz-chg-note', 'bz-sp-skin')
     this.modalEl.addClass('bz-overlay-popup')
+    /* 宿主 Modal 自带的 × 与本窗自绘的 × 并排，看着像关不掉。
+       只在 CSS 里 display:none 不够：测试库/已打开的实例样式不刷新时它还在。
+       这里直接从 DOM 摘掉，保证任何情况下都只有自绘那一颗。 */
+    this.modalEl.querySelector('.modal-close-button')?.remove()
     this.contentEl.empty()
     const data = this.toolbarData()
     this.shell = document.createElement('div')

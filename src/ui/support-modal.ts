@@ -100,6 +100,9 @@ export class SupportModal extends Modal {
     this.untrack = trackModal(this)
     this.modalEl.addClass('bz-rw-modal')
     this.modalEl.addClass('bz-overlay-popup')
+    /* 与更新日志窗同一口径：宿主自带的 × 和自绘的 × 并排像关不掉。
+       DOM 层摘掉，CSS 的 display:none 只作兜底。 */
+    this.modalEl.querySelector('.modal-close-button')?.remove()
     /* 面板皮肤作用域：--sp-* 只挂在 .bz-sp-* 上，不进来就取不到，
        整张纸会退回样式里那些硬编码兜底色。 */
     this.modalEl.addClass('bz-sp-skin')
