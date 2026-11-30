@@ -1384,8 +1384,8 @@ export const EN: Record<MsgKey, string> = {
   // ── Update bar ──────────────────────────────────────────
   'update.banner': 'v{latest} is available',
   'update.current': 'current v{now}',
-  'update.changelog': 'Changelog',
-  'update.download': 'Download',
+  'update.market': 'Get from marketplace',
+  'update.github': 'Get from GitHub',
   'update.ignore': 'Skip this version',
 
   // ── Plan comparison ─────────────────────────────────────

@@ -1379,8 +1379,8 @@ export const ZH = {
   // ── 更新提示条 ─────────────────────────────────────────
   'update.banner': '有新版本 v{latest}',
   'update.current': '当前 v{now}',
-  'update.changelog': '看日志',
-  'update.download': '去下载',
+  'update.market': '去市场下载',
+  'update.github': '去 GitHub 下载',
   'update.ignore': '忽略这一版',
 
   // ── 高级版对照表 ───────────────────────────────────────

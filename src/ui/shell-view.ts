@@ -11,7 +11,6 @@ import { ItemView, type WorkspaceLeaf } from 'obsidian'
 import { t, type MsgKey } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import { BillsPane } from './bills-view'
-import { ChangelogModal } from './changelog-modal'
 import { ChatPane } from './chat-view'
 import { HomePane } from './home-view'
 import { InsightPane } from './insight-view'
@@ -293,9 +292,7 @@ export class ShellView extends ItemView implements ShellHost {
 
     /* 更新提示条：只在「线上比本机新、且这一版还没被忽略」时插一条，
        其余时候连元素都不建（不多占一行高度）。 */
-    mountUpdateBar(root, panesHost, this.plugin.manifest.version, (version) => {
-      new ChangelogModal(this.app, { version }).open()
-    })
+    mountUpdateBar(root, panesHost, this.plugin.manifest.version, this.app)
 
     // 切语言会重建外壳，但 registerDomEvent 挂在视图上、不会随 renderShell
     // 自动注销。只注册一次，闭包读 this.moreMenu 的最新值即可。
@@ -329,9 +326,7 @@ export class ShellView extends ItemView implements ShellHost {
     const root = this.contentEl
     if (!root.hasClass('bz-shell') || root.querySelector('.bz-updbar') !== null) return
     const panesHost = root.querySelector<HTMLElement>('.bz-panes')
-    mountUpdateBar(root, panesHost, this.plugin.manifest.version, (version) => {
-      new ChangelogModal(this.app, { version }).open()
-    })
+    mountUpdateBar(root, panesHost, this.plugin.manifest.version, this.app)
   }
 
   /** 顶栏「待审核 N」跟着账本状态走，别写死一个数字骗人 */

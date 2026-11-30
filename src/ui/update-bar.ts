@@ -13,9 +13,11 @@
  * 所以「看日志」不用等联网。
  */
 
-import { RELEASE_URL, openExternalUrl } from '../data/links'
+import { MARKET_QUERY, RELEASE_URL, openExternalUrl } from '../data/links'
+import { openPluginMarket } from '../core/plugin-market'
 import { dismissUpdate, hasUpdate, readUpdateState } from '../license/plugin-update'
 import { t } from '../i18n/strings'
+import type { App } from 'obsidian'
 import { button } from './kit'
 
 /**
@@ -59,7 +61,7 @@ export function mountUpdateBar(
   host: HTMLElement,
   before: HTMLElement | null,
   current: string,
-  onOpenChangelog: (version: string) => void,
+  app: App,
 ): boolean {
   const live = liveUpdateBar(current)
   if (!live) return false
@@ -71,14 +73,14 @@ export function mountUpdateBar(
 
   const acts = bar.createSpan({ cls: 'bz-updbar-acts' })
   button(acts, {
-    label: t('update.changelog'),
-    size: 'sm',
-    onClick: () => onOpenChangelog(live.latest),
-  })
-  button(acts, {
-    label: t('update.download'),
+    label: t('update.market'),
     size: 'sm',
     variant: 'accent',
+    onClick: () => openPluginMarket(app, MARKET_QUERY),
+  })
+  button(acts, {
+    label: t('update.github'),
+    size: 'sm',
     onClick: () => openExternalUrl(RELEASE_URL),
   })
   button(acts, {
