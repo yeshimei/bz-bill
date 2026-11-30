@@ -17,6 +17,10 @@ export interface BzBillSettings {
   language: LanguagePref
   defaultExportFormat: 'markdown' | 'json' | 'csv'
   keepRawDays: number
+  /** 发薪日（1-31）；0 = 不设，让分析页自己从收入记录里猜 */
+  payday: number
+  /** 已经放行过规则配额的批次（空串 = 从没放行过）；见 core/classify/quota */
+  ruleOverflowBatchId: string
   /** 当前 AI 服务商（注册表 id；空串 = 用户主动关掉） */
   aiProvider: string
   /** 各服务商密钥（键 = 注册表 id；DeepSeek 兼容旧的 aiApiKey） */
@@ -64,6 +68,8 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   language: 'auto',
   defaultExportFormat: 'markdown',
   keepRawDays: 90,
+  payday: 0,
+  ruleOverflowBatchId: '',
   aiProvider: 'deepseek',
   aiApiKeys: {},
   aiCustomEndpoint: '',
@@ -109,6 +115,12 @@ function keepDays(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value)) return DEFAULT_SETTINGS.keepRawDays
   if (value < 0 || value > MAX_KEEP_DAYS) return DEFAULT_SETTINGS.keepRawDays
   return value
+}
+
+/** 发薪日：1-31，0 = 自动推测；坏值回 0，别让分析页拿 99 去猜 */
+function paydayOf(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return 0
+  return value >= 1 && value <= 31 ? value : 0
 }
 
 /**
@@ -176,6 +188,8 @@ export function normalizeSettings(raw: unknown): BzBillSettings {
       DEFAULT_SETTINGS.defaultExportFormat,
     ),
     keepRawDays: keepDays(d.keepRawDays),
+    payday: paydayOf(d.payday),
+    ruleOverflowBatchId: str(d.ruleOverflowBatchId, ''),
     /* provider 允许空串（用户主动关掉 AI），非字符串才回默认 */
     aiProvider: typeof d.aiProvider === 'string' ? d.aiProvider.trim() : DEFAULT_SETTINGS.aiProvider,
     aiApiKeys: stringMap(d.aiApiKeys),

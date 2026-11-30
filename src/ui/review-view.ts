@@ -1,6 +1,11 @@
 import { Notice } from 'obsidian'
 
 import { BUILTIN_CATEGORIES } from '../core/classify/index'
+import {
+  FREE_MERCHANT_RULES,
+  countUserMerchantRules,
+  judgeRuleQuota,
+} from '../core/classify/quota'
 import type { ChangeRecord, Decision, ReviewTier, Rule, Txn } from '../core/model/types'
 import { commitDecisions } from '../core/pipeline/commit'
 import type { ImportResult } from '../core/pipeline/index'
@@ -9,6 +14,7 @@ import { canSubmit, groupByMerchant, tierOf } from '../core/review/index'
 import type { MerchantGroup } from '../core/review/index'
 import { sha1Hex } from '../core/util/sha1'
 import { isChineseUI, locale, t, type MsgKey } from '../i18n/strings'
+import { isPaid } from '../license/entitlement'
 import type BzBillPlugin from '../main'
 import {
   dropReasonText,
@@ -29,6 +35,7 @@ import { Pane, type ShellHost } from './pane'
 import { confirmAction } from './confirm-modal'
 import { FailureListModal } from './failure-list-modal'
 import { TxnEditModal } from './txn-edit-modal'
+import { openUnlock } from './unlock-modal'
 
 /**
  * 没有信息量的交易描述：中英文账单都常见。
@@ -118,6 +125,8 @@ export class ReviewPane extends Pane {
   private dropBound = false
   /** 上一轮 AI 的结果摘要，常驻在 AI 栏里——Notice 两秒就消失，用户回头看不到 */
   private aiSummary: string | null = null
+  /** 规则快照：配额判定的条数从这里读，渲染是同步的不能在 render 里现查 */
+  private rules: Rule[] = []
 
   constructor(plugin: BzBillPlugin, host: ShellHost, contentEl: HTMLElement) {
     super(plugin, host, contentEl)
@@ -129,7 +138,17 @@ export class ReviewPane extends Pane {
       this.batchIndex = Math.max(0, this.plugin.pendingImports.length - 1)
     }
     await this.reloadChanges()
+    await this.reloadRules()
     this.render()
+  }
+
+  /** 规则快照。渲染是同步的，配额判定要用的条数必须在这里先读好 */
+  private async reloadRules(): Promise<void> {
+    try {
+      this.rules = await this.plugin.repo.listRules()
+    } catch {
+      this.rules = []
+    }
   }
 
   private async reloadChanges(): Promise<void> {
@@ -170,6 +189,7 @@ export class ReviewPane extends Pane {
 
     const page = createPage(root)
     this.renderHeader(page, result)
+    this.renderQuotaBar(page)
     this.renderChanges(page, result)
     this.renderBatchBar(page, result)
     this.renderAiReview(page)
@@ -449,6 +469,56 @@ export class ReviewPane extends Pane {
       this.txns.clear()
       this.decisionByTxnId.clear()
       this.render()
+    })
+  }
+
+  /**
+   * 规则配额状态。
+   *
+   * 三个数：用了几条、是不是满了、这一批是不是「放行批」。
+   * 满额只影响界面默认值与点下去之后的行为，不挡分类确认。
+   */
+  private quotaState(): { used: number; full: boolean; granted: boolean } {
+    const used = countUserMerchantRules(this.rules)
+    const reached = !isPaid() && used >= FREE_MERCHANT_RULES
+    const overflow = this.plugin.settings.ruleOverflowBatchId
+    const batchId = this.current()?.batch.id ?? ''
+    return {
+      used,
+      full: reached,
+      granted: reached && overflow !== '' && overflow === batchId,
+    }
+  }
+
+  /**
+   * 规则满额时的常驻横幅。
+   *
+   * 为什么是横幅不是 Notice：Notice 两秒就消失，用户还没读完就没了。
+   * 这条又必须被读到——它决定了「这一批记不记」与「下一批要不要升级」。
+   */
+  private renderQuotaBar(page: HTMLElement): void {
+    const state = this.quotaState()
+    if (!state.full) return
+
+    const bar = page.createDiv({ cls: `bz-rules-bar${state.granted ? ' is-over' : ''}` })
+    bar.createDiv({ cls: 'bz-rules-glyph', text: state.granted ? '✓' : '!' })
+
+    const text = bar.createDiv({ cls: 'bz-rules-text' })
+    text.createDiv({
+      cls: 'bz-rules-title',
+      text: state.granted
+        ? t('revi.quota.grantedTitle', { n: state.used, limit: FREE_MERCHANT_RULES })
+        : t('revi.quota.fullTitle', { limit: FREE_MERCHANT_RULES }),
+    })
+    text.createDiv({
+      cls: 'bz-rules-body',
+      text: state.granted ? t('revi.quota.grantedBody') : t('revi.quota.fullBody'),
+    })
+
+    button(bar, {
+      label: t('revi.quota.viewPlan'),
+      size: 'sm',
+      onClick: () => openUnlock(this.plugin.app, 'rules'),
     })
   }
 
@@ -768,11 +838,35 @@ export class ReviewPane extends Pane {
 
     const remember = ops.createEl('label', { cls: 'bz-remember' })
     const checkbox = remember.createEl('input', { type: 'checkbox' })
-    checkbox.checked = true
+    const ruleId = `rule_merchant_${hashKey(group.merchantKey)}`
+    const alreadyHasRule = this.rules.some((rule) => rule.id === ruleId)
+    const quota = this.quotaState()
+    // 满额且这一批还没放行时默认不勾：用户从没点过它，拦点就永远触发不了。
+    // 已经有规则的商户不受影响——改分类只覆盖同一条，不涨额度。
+    checkbox.checked = alreadyHasRule || !quota.full || quota.granted
     remember.createSpan({ text: t('revi.mgroup.remember') })
     // 窄屏放不下整句，只留「记住」——四个字差 48px，正好决定「展开」换不换行
     remember.createSpan({ text: t('revi.mgroup.rememberThis'), cls: 'bz-hide-narrow' })
     remember.setAttribute('title', t('revi.mgroup.rememberTip'))
+
+    if (quota.full || alreadyHasRule) {
+      const badge = ops.createSpan({ cls: 'bz-remember-quota' })
+      const paint = (): void => {
+        if (alreadyHasRule) {
+          badge.setText(t('revi.quota.reuse'))
+          badge.addClass('is-ok')
+          return
+        }
+        badge.setText(
+          checkbox.checked
+            ? t('revi.quota.counting', { n: quota.used + 1, limit: FREE_MERCHANT_RULES })
+            : t('revi.quota.full', { n: quota.used, limit: FREE_MERCHANT_RULES }),
+        )
+        badge.toggleClass('is-ok', checkbox.checked)
+      }
+      paint()
+      checkbox.addEventListener('change', paint)
+    }
 
     // 右下角操作区：「展开 N 笔」与「确认本组」并排，确认紧贴展开右侧。
     // 之前两个按钮各自 margin-left:auto，被 flex 平分到卡片两端，中间空一大片，
@@ -819,7 +913,7 @@ export class ReviewPane extends Pane {
         const decision = this.decisionByTxnId.get(txnId)
         if (decision !== undefined) decision.state = 'confirmed'
       }
-      if (checkbox.checked) void this.rememberMerchant(group, picked.id)
+      if (checkbox.checked) void this.applyRemember(group, picked.id)
       this.persistDecisions()
       this.render()
     })
@@ -867,6 +961,43 @@ export class ReviewPane extends Pane {
           : t('revi.mgroup.expand', { n: group.count }),
       )
     })
+  }
+
+  /**
+   * 「记住这个商户」的入口：先过配额，再写。
+   *
+   * 被拦下时**不写规则，但不打断分类确认**——用户来这一趟是为了确认分类，
+   * 规则只是顺带；为了一条规则把整组确认挡回去，是拿错东西换对东西。
+   */
+  private async applyRemember(group: MerchantGroup, categoryId: string): Promise<void> {
+    const ruleId = `rule_merchant_${hashKey(group.merchantKey)}`
+    const overflow = this.plugin.settings.ruleOverflowBatchId
+    const verdict = judgeRuleQuota({
+      rules: this.rules,
+      ruleId,
+      batchId: this.current()?.batch.id ?? '',
+      paid: isPaid(),
+      overflowBatchId: overflow === '' ? null : overflow,
+    })
+
+    if (verdict.verdict === 'blocked') {
+      openUnlock(this.plugin.app, 'rules')
+      return
+    }
+
+    // 收窄一次就够：granted 之外 overflowBatchId 一定还是旧值，不该写盘
+    const nextBatch = verdict.verdict === 'granted' ? verdict.overflowBatchId : null
+    if (nextBatch !== null) {
+      this.plugin.settings.ruleOverflowBatchId = nextBatch
+      await this.plugin.saveSettings()
+    }
+
+    await this.rememberMerchant(group, categoryId)
+    await this.reloadRules()
+
+    // 只有「本批刚被放行」需要重绘：横幅要从「已满」切成「已放行」，
+    // 其余情况重绘只会打断用户手里正在改的下一组
+    if (nextBatch !== null) this.render()
   }
 
   /**

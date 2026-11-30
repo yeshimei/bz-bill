@@ -131,3 +131,29 @@ describe('坏输入夹回默认', () => {
     expect(out.evil).toBeUndefined()
   })
 })
+
+// ============================================================
+// 版本划分新增的两个设置字段（rebase 后补）
+// schema 是逐字段白名单：字段不在 normalizeSettings 里就会被静默丢掉，
+// 规则配额的放行批次与发薪日都会永远回到默认值。
+// ============================================================
+
+describe('版本划分的字段不被归一化丢掉', () => {
+  it('发薪日只收 1-31，坏值回 0', () => {
+    expect(normalizeSettings({ payday: 10 }).payday).toBe(10)
+    expect(normalizeSettings({ payday: 0 }).payday).toBe(0)
+    for (const bad of [99, -1, 1.5, '10', null]) {
+      expect(normalizeSettings({ payday: bad }).payday).toBe(0)
+    }
+  })
+
+  it('规则放行批次只收字符串，不认识就回空串', () => {
+    expect(normalizeSettings({ ruleOverflowBatchId: 'batch_b' }).ruleOverflowBatchId).toBe('batch_b')
+    expect(normalizeSettings({ ruleOverflowBatchId: 42 }).ruleOverflowBatchId).toBe('')
+  })
+
+  it('两个字段都在 good 里，合法设置仍逐字段相等', () => {
+    const full = { ...good, payday: 15, ruleOverflowBatchId: 'batch_x' }
+    expect(normalizeSettings(full)).toEqual(full)
+  })
+})

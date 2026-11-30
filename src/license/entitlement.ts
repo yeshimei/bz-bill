@@ -13,8 +13,9 @@
  *   3. **首次激活强制联网**：离线验签只说明码没被改，不能说明没被封。
  *      拉不到名单一律拒（fail: offline），不给任何缓存 / 内置兜底。
  *
- * 功能限制用能力位 `can(cap)`：现在**全放行**，等确定了哪些功能进高级版，
- * 改 `CAPABILITIES` 那张表就行——调用点已经全部走 `can()`，不用再翻一遍代码。
+ * 功能限制用能力位 `can(cap)`：2026-12-01 定了四项（见下方 `Capability`）。
+ * 表已定稿，**但调用点还没接**——落地时要逐个入口去接，别以为改完这张表
+ * 就生效了。
  */
 
 import { locale, t } from '../i18n/strings'
@@ -285,25 +286,41 @@ export function licenseFacts(now = trustedNow()): LicenseFacts {
 /**
  * 高级版才有的功能。
  *
- * **现在全放行**：功能划分还没定下来，先把调用点统一到 `can()`，
- * 等名单定了一行就能改——不用再翻遍每个用到的按钮。
+ * 2026-12-01 定稿：分成四件事，不再一件事拆成三个开关。
+ *
+ *   ai           AI 认商户、AI 复核整批、账本问答
+ *                —— 三者共用一套 Key 与端点，拆开只会让用户困惑
+ *                「买了为什么还有一项不能用」
+ *   screenshot   截图记一笔
+ *   analysisDeep 八个分析维度 + 订阅完整清单 + 扣款日历 + 10 类异常
+ *   shareCard    图表图片与分享卡
+ *
+ * 删掉的三个：`export` / `report`（CSV / JSON / Markdown 与月报不收费，
+ * 账本本来就是明文 JSONL，锁导出等于拿用户自己的数据当人质）、
+ * `batchRecategorise`（纯本地省力操作，锁它只显得抠）、
+ * `invoice`（没有实现，将来真做发票再立）。
+ *
+ * 规则配额不在这里：它是「条数超没超」，判据在规则文件，不在授权状态。
  */
-export type Capability =
-  | 'ai'
-  | 'screenshot'
-  | 'export'
-  | 'report'
-  | 'chat'
-  | 'batchRecategorise'
-  | 'invoice'
+export type Capability = 'ai' | 'screenshot' | 'analysisDeep' | 'shareCard'
 
-/** 需要高级版的能力集合（空 = 全放行） */
-const PRO_ONLY: ReadonlySet<Capability> = new Set<Capability>([])
+/** 需要高级版的能力集合 */
+const PRO_ONLY: ReadonlySet<Capability> = new Set<Capability>([
+  'ai',
+  'screenshot',
+  'analysisDeep',
+  'shareCard',
+])
 
-/** 这个功能现在能不能用。基础版也放行的那部分不看授权状态 */
-export function can(cap: Capability): boolean {
+/**
+ * 这个功能现在能不能用。
+ *
+ * `paid` 只在测试里显式传：运行期一律取当前授权状态，别让调用点自己判断
+ * 「我是不是高级版」——那就又散开了。
+ */
+export function can(cap: Capability, paid = isPaid()): boolean {
   if (!PRO_ONLY.has(cap)) return true
-  return isPaid()
+  return paid
 }
 
 // ============================================================

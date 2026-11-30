@@ -9376,3 +9376,405 @@ button.bz-year-month-enter {
   overflow:hidden;text-overflow:ellipsis;
 }
 .bz-chgn-m .bzs-chgn-mini-chev{display:none}
+/* ============================================================
+   解锁弹层：基础版 / 高级版功能对照表
+   ------------------------------------------------------------
+   版式照 bz Reader 的 overlayUnlock（src/shell/styles/overlay.css
+   的 .bzs-plan-* 那一组）：表头两行、高级版整列淡底、勾分色、
+   底部合计、页脚钉底、被拦下的那一行整圈细框。
+   颜色翻译成 bz bill 自己的强调色（--bz-accent），不搬 Reader 的铜金。
+   ============================================================ */
+
+.modal.bz-unlock-modal {
+  width: min(760px, 94vw);
+  max-width: min(760px, 94vw);
+  max-height: min(820px, 90vh);
+  padding: 0;
+  border-radius: 20px;
+  border: 1px solid var(--bz-line);
+  overflow: hidden;
+  background: var(--bz-paper);
+}
+
+.modal.bz-unlock-modal .modal-content.bz-unlock {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--bz-ink);
+  font-family: var(--font-interface, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+
+.bz-unlock * {
+  box-sizing: border-box;
+}
+
+/* 标题区：右上角留出原生关闭键的位置，不让字压在叉底下 */
+.bz-unlock-head {
+  flex: none;
+  padding: 20px 46px 14px 22px;
+}
+
+.bz-unlock-title {
+  font-size: 16px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  color: var(--bz-ink);
+}
+
+.bz-unlock-sub {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--bz-muted);
+}
+
+/* 正文：表头贴住标题栏，所以顶部不留白；37 行要滚两屏 */
+.bz-unlock-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.bz-plan {
+  --bz-pcol: 96px;
+  --bz-plan-rule: color-mix(in srgb, var(--bz-line) 62%, transparent);
+  --bz-plan-tint: color-mix(in srgb, var(--bz-accent) 7%, transparent);
+  display: block;
+}
+
+.bz-plan-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--bz-pcol) var(--bz-pcol);
+  align-items: stretch;
+  border-bottom: 1px solid var(--bz-plan-rule);
+}
+
+.bz-plan-row:last-child {
+  border-bottom: 0;
+}
+
+/* padding 落在每一格里：整列底色要上下连成一条，行与行之间不能有缝 */
+.bz-plan-row > .bz-plan-name,
+.bz-plan-row > .bz-plan-c {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 5px 8px;
+}
+
+.bz-plan-row > .bz-plan-name {
+  padding-left: 22px;
+  padding-right: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--bz-ink);
+  opacity: 0.92;
+}
+
+.bz-plan-row > .bz-plan-name em {
+  font-style: normal;
+  margin-left: 6px;
+  font-size: 10.5px;
+  color: var(--bz-faint);
+}
+
+/* 两列格子：勾 / 部分 / 横线都从同一条中心线起 */
+.bz-plan-row > .bz-plan-c {
+  justify-content: center;
+  font-style: normal;
+  font-size: 13px;
+  line-height: 1;
+  text-align: center;
+}
+
+.bz-plan-row > .bz-plan-c.is-pro {
+  background: var(--bz-plan-tint);
+}
+
+/* 表头常驻：滚到最后一段也得知道哪列是哪版 */
+.bz-plan-row.is-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bz-paper);
+  border-bottom: 2px solid var(--bz-line);
+}
+
+.bz-plan-row.is-head > .bz-plan-name {
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--bz-faint);
+  padding-top: 10px;
+  padding-bottom: 9px;
+}
+
+.bz-plan-row.is-head > .bz-plan-c {
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.bz-plan-col {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--bz-ink);
+}
+
+.bz-plan-col-sub {
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  color: var(--bz-faint);
+}
+
+/* 高级版那格反白：亮色深绿底白字，暗色浅绿底深字（--bz-paper 跟着主题走） */
+.bz-plan-row.is-head > .bz-plan-c.is-pro {
+  background: var(--bz-accent);
+}
+
+.bz-plan-row.is-head > .bz-plan-c.is-pro .bz-plan-col {
+  color: var(--bz-paper);
+}
+
+.bz-plan-row.is-head > .bz-plan-c.is-pro .bz-plan-col-sub {
+  color: color-mix(in srgb, var(--bz-paper) 72%, transparent);
+}
+
+/* 勾分色：基础版列暖灰、高级版列强调色 */
+.bz-plan-row > .bz-plan-c.is-yes {
+  color: color-mix(in srgb, var(--bz-ink) 42%, transparent);
+}
+
+.bz-plan-row > .bz-plan-c.is-pro.is-yes {
+  color: var(--bz-accent);
+}
+
+.bz-plan-row > .bz-plan-c.is-yes svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+}
+
+.bz-plan-row > .bz-plan-c.is-part {
+  font-size: 11px;
+  color: var(--bz-faint);
+}
+
+/* 横线画出来，不用破折号字符：字符居中受字形框左右留白影响 */
+.bz-plan-row > .bz-plan-c.is-no {
+  color: color-mix(in srgb, var(--bz-ink) 24%, transparent);
+}
+
+.bz-plan-row > .bz-plan-c.is-no::before {
+  content: "";
+  width: 12px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+/* 组标题：强调色小字栏目名，比功能行安静 */
+.bz-plan-row.is-group {
+  border-bottom: 0;
+}
+
+.bz-plan-row.is-group > .bz-plan-name {
+  padding: 17px 12px 5px 22px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+  color: var(--bz-accent);
+  opacity: 1;
+}
+
+.bz-plan-row.is-group > .bz-plan-c {
+  padding: 0;
+}
+
+/* 「你刚点的就是这个」：整圈细框 + 淡底，不写解释文案 */
+.bz-plan-row.is-cap {
+  background: color-mix(in srgb, var(--bz-accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bz-accent) 38%, transparent);
+}
+
+.bz-plan-row.is-cap > .bz-plan-name {
+  opacity: 1;
+  font-weight: 500;
+}
+
+.bz-plan-row.is-cap > .bz-plan-c.is-pro {
+  background: color-mix(in srgb, var(--bz-accent) 15%, transparent);
+}
+
+/* 合计 */
+.bz-plan-row.is-total {
+  border-top: 2px solid var(--bz-line);
+  border-bottom: 0;
+}
+
+.bz-plan-row.is-total > .bz-plan-name {
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--bz-faint);
+  padding-top: 12px;
+  padding-bottom: 14px;
+}
+
+.bz-plan-row.is-total > .bz-plan-c {
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 9px;
+  padding-bottom: 11px;
+}
+
+.bz-plan-row.is-total > .bz-plan-c b {
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--bz-ink);
+}
+
+.bz-plan-row.is-total > .bz-plan-c em {
+  font-style: normal;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--bz-faint);
+}
+
+.bz-plan-row.is-total > .bz-plan-c.is-pro b {
+  color: var(--bz-accent);
+}
+
+/* 页脚：购买条钉在底部，表再长也滚不走 */
+.bz-unlock-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 22px 15px;
+  border-top: 1px solid var(--bz-line);
+  background: var(--bz-paper);
+}
+
+.bz-unlock-foot.is-paid {
+  justify-content: flex-end;
+}
+
+.bz-unlock-note {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--bz-muted);
+}
+
+/* 手机：底部抽屉，列窄一档 */
+@media (max-width: 640px) {
+  .modal.bz-unlock-modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92vh;
+    border-radius: 20px 20px 0 0;
+  }
+
+  .bz-plan {
+    --bz-pcol: 76px;
+  }
+
+  .bz-plan-row > .bz-plan-name {
+    padding-left: 16px;
+  }
+
+  .bz-plan-row.is-group > .bz-plan-name {
+    padding-left: 16px;
+  }
+
+  .bz-unlock-head {
+    padding: 16px 44px 12px 16px;
+  }
+
+  .bz-unlock-foot {
+    padding: 12px 16px 14px;
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+/* ============================================================
+   商户规则配额：满额横幅 + 勾选框旁的计数
+   ------------------------------------------------------------
+   满了之后不挡这一批，只把「下一批要高级版」说清楚。
+   Notice 两秒就消失，这件事必须常驻，所以用横幅。
+   ============================================================ */
+
+.bz-rules-bar {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  margin-bottom: 18px;
+  padding: 13px 15px;
+  border: 1px solid color-mix(in srgb, var(--bz-warn) 34%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bz-warn) 9%, transparent);
+  font-size: 12px;
+  line-height: 1.62;
+  color: var(--bz-ink-2);
+}
+
+.bz-rules-glyph {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--bz-warn);
+  color: var(--bz-paper);
+}
+
+.bz-rules-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--bz-ink);
+}
+
+.bz-rules-body {
+  margin-top: 2px;
+}
+
+.bz-rules-bar .bz-btn {
+  align-self: center;
+}
+
+/* 本批已放行：同一块换成强调色，一眼看出「这次同意过了」 */
+.bz-rules-bar.is-over {
+  border-color: color-mix(in srgb, var(--bz-accent) 34%, transparent);
+  background: var(--bz-accent-soft);
+}
+
+.bz-rules-bar.is-over .bz-rules-glyph {
+  background: var(--bz-accent);
+  color: var(--bz-paper);
+}
+
+/* 勾选框旁边那行计数：满额时才有，不满额不占地方 */
+.bz-remember-quota {
+  font-size: 10px;
+  color: var(--bz-warn);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bz-remember-quota.is-ok {
+  color: var(--bz-accent);
+}
