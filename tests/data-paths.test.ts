@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_DATA_ROOT,
+  flattenStorePath,
   attachmentDirOf,
   backupDirOf,
   inboxDirOf,
@@ -18,24 +19,25 @@ describe('数据容器路径', () => {
     const root = normalizeDataRoot('')
     expect(root).toBe('bz-bill')
     expect(DEFAULT_DATA_ROOT).toBe('bz-bill')
-    expect(storeDirOf(root)).toBe('bz-bill/storage')
+    expect(storeDirOf(root)).toBe('bz-bill')
     expect(backupDirOf(root)).toBe('bz-bill/backup')
-    expect(inboxDirOf(root, '')).toBe('bz-bill/inbox')
-    expect(attachmentDirOf(root, '')).toBe('bz-bill/attachments')
+    expect(inboxDirOf(root)).toBe('bz-bill/inbox')
+    expect(attachmentDirOf(root)).toBe('bz-bill/attachments')
   })
 
   it('换数据目录后四个子目录跟着走', () => {
     const root = normalizeDataRoot('  My\\Bills  ')
     expect(root).toBe('My/Bills')
-    expect(storeDirOf(root)).toBe('My/Bills/storage')
+    expect(storeDirOf(root)).toBe('My/Bills')
     expect(backupDirOf(root)).toBe('My/Bills/backup')
-    expect(inboxDirOf(root, '')).toBe('My/Bills/inbox')
-    expect(attachmentDirOf(root, '')).toBe('My/Bills/attachments')
+    expect(inboxDirOf(root)).toBe('My/Bills/inbox')
+    expect(attachmentDirOf(root)).toBe('My/Bills/attachments')
   })
 
-  it('用户显式指定的收件箱/附件路径照用，空串才跟随数据目录', () => {
-    expect(inboxDirOf('bz-bill', '收件箱')).toBe('收件箱')
-    expect(attachmentDirOf('bz-bill', '票据')).toBe('票据')
+  it('账本直接写在容器根，旧版 storage/ 里的文件原样上提', () => {
+    expect(flattenStorePath('bz-bill', 'bz-bill/storage/a.jsonl')).toBe('bz-bill/a.jsonl')
+    expect(flattenStorePath('bz-bill', 'bz-bill/storage/raw/b.jsonl')).toBe('bz-bill/raw/b.jsonl')
+    expect(flattenStorePath('账单', '别处/a.jsonl')).toBe('')
   })
 
   it('拒绝库根、绝对路径、上跳与点目录', () => {

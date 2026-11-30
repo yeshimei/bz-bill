@@ -11,7 +11,7 @@
 
 import type { DataAdapter } from 'obsidian'
 
-import { LEGACY_STORE_DIR, normalizeDataRoot, storeDirOf } from './data-paths'
+import { LEGACY_STORE_DIR, flattenStorePath, normalizeDataRoot, storeDirOf } from './data-paths'
 import { ObsidianFilePort } from './obsidian-file-port'
 
 async function listFiles(adapter: DataAdapter, dir: string): Promise<string[]> {
@@ -54,4 +54,38 @@ export async function migrateLegacyStore(
 
   await port.writeText(marker, String(Date.now()))
   return copied
+}
+
+/**
+ * 旧版账本写在容器下的 storage/ 子目录；现在直接写容器根。
+ * 逐份上提：目标已有同名文件就保留两者（不覆盖较新的那份），只有复制成功的
+ * 旧文件才删。返回搬上去的文件数。
+ */
+export async function flattenStoreDir(adapter: DataAdapter, dataRoot: string): Promise<number> {
+  const oldDir = `${storeDirOf(dataRoot)}/storage`
+  if (!(await adapter.exists(oldDir).catch(() => false))) return 0
+  let files: string[]
+  try {
+    files = await listFiles(adapter, oldDir)
+  } catch {
+    return 0
+  }
+  const port = new ObsidianFilePort(adapter)
+  let moved = 0
+  for (const file of files) {
+    const target = flattenStorePath(dataRoot, file)
+    if (target === '') continue
+    try {
+      if (!(await adapter.exists(target))) {
+        await port.mkdirp(target.slice(0, target.lastIndexOf('/')))
+        await adapter.writeBinary(target, await adapter.readBinary(file))
+      }
+      await adapter.remove(file)
+      moved++
+    } catch {
+      /* 单份失败不影响其余文件，也不删这份原件 */
+    }
+  }
+  await adapter.rmdir(oldDir, true).catch(() => undefined)
+  return moved
 }

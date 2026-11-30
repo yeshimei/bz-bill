@@ -48,6 +48,7 @@ import {
   storeDirOf,
 } from './platform/data-paths'
 import { moveRoot } from './platform/data-root-move'
+import { flattenStoreDir } from './platform/store-migration'
 import { ObsidianFilePort } from './platform/obsidian-file-port'
 import { ObsidianInbox } from './platform/obsidian-inbox'
 import { migrateLegacyStore } from './platform/store-migration'
@@ -209,8 +210,9 @@ export default class BzBillPlugin extends Plugin {
       )
     }
 
-    // 旧版把收件箱/附件散在库根；搬进容器，免得换设备只拷了 bz-bill/ 就丢文件
+    // 旧版把收件箱/附件散在库根、账本在 storage/ 子目录；都收进同一个容器
     await this.migrateScatteredDirs()
+    await flattenStoreDir(this.app.vault.adapter, this.settings.dataRoot)
 
     this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
 
@@ -324,11 +326,11 @@ export default class BzBillPlugin extends Plugin {
 
   /** 收件箱与附件的实际路径：空串表示跟随数据容器 */
   inboxDir(): string {
-    return inboxDirOf(this.settings.dataRoot, this.settings.inboxDir)
+    return inboxDirOf(this.settings.dataRoot)
   }
 
   attachmentDir(): string {
-    return attachmentDirOf(this.settings.dataRoot, this.settings.attachmentDir)
+    return attachmentDirOf(this.settings.dataRoot)
   }
 
   /**
@@ -367,13 +369,10 @@ export default class BzBillPlugin extends Plugin {
       return { ok: false, message: result.message }
     }
 
-    const remap = (dir: string): string =>
-      dir.startsWith(`${from}/`) ? `${next}/${dir.slice(from.length + 1)}` : dir
     this.settings.dataRoot = next
-    this.settings.inboxDir = remap(this.settings.inboxDir)
-    this.settings.attachmentDir = remap(this.settings.attachmentDir)
     await this.saveSettings()
 
+    await flattenStoreDir(this.app.vault.adapter, next)
     this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
     this.categoryCache = null
     this.restartInbox()

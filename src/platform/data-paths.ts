@@ -5,7 +5,7 @@
  * 插件自己在容器里分配四个子目录，不再往库根散落 `bz-bill-inbox` /
  * `bz-bill-attachments`：
  *
- *   storage/     账本 JSONL、索引、manifest（插件私有数据）
+ *   账本 JSONL / 索引 / manifest 直接写在容器根
  *   backup/      账本备份 zip（用户可单独拷走）
  *   inbox/       自动导入的账单文件 + 已导入/
  *   attachments/ 截图与票据原图
@@ -27,7 +27,7 @@ export const SUB_ATTACHMENTS = 'attachments'
 
 /** 默认容器下的路径，供迁移与文案兜底；运行路径一律走 *DirOf */
 export const DATA_ROOT = DEFAULT_DATA_ROOT
-export const STORE_DIR = `${DATA_ROOT}/${SUB_STORAGE}`
+export const STORE_DIR = DATA_ROOT
 export const BACKUP_DIR = `${DATA_ROOT}/${SUB_BACKUP}`
 
 /** 旧版账本目录：0.0.1 之前写在插件目录里 */
@@ -64,27 +64,25 @@ export function normalizeDataRoot(raw: string): string {
 }
 
 export function storeDirOf(root: string): string {
-  return `${normalizeDataRoot(root)}/${SUB_STORAGE}`
+  return normalizeDataRoot(root)
 }
 
 export function backupDirOf(root: string): string {
   return `${normalizeDataRoot(root)}/${SUB_BACKUP}`
 }
 
-/** 用户没指定（空串 / 旧默认值）就用容器内固定子目录 */
-export function resolveDir(root: string, custom: string, sub: string): string {
-  const value = String(custom || '')
-    .trim()
-    .replace(/\\/g, '/')
-    .replace(/^\/+|\/+$/g, '')
-  if (value === '' || isScatteredLegacyDir(value)) return `${normalizeDataRoot(root)}/${sub}`
-  return value
+/** 这几个子目录写死，不给用户配置入口：所有东西都待在同一个容器里 */
+export function inboxDirOf(root: string): string {
+  return `${normalizeDataRoot(root)}/${SUB_INBOX}`
 }
 
-export function inboxDirOf(root: string, custom: string): string {
-  return resolveDir(root, custom, SUB_INBOX)
+export function attachmentDirOf(root: string): string {
+  return `${normalizeDataRoot(root)}/${SUB_ATTACHMENTS}`
 }
 
-export function attachmentDirOf(root: string, custom: string): string {
-  return resolveDir(root, custom, SUB_ATTACHMENTS)
+/** 旧版账本在容器下的 storage/ 里；返回它上提到容器根后的目标路径 */
+export function flattenStorePath(root: string, path: string): string {
+  const base = normalizeDataRoot(root)
+  const prefix = `${base}/${SUB_STORAGE}/`
+  return String(path || '').startsWith(prefix) ? `${base}/${path.slice(prefix.length)}` : ''
 }

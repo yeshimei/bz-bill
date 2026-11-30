@@ -27,7 +27,7 @@ describe('BackupStore.restore', () => {
     const result = await store.restore(STORE_DIR, zip)
 
     expect(result.files).toBe(1)
-    expect(adapter.mkdirCalls).toEqual([DATA_ROOT, STORE_DIR, `${STORE_DIR}/txns`])
+    expect(adapter.mkdirCalls).toEqual([...new Set([DATA_ROOT, STORE_DIR]), `${STORE_DIR}/txns`])
     const bytes = adapter.binaries.get(`${STORE_DIR}/txns/2026-11.jsonl`)
     expect(bytes === undefined ? null : new TextDecoder().decode(bytes)).toBe('{"id":"e1"}\n')
   })

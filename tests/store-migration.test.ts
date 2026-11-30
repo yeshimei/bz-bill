@@ -13,7 +13,7 @@ import { migrateLegacyStore } from '../src/platform/store-migration'
 import { asDataAdapter, FakeDataAdapter } from './helpers/fake-data-adapter'
 
 const OLD = '.obsidian/plugins/bz-bill/store'
-const NEW = 'bz-bill/storage'
+const NEW = 'bz-bill'
 const MARKER = 'bz-bill/.layout-v1'
 
 function put(adapter: FakeDataAdapter, path: string, content: string): void {
@@ -54,7 +54,7 @@ describe('migrateLegacyStore', () => {
     const moved = await migrateLegacyStore(asDataAdapter(adapter))
 
     expect(moved).toBe(0)
-    expect([...adapter.files.keys()].filter((path) => path.startsWith(`${NEW}/`))).toEqual([])
+    expect([...adapter.files.keys()].filter((path) => path.startsWith(`${NEW}/`) && path !== MARKER)).toEqual([])
     expect(adapter.files.has(MARKER)).toBe(true)
   })
 

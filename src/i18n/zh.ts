@@ -188,7 +188,7 @@ export const ZH = {
   'settings.data.dir.name': '数据目录',
   'settings.folder.default': '恢复默认',
   'settings.data.dir.confirmTitle': '搬动数据目录？',
-  'settings.data.dir.confirmBody': '会把「{from}」下的账本、备份、收件箱和附件复制到「{to}」，逐份校验通过后删除旧目录。目标目录必须是空的；中途失败会保留原数据。',
+  'settings.data.dir.confirmBody': '{from} → {to}，旧目录会被删除。',
   'settings.data.dir.desc': '库内相对路径，点「选择」挑一个空文件夹；点确定后账本、备份、收件箱、附件会一起搬过去。留空用默认的 bz-bill',
   'settings.data.dir.btn': '选择',
   'settings.data.dir.sub': '目录内自动分配：storage（账本）· backup（备份）· inbox（收件箱）· attachments（票据附件）',
