@@ -1,0 +1,212 @@
+/**
+ * 2026-12-01 全仓审查修复的回归断言。
+ *
+ * 每条对应报告 D:\Obsidian\bz-private\bz-bill\review-2026-12-01\report.md 的一个编号。
+ * 严格 TDD：先写断言、亲眼看到红，再改实现到绿。
+ */
+
+import { strToU8, zipSync } from 'fflate'
+import { describe, expect, it } from 'vitest'
+
+import { BankParser } from '../src/core/ingest/bank'
+import { GenericParser } from '../src/core/ingest/generic'
+import { readRowSet } from '../src/core/ingest/rows'
+import { WechatParser } from '../src/core/ingest/wechat'
+import { readXlsxRows } from '../src/core/ingest/xlsx'
+import { resolveFlowType } from '../src/core/normalize/flow'
+import { buildDedupKey } from '../src/core/normalize/fingerprint'
+import { commitDecisions } from '../src/core/pipeline/commit'
+import { MemoryRepo } from '../src/core/store/memory-repo'
+
+import type { Decision, Entry, Txn } from '../src/core/model/types'
+
+// ---------- xlsx 测试工具（复用 ingest-wechat.test.ts 的写法） ----------
+
+const XML_HEAD = '<?xml version="1.0" encoding="UTF-8"?>'
+const CONTENT_TYPES =
+  XML_HEAD +
+  '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+  '<Default Extension="xml" ContentType="application/xml"/></Types>'
+
+function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&apos;')
+}
+
+function columnName(index: number): string {
+  let n = index + 1
+  let name = ''
+  while (n > 0) {
+    const rem = (n - 1) % 26
+    name = String.fromCharCode(65 + rem) + name
+    n = Math.floor((n - 1) / 26)
+  }
+  return name
+}
+
+function sheetXml(rows: (string | number)[][]): string {
+  const body = rows.map((row, ri) => {
+    const cells = row.map((value, ci) => {
+      const ref = `${columnName(ci)}${ri + 1}`
+      if (typeof value === 'number') return `<c r="${ref}"><v>${value}</v></c>`
+      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`
+    }).join('')
+    return `<row r="${ri + 1}">${cells}</row>`
+  }).join('')
+  return XML_HEAD +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    `<sheetData>${body}</sheetData></worksheet>`
+}
+
+function xlsxBytes(rows: (string | number)[][]): Uint8Array {
+  const files: Record<string, Uint8Array> = {
+    '[Content_Types].xml': strToU8(CONTENT_TYPES),
+    'xl/workbook.xml': strToU8(
+      XML_HEAD +
+      '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<sheets><sheet name="账单" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    ),
+    'xl/_rels/workbook.xml.rels': strToU8(
+      XML_HEAD +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" ' +
+      'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" ' +
+      'Target="worksheets/sheet1.xml"/></Relationships>',
+    ),
+    'xl/worksheets/sheet1.xml': strToU8(sheetXml(rows)),
+  }
+  return zipSync(files)
+}
+
+const bytes = (s: string): Uint8Array => strToU8(s)
+
+// ============================================================
+// P1-1 xlsx 数字日期序列号
+// ============================================================
+
+describe('P1-1 xlsx 数字日期序列号不丢行', () => {
+  it('纯数字 Excel 序列号的时间列能解析成交易', async () => {
+    const result = await new GenericParser().parse(
+      {
+        fileName: '账单.xlsx',
+        bytes: xlsxBytes([
+          ['交易时间', '交易对方', '商品', '金额(元)', '收/支', '交易状态', '交易号'],
+          [46338.5, '测试商户', '商品', '12.00', '支出', '交易成功', 'XLSX1'],
+        ]),
+      },
+      'b1',
+    )
+
+    expect(result.failedRows).not.toContain(2)
+    expect(result.records).toHaveLength(1)
+    expect(result.records[0]?.fields['交易时间']).toMatch(/^\d{4}-\d{2}-\d{2} /)
+  })
+})
+
+// ============================================================
+// P1-2 银行负数冲销
+// ============================================================
+
+describe('P1-2 银行负数冲销不丢、不记反', () => {
+  const HEAD_TWO_COL = '交易日期,交易时间,收入(元),支出(元),余额(元),交易对方,摘要,交易号'
+
+  it('收入列为负数 → 记成支出（冲销收入），金额为正', async () => {
+    const csv = [
+      HEAD_TWO_COL,
+      '2026-01-05,10:00:00,-50.00,,1000.00,测试商户,退款冲销,BNK1',
+    ].join('\n')
+    const result = await new BankParser().parse({ fileName: '流水.csv', bytes: bytes(csv) }, 'b1')
+
+    expect(result.failedRows).not.toContain(2)
+    expect(result.records).toHaveLength(1)
+    expect(result.records[0]?.fields['金额(元)']).toBe('50.00')
+    expect(result.records[0]?.fields['收/支']).toBe('支出')
+  })
+
+  it('支出列为负数 → 记成收入（冲销支出），金额为正', async () => {
+    const csv = [
+      HEAD_TWO_COL,
+      '2026-01-06,11:00:00,,-30.00,970.00,测试商户,退款冲销,BNK2',
+    ].join('\n')
+    const result = await new BankParser().parse({ fileName: '流水.csv', bytes: bytes(csv) }, 'b1')
+
+    expect(result.failedRows).not.toContain(2)
+    expect(result.records[0]?.fields['金额(元)']).toBe('30.00')
+    expect(result.records[0]?.fields['收/支']).toBe('收入')
+  })
+
+  it('金额+借贷标志形态下负号优先于标志，不被覆盖', async () => {
+    const csv = [
+      '交易日期,交易时间,金额(元),借贷标志,余额(元),交易对方,摘要,交易号',
+      '2026-01-07,12:00:00,-500.00,贷,1000.00,测试商户,退款冲销,BNK3',
+    ].join('\n')
+    const result = await new BankParser().parse({ fileName: '流水.csv', bytes: bytes(csv) }, 'b1')
+
+    expect(result.failedRows).not.toContain(2)
+    expect(result.records[0]?.fields['金额(元)']).toBe('500.00')
+    expect(result.records[0]?.fields['收/支']).toBe('支出')
+  })
+})
+
+// ============================================================
+// P2-4 微信 CSV 混用行尾
+// ============================================================
+
+describe('P2-4 微信 CSV 混用行尾不吞行', () => {
+  it('说明段 CRLF、数据段 LF 混用时仍逐行解析', async () => {
+    const header = '交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注'
+    const csv = [
+      '微信支付账单明细\r\n',
+      '导出时间：2026-01-01\r\n',
+      header + '\n',
+      '2026-01-01 10:00:00,商户消费,测试商户,商品,支出,¥12.00,零钱,支付成功,wx1,m1,\n',
+      '2026-01-02 11:00:00,商户消费,测试商户,商品,支出,¥32.00,零钱,支付成功,wx2,m2,\n',
+    ].join('')
+    const result = await new WechatParser().parse(
+      { fileName: '微信账单.csv', bytes: bytes(csv) },
+      'b1',
+    )
+
+    expect(result.failedRows).toEqual([])
+    expect(result.records).toHaveLength(2)
+    expect(result.records.map((r) => r.fields['交易单号'])).toEqual(['wx1', 'wx2'])
+  })
+})
+
+// ============================================================
+// P2-3 CSV 解析错误不静默吞掉
+// ============================================================
+
+describe('P2-3 CSV 畸形行给出 warning', () => {
+  it('引号不闭合时在 warnings 里可见', () => {
+    const csv = '交易时间,金额(元)\n2026-01-01,"12.00\n2026-01-02,32.00'
+    const result = readRowSet({ fileName: '账单.csv', bytes: bytes(csv) })
+
+    expect(result.warnings.some((w) => /引号|解析|csv/i.test(w))).toBe(true)
+  })
+})
+
+// ============================================================
+// P2-5 xlsx 多 sheet 兜底顺序
+// ============================================================
+
+describe('P2-5 xlsx 兜底工作表按自然序', () => {
+  it('rels 缺失且有多张 sheet 时选 sheet2 而不是 sheet10', () => {
+    const files: Record<string, Uint8Array> = {
+      '[Content_Types].xml': strToU8(CONTENT_TYPES),
+      'xl/workbook.xml': strToU8(
+        XML_HEAD +
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        '<sheets><sheet name="账单" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      ),
+      'xl/worksheets/sheet10.xml': strToU8(sheetXml([['错误的第十张']])),
+      'xl/worksheets/sheet2.xml': strToU8(sheetXml([['正确的第二张']])),
+    }
+    const rows = readXlsxRows(zipSync(files))
+
+    expect(rows).toEqual([['正确的第二张']])
+  })
+})

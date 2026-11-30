@@ -26,6 +26,7 @@ import { parseAmountToCents } from '../normalize/money'
 
 import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
 import { readXlsxRows } from './xlsx'
+import { normalizeNewlines } from './rows'
 import { t, locale } from '../../i18n/strings'
 
 const SOURCE: SourceId = 'wechat'
@@ -104,10 +105,16 @@ function isBlankRow(row: string[]): boolean {
  * 空行再统一裁掉，否则会被当成坏行。
  */
 function parseCsvText(text: string): string[][] {
-  const clean = stripBom(text)
+  // 真实导出会把说明段写成 CRLF、数据段写成 LF；papaparse 只猜一次行尾，
+  // 猜成 CRLF 后 LF 会被当字段内换行吞掉整份账单。先统一行尾再显式指定。
+  const clean = normalizeNewlines(stripBom(text))
   if (clean.trim() === '') return []
 
-  const parsed = Papa.parse<string[]>(clean, { header: false, skipEmptyLines: false })
+  const parsed = Papa.parse<string[]>(clean, {
+    header: false,
+    skipEmptyLines: false,
+    newline: '\n',
+  })
   const rows: string[][] = []
 
   for (const row of parsed.data) {

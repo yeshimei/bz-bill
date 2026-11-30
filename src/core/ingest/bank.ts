@@ -197,14 +197,23 @@ export class BankParser implements Parser {
       }
 
       // 形态一：收入/支出分列
-      let amountCents = amountOrNull(rawIncome)
-      let flow = amountCents !== null ? '收入' : ''
-      if (amountCents === null) {
-        amountCents = amountOrNull(rawExpense)
-        if (amountCents !== null) flow = '支出'
+      // 银行流水里的负数表示冲销（收入被退回 / 支出被冲回）。金额列传给
+      // to-txn 必须是正数（负分会被判坏行整笔丢弃），所以这里取绝对值并把
+      // 方向翻过来，而不是让负号漏到下游。
+      const incomeSigned = amountOrNull(rawIncome)
+      const expenseSigned = amountOrNull(rawExpense)
+      let amountCents = incomeSigned === null ? null : Math.abs(incomeSigned)
+      let flow = ''
+      if (incomeSigned !== null) {
+        flow = incomeSigned < 0 ? '支出' : '收入'
+      } else if (expenseSigned !== null) {
+        amountCents = Math.abs(expenseSigned)
+        flow = expenseSigned < 0 ? '收入' : '支出'
       }
 
       // 形态二：金额 + 借贷标志
+      // 负号优先于标志：金额带负号时，标志（如「贷」）可能是原交易的标志，
+      // 不代表冲销后的方向。让标志覆盖负号会把退款冲销记成收入。
       if (amountCents === null) {
         const signedAmount = rawAmount.trim()
         if (signedAmount !== '') {
@@ -212,9 +221,9 @@ export class BankParser implements Parser {
           const text = negative ? signedAmount.slice(1) : signedAmount
           const cents = parseAmountToCents(text)
           if (cents !== null && cents !== 0) {
-            amountCents = cents
+            amountCents = Math.abs(cents)
             const flagged = normalizeFlowWord(rawFlag)
-            flow = flagged !== '' ? flagged : negative ? '支出' : ''
+            flow = negative ? '支出' : flagged !== '' ? flagged : ''
           }
         }
       }

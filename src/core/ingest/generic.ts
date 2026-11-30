@@ -190,18 +190,9 @@ export class GenericParser implements Parser {
         failedRows.push(rowNo)
         continue
       }
-      // 「合计」「小计」这类文本会占住时间列，必须先挡掉，
-      // 否则它会带着整行金额装成一笔交易
-      if (!/\d/.test(timeText) || !/[/\-:年月日]/.test(timeText)) {
-        failedRows.push(rowNo)
-        continue
-      }
-      if (fields['金额(元)'] === undefined || fields['金额(元)'] === '') {
-        failedRows.push(rowNo)
-        continue
-      }
-
-      // xlsx 的时间可能是序列号
+      // xlsx 的时间可能是纯数字序列号（如 46338.5），它没有 / - : 年月日，
+      // 必须先转换成日期文本，否则会被下面的文本预检当成「合计」坏行丢掉。
+      // CSV 的纯数字时间仍走预检判坏，只有 xlsx 放行。
       if (kind === 'xlsx' && timeColumn !== undefined) {
         const rawTime = fields['交易时间'] ?? ''
         const converted = excelSerialToText(rawTime, date1904 === true)
@@ -215,6 +206,17 @@ export class GenericParser implements Parser {
           }
           continue
         }
+      }
+
+      // 「合计」「小计」这类文本会占住时间列，必须先挡掉，
+      // 否则它会带着整行金额装成一笔交易
+      if (!/\d/.test(fields['交易时间'] ?? '') || !/[/\-:年月日]/.test(fields['交易时间'] ?? '')) {
+        failedRows.push(rowNo)
+        continue
+      }
+      if (fields['金额(元)'] === undefined || fields['金额(元)'] === '') {
+        failedRows.push(rowNo)
+        continue
       }
 
       const signed = splitSign(fields['金额(元)'] ?? '')

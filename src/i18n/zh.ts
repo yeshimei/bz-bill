@@ -1040,6 +1040,7 @@ export const ZH = {
   'warn.zip.multiCsv': 'zip 内含 {n} 个 csv，使用 {name}',
   'warn.zip.unreadable': '无法读取 zip 内的 {name}',
   'warn.zip.broken': 'zip 解压失败，文件可能已损坏',
+  'warn.csv.parseErrors': 'CSV 有 {n} 处格式问题（如引号不闭合），相关行可能未正确解析，请核对导入结果',
   'warn.decodeInvalid': '文本里有无法解码的字符，可能是 GBK 编码但当前环境不支持；建议在桌面端导入，或把源文件另存为 UTF-8 后重试',
   'warn.xlsx.readFailed': 'xlsx 读取失败：{reason}',
   'warn.xlsx.unclosedTag': 'xlsx 解析失败：<{tag}> 标签未闭合',

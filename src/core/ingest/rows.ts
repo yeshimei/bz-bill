@@ -107,7 +107,7 @@ export function normalizeNewlines(text: string): string {
   return text.replace(/\r\n?/g, '\n')
 }
 
-function parseCsvText(text: string): string[][] {
+function parseCsvText(text: string, warnings: string[]): string[][] {
   const normalized = normalizeNewlines(text)
   if (normalized.trim() === '') return []
   const parsed = Papa.parse<string[]>(normalized, {
@@ -115,6 +115,11 @@ function parseCsvText(text: string): string[][] {
     skipEmptyLines: false,
     newline: '\n',
   })
+  // papaparse 对畸形引号/截断行只是把行合并，不抛错；不读 errors 的话坏行
+  // 会无声无息地消失，用户看不到「为什么少了几笔」。汇总成一条 warning。
+  if (parsed.errors.length > 0) {
+    warnings.push(t('warn.csv.parseErrors', { n: parsed.errors.length }))
+  }
   return toRows(parsed.data as unknown[])
 }
 
@@ -191,11 +196,11 @@ export function readRowSet(input: ParseInput): RowSet {
     if (data === undefined) {
       return { kind: 'csv', rows: [], warnings: [t('warn.zip.unreadable', { name: chosen })] }
     }
-    return { kind: 'csv', rows: parseCsvText(decodeAndWarn(data, warnings)), warnings }
+    return { kind: 'csv', rows: parseCsvText(decodeAndWarn(data, warnings), warnings), warnings }
   }
 
   // 不看扩展名，先试 xlsx（xlsx 一定是 zip，走到这里说明不是 zip）
-  return { kind: 'csv', rows: parseCsvText(decodeAndWarn(input.bytes, warnings)), warnings }
+  return { kind: 'csv', rows: parseCsvText(decodeAndWarn(input.bytes, warnings), warnings), warnings }
 }
 
 /** 只由数字组成（可能是 Excel 日期序列号）；带 `¥`、日期的文本不匹配 */

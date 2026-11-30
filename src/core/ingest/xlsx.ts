@@ -188,9 +188,16 @@ function resolveSheetPath(files: Record<string, Uint8Array>, workbookXml: string
 
   if (files[FALLBACK_SHEET_PATH] !== undefined) return FALLBACK_SHEET_PATH
 
+  // rels 损坏时的兜底：按 sheet 后的数字自然序，不能按字典序——
+  // 字典序会把 sheet10.xml 排在 sheet2.xml 前面，读错整份账单。
   const anySheet = Object.keys(files)
     .filter((name) => /^xl\/worksheets\/.+\.xml$/i.test(name))
-    .sort()[0]
+    .sort((a, b) => {
+      const na = /sheet(\d+)\.xml$/i.exec(a)?.[1]
+      const nb = /sheet(\d+)\.xml$/i.exec(b)?.[1]
+      if (na !== undefined && nb !== undefined) return Number(na) - Number(nb)
+      return a.localeCompare(b)
+    })[0]
   if (anySheet !== undefined) return anySheet
 
   throw new Error(t('warn.xlsx.sheetNotFound', { name: sheetName }))

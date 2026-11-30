@@ -1044,6 +1044,7 @@ export const EN: Record<MsgKey, string> = {
   'warn.zip.multiCsv': 'The zip has {n} csv files; using {name}',
   'warn.zip.unreadable': 'Could not read {name} inside the zip',
   'warn.zip.broken': 'Could not unzip the file; it may be damaged',
+  'warn.csv.parseErrors': 'The CSV has {n} format issue(s) (e.g. an unclosed quote); affected rows may not have parsed correctly',
   'warn.decodeInvalid': 'Some characters could not be decoded — the file may be GBK and this environment cannot read it. Import on desktop, or save the file as UTF-8 and try again.',
   'warn.xlsx.readFailed': 'Could not read the xlsx: {reason}',
   'warn.xlsx.unclosedTag': 'xlsx parse failed: <{tag}> tag is not closed',
