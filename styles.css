@@ -6031,7 +6031,6 @@ button.bz-year-month-enter {
   padding: 26px clamp(16px, 3vw, 32px) 64px;
   container-type: inline-size;
   container-name: bzs-set;
-  counter-reset: bzsp-grp;
 }
 
 .bz-settings .bzs-set-title {
@@ -6129,7 +6128,6 @@ button.bz-year-month-enter {
 
 .bz-settings .bzs-setgrp {
   position: relative;
-  counter-increment: bzsp-grp;
   overflow: hidden;
   border: 1px solid var(--bz-line);
   border-radius: var(--bz-r-lg);
@@ -6168,7 +6166,7 @@ button.bz-year-month-enter {
 }
 
 .bz-settings .bzs-setgrp h3::before {
-  content: counter(bzsp-grp, decimal-leading-zero);
+  content: attr(data-step);
   padding: 2px 5px;
   border: 1px solid color-mix(in srgb, var(--bz-accent) 40%, transparent);
   border-radius: 6px;

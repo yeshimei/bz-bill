@@ -113,10 +113,18 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
  * 由下面的 CSS 把它映射成同一套行样式，不再另造一套交互。
  * ============================================================ */
 
-function settingsGroup(parent: HTMLElement, title: string, english: string): HTMLElement {
+function settingsGroup(
+  parent: HTMLElement,
+  title: string,
+  english: string,
+  step: number,
+): HTMLElement {
   const card = parent.createEl('section', { cls: 'bzs-setgrp' })
   card.setAttr('data-en', english)
-  card.createEl('h3', { text: title })
+  const heading = card.createEl('h3', { text: title })
+  // 两列各自成流后 CSS counter 会在每列重置（并排出现两个 01）；
+  // 显式编号，移动端合回单列时也是连续序号
+  heading.setAttr('data-step', String(step).padStart(2, '0'))
   return card
 }
 
@@ -137,11 +145,11 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
   const left = grid.createDiv({ cls: 'bzs-set-col' })
   const right = grid.createDiv({ cls: 'bzs-set-col' })
 
-  const ai = settingsGroup(left, t('settings.section.ai'), 'AI')
+  const ai = settingsGroup(left, t('settings.section.ai'), 'AI', 1)
   renderAiSection(ai, plugin)
 
   // ── 通用 ──
-  const general = settingsGroup(left, t('settings.section.general'), 'GENERAL')
+  const general = settingsGroup(left, t('settings.section.general'), 'GENERAL', 2)
   new Setting(general)
     .setName(t('language.name'))
     .setDesc(t('language.desc'))
@@ -201,7 +209,7 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
     })
 
   // ── 账单信箱 ──
-  const inbox = settingsGroup(left, t('settings.section.inbox'), 'INBOX')
+  const inbox = settingsGroup(left, t('settings.section.inbox'), 'INBOX', 3)
   new Setting(inbox)
     .setName(t('settings.inbox.enable.name'))
     .setDesc(t('settings.inbox.enable.desc'))
@@ -259,11 +267,11 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
     })
 
   // ── 授权 ──
-  const license = settingsGroup(right, t('settings.section.license'), 'LICENSE')
+  const license = settingsGroup(right, t('settings.section.license'), 'LICENSE', 4)
   renderLicense(license, plugin, container)
 
   // ── 数据 ──
-  const data = settingsGroup(right, t('settings.section.data'), 'DATA')
+  const data = settingsGroup(right, t('settings.section.data'), 'DATA', 5)
   new Setting(data).setName(t('settings.data.dir')).setDesc(plugin.storeDir())
 
   new Setting(data)
@@ -365,12 +373,12 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
     })
 
   // ── 分类规则 / 分类（通栏） ──
-  const rules = settingsGroup(grid, t('settings.section.rules'), 'RULES')
+  const rules = settingsGroup(grid, t('settings.section.rules'), 'RULES', 6)
   rules.addClass('wide')
   rules.createDiv({ cls: 'bz-set-note', text: t('settings.rules.note') })
   void renderRules(rules, container, plugin)
 
-  const categories = settingsGroup(grid, t('settings.section.categories'), 'CATEGORIES')
+  const categories = settingsGroup(grid, t('settings.section.categories'), 'CATEGORIES', 7)
   categories.addClass('wide')
   categories.createDiv({ cls: 'bz-set-note', text: t('settings.categories.note') })
   void renderCategories(categories, container, plugin)
