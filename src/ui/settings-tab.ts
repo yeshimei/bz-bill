@@ -134,12 +134,11 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
 
   const grid = page.createDiv({ cls: 'bzs-set-grid' })
 
-  const ai = settingsGroup(grid, t('settings.section.ai'), 'AI')
-  ai.addClass('wide')
-  renderAiSection(ai, plugin)
-
   const left = grid.createDiv({ cls: 'bzs-set-col' })
   const right = grid.createDiv({ cls: 'bzs-set-col' })
+
+  const ai = settingsGroup(left, t('settings.section.ai'), 'AI')
+  renderAiSection(ai, plugin)
 
   // ── 通用 ──
   const general = settingsGroup(left, t('settings.section.general'), 'GENERAL')

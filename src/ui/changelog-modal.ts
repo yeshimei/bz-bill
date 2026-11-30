@@ -7,7 +7,7 @@
  * 在线日志（data/changelog），链接按本插件改。
  */
 
-import { Modal, type App } from 'obsidian'
+import { Modal, Notice, type App } from 'obsidian'
 
 import {
   changelogStatus,
@@ -22,9 +22,9 @@ import { REPO_URL, openExternalUrl } from '../data/links'
 import { currentPatrons } from '../data/patrons'
 import { billFeedback, billRoadmap, billStats } from '../data/roadmap-filter'
 import { currentRoadmapDoc, onRoadmapChange, refreshRoadmap } from '../data/roadmap'
+import { t } from '../i18n/strings'
 import { ABOUT_ICONS, QQ_GROUP_NUMBER } from './about-strip'
 import { SupportModal } from './support-modal'
-import { TutorialModal } from './tutorial-modal'
 
 const SECTIONS = [
   { key: 'added', label: '新功能', cls: 'bz-chgn-g-add' },
@@ -345,7 +345,7 @@ export class ChangelogModal extends Modal {
       const act = target?.closest<HTMLElement>('[data-act]')?.dataset.act
       if (act === 'repo') openExternalUrl(REPO_URL)
       if (act === 'qq') void navigator.clipboard?.writeText(QQ_GROUP_NUMBER)
-      if (act === 'video') new TutorialModal(this.app).open()
+      if (act === 'video') new Notice(t('tutorial.soon'), 6000)
       if (act === 'donate') new SupportModal(this.app).open()
     })
 

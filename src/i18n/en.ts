@@ -186,7 +186,7 @@ export const EN: Record<MsgKey, string> = {
   // ── settings · data ─────────────────────────────────────
   'settings.data.dir': 'Data folder',
   'settings.data.backup.name': 'Back up ledger',
-  'settings.data.backup.desc': 'Zips the ledger into bz-bill-backup/ inside the vault, so it syncs with the vault or stays for your own keeping.',
+  'settings.data.backup.desc': 'Zips the ledger into bz-bill/backup/ inside the vault, so it syncs with the vault or stays for your own keeping.',
   'settings.data.backup.btn': 'Back up now',
   'settings.data.backup.done': 'Backed up to {path} ({size} KB)',
   'settings.data.backup.fail': 'Backup failed: {reason}',
@@ -203,6 +203,8 @@ export const EN: Record<MsgKey, string> = {
   'settings.data.clear.btn': 'Clear',
   'settings.data.clear.confirm': 'Deletes all {n} entries and the dedup index. Importing the same bill again writes them back, but this cannot be undone.',
   'settings.data.clear.done': 'Cleared {n} entries',
+  'settings.data.migrated': 'Old ledger moved to bz-bill/storage ({n} files)',
+  'settings.data.migrateFail': 'Could not move the old ledger; it is still in its original folder: {reason}',
 
   // ── settings · import batches ───────────────────────────
   'settings.batches.empty': 'No imports yet. Every imported batch shows up here.',
@@ -1084,6 +1086,9 @@ export const EN: Record<MsgKey, string> = {
   'about.support.name': 'Supporters',
   'about.support.desc': 'Everyone who chipped in, plus the sponsor and repository links',
   'about.open': 'Open',
+
+  // ── Video tutorial ──────────────────────────────────────
+  'tutorial.soon': 'The video tutorial is not out yet. See the GitHub repository for setup notes.',
 
   // ── Changelog dialog ────────────────────────────────────
   'changelog.kicker': 'Changelog',

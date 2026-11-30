@@ -3,17 +3,17 @@
  *
  * 与 bz Reader 同一排信息：版本、版本徽标、GitHub / 视频教程 / QQ 群 / 支持作者 / 更新日志。
  * 图标取 Simple Icons 的官方 path，和 Reader 的 changelog-links 是同一支；
- * 只有跳转地址按本插件改（仓库是 bz-bill，视频先占位）。
+ * 只有跳转地址按本插件改。视频教程还没录，点了只出一条通知，不开占位窗。
  */
 
 import { Notice } from 'obsidian'
 
 import { isPaid, licenseTierText } from '../license/entitlement'
 import { REPO_URL, openExternalUrl } from '../data/links'
+import { t } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import { ChangelogModal } from './changelog-modal'
 import { SupportModal } from './support-modal'
-import { TutorialModal } from './tutorial-modal'
 
 export const QQ_GROUP_NUMBER = '1130883117'
 
@@ -82,7 +82,7 @@ export function renderAboutBar(page: HTMLElement, plugin: BzBillPlugin): void {
 
   link('GitHub', ICON_GITHUB, () => openExternalUrl(REPO_URL))
   bar.createSpan({ cls: 'bz-about-dot', text: '·' })
-  link('视频教程', ICON_BILI, () => new TutorialModal(plugin.app).open())
+  link('视频教程', ICON_BILI, () => new Notice(t('tutorial.soon'), 6000))
   bar.createSpan({ cls: 'bz-about-dot', text: '·' })
   link('QQ 交流群', ICON_QQ, () => void copyQqNumber(), (host) => {
     host.createSpan({ cls: 'bz-about-num', text: QQ_GROUP_NUMBER })

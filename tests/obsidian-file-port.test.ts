@@ -9,99 +9,11 @@
 import { describe, expect, it } from 'vitest'
 
 import { ObsidianFilePort } from '../src/platform/obsidian-file-port'
-
-import type { DataAdapter } from 'obsidian'
-
-/**
- * 最小 DataAdapter。
- *
- * 只实现 ObsidianFilePort 会用到的方法，文件与目录都放在内存里。
- * - write 要求父目录已存在（证明 port 真的建了父目录）
- * - append 要求文件已存在（证明「不存在 → write」不是靠 append 硬来）
- * - remove 遇到不存在的路径会抛错（证明 port 先 exists 再删）
- */
-class FakeDataAdapter {
-  readonly files = new Map<string, string>()
-  readonly dirs = new Set<string>()
-  readonly mkdirCalls: string[] = []
-
-  failRead: Error | undefined
-  failExists: Error | undefined
-  failList: Error | undefined
-
-  async exists(path: string): Promise<boolean> {
-    if (this.failExists) throw this.failExists
-    return this.files.has(path) || this.dirs.has(path)
-  }
-
-  async read(path: string): Promise<string> {
-    if (this.failRead) throw this.failRead
-    const content = this.files.get(path)
-    if (content === undefined) throw new Error(`文件不存在：${path}`)
-    return content
-  }
-
-  async write(path: string, content: string): Promise<void> {
-    this.requireParent(path)
-    this.files.set(path, content)
-  }
-
-  async append(path: string, content: string): Promise<void> {
-    const previous = this.files.get(path)
-    if (previous === undefined) throw new Error(`不能 append 到不存在的文件：${path}`)
-    this.files.set(path, previous + content)
-  }
-
-  async remove(path: string): Promise<void> {
-    if (!this.files.delete(path) && !this.dirs.delete(path)) {
-      throw new Error(`不能删除不存在的路径：${path}`)
-    }
-  }
-
-  async list(path: string): Promise<{ files: string[]; folders: string[] }> {
-    if (this.failList) throw this.failList
-    if (!this.dirs.has(path)) throw new Error(`目录不存在：${path}`)
-
-    const prefix = `${path}/`
-    const directChildren = (paths: Iterable<string>): string[] =>
-      [...paths].filter((candidate) => {
-        if (!candidate.startsWith(prefix)) return false
-        return !candidate.slice(prefix.length).includes('/')
-      })
-
-    return {
-      files: directChildren(this.files.keys()),
-      folders: directChildren(this.dirs),
-    }
-  }
-
-  async mkdir(path: string): Promise<void> {
-    this.mkdirCalls.push(path)
-    this.dirs.add(path)
-  }
-
-  async stat(
-    path: string,
-  ): Promise<{ type: 'file' | 'folder'; ctime: number; mtime: number; size: number } | null> {
-    const content = this.files.get(path)
-    if (content !== undefined) {
-      return { type: 'file', ctime: 0, mtime: 0, size: content.length }
-    }
-    if (this.dirs.has(path)) return { type: 'folder', ctime: 0, mtime: 0, size: 0 }
-    return null
-  }
-
-  private requireParent(path: string): void {
-    const index = path.lastIndexOf('/')
-    if (index <= 0) return
-    const parent = path.slice(0, index)
-    if (!this.dirs.has(parent)) throw new Error(`父目录不存在：${parent}`)
-  }
-}
+import { asDataAdapter, FakeDataAdapter } from './helpers/fake-data-adapter'
 
 function makePort(): { adapter: FakeDataAdapter; port: ObsidianFilePort } {
   const adapter = new FakeDataAdapter()
-  return { adapter, port: new ObsidianFilePort(adapter as unknown as DataAdapter) }
+  return { adapter, port: new ObsidianFilePort(asDataAdapter(adapter)) }
 }
 
 // ============================================================

@@ -1,9 +1,9 @@
 /**
  * 账本备份 / 恢复（IO 层）。
  *
- * 数据在 `.obsidian/plugins/bz-bill/store` 里，手机端看不见、也不好拷。
- * 这里把整个 store 打成一个 zip 放进 vault，用户能随库同步、能自己留着；
- * 恢复时解到原位置，先让用户确认，恢复后由调用方重置仓库索引。
+ * 账本在库根 `bz-bill/storage` 里，跟着 vault 同步；这里把整个 storage
+ * 打成一个 zip 放进 `bz-bill/backup`，用户能随手拷走，恢复时再解回原位置。
+ * 恢复前先让用户确认，恢复后由调用方重置仓库索引。
  *
  * 附件（截图原图）不打包：它们本来就在 vault 的附件目录里，跟着库走。
  */
@@ -12,8 +12,10 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { App, DataAdapter } from 'obsidian'
 import { t } from '../i18n/strings'
 
+import { BACKUP_DIR } from './data-paths'
+import { ObsidianFilePort } from './obsidian-file-port'
+
 const MANIFEST = 'manifest.json'
-const BACKUP_DIR = 'bz-bill-backup'
 
 export interface BackupResult {
   path: string
@@ -47,7 +49,7 @@ function isSafeRelative(path: string): boolean {
 export class BackupStore {
   constructor(private readonly app: App) {}
 
-  /** 把 store 目录打成 zip，写到 `bz-bill-backup/bz-bill-<时间戳>.zip` */
+  /** 把账本目录打成 zip，写到 `bz-bill/backup/bz-bill-<时间戳>.zip` */
   async create(root: string): Promise<BackupResult> {
     const adapter = this.app.vault.adapter
     const files = await walk(adapter, root)
@@ -70,7 +72,9 @@ export class BackupStore {
     const stamp = createdAt.replace(/[-:T]/g, '').slice(0, 12)
     const path = `${BACKUP_DIR}/bz-bill-${stamp}.zip`
 
-    if (!(await adapter.exists(BACKUP_DIR))) await adapter.mkdir(BACKUP_DIR)
+    if (!(await adapter.exists(BACKUP_DIR))) {
+      await new ObsidianFilePort(adapter).mkdirp(BACKUP_DIR)
+    }
     await adapter.writeBinary(path, zipped.buffer.slice(
       zipped.byteOffset,
       zipped.byteOffset + zipped.byteLength,

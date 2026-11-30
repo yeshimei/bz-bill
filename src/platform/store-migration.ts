@@ -1,0 +1,53 @@
+/**
+ * 旧版账本目录的一次性迁移。
+ *
+ * 0.0.1 之前账本写在 `.obsidian/plugins/bz-bill/store`，同步工具经常跳过
+ * 配置目录，手机上也看不见。现在统一放库根 `bz-bill/`，旧数据搬一次，
+ * 搬完在容器里留一个完成标记，避免旧目录被同步工具复活后再覆盖新账本。
+ *
+ * 搬运用「复制 + 标记 + 删旧」而不是直接 rename：复制中途失败时标记不会
+ * 落下，下次启动会重来一遍；已经写过去的文件按同名覆盖，不会留下半套账本。
+ */
+
+import type { DataAdapter } from 'obsidian'
+
+import { LAYOUT_MARKER, LEGACY_STORE_DIR, STORE_DIR } from './data-paths'
+import { ObsidianFilePort } from './obsidian-file-port'
+
+async function listFiles(adapter: DataAdapter, dir: string): Promise<string[]> {
+  const listing = await adapter.list(dir)
+  const files = [...listing.files]
+  for (const folder of listing.folders) files.push(...(await listFiles(adapter, folder)))
+  return files
+}
+
+/**
+ * 把旧账本搬到库根。
+ *
+ * @returns 搬过去的文件数；0 表示没有旧账本，或之前已经搬过。
+ */
+export async function migrateLegacyStore(adapter: DataAdapter): Promise<number> {
+  if (await adapter.exists(LAYOUT_MARKER)) return 0
+
+  const port = new ObsidianFilePort(adapter)
+  let copied = 0
+
+  if (await adapter.exists(LEGACY_STORE_DIR)) {
+    const files = await listFiles(adapter, LEGACY_STORE_DIR)
+    for (const file of files) {
+      const relative = file.slice(LEGACY_STORE_DIR.length).replace(/^\/+/, '')
+      // 旧目录是插件自己写的，正常不会有越界路径；防一手，别把库外文件拖进来
+      if (relative === '' || relative.split('/').includes('..')) continue
+      await port.writeText(`${STORE_DIR}/${relative}`, await adapter.read(file))
+      copied++
+    }
+    try {
+      await adapter.rmdir(LEGACY_STORE_DIR, true)
+    } catch {
+      /* 旧目录清不掉不影响新账本；完成标记会挡住下一次重复搬运 */
+    }
+  }
+
+  await port.writeText(LAYOUT_MARKER, String(Date.now()))
+  return copied
+}

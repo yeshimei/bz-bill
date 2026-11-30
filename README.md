@@ -113,7 +113,7 @@ bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净
 |  | 固定支出与订阅：同商户、固定间隔、金额波动 ≤10% |
 |  | 收支构成环形图；值得注意：退款找不到对应消费、某类占比异常 |
 |  | AI 对话：数字先由本地代码算好，模型只解释 |
-| **数据** | 账本存在插件目录，一行一笔 JSONL，可以自己备份、自己看 |
+| **数据** | 账本存在库根 `bz-bill/` 目录，一行一笔 JSONL，可以自己备份、自己看 |
 |  | 备份成 zip / 从 zip 恢复；恢复前二次确认 |
 |  | 最近 8 次导入可逐批撤销；清空全部账目也有二次确认 |
 |  | 原始账单保留天数可调，到期自动清理，已入库的账不受影响 |
@@ -131,18 +131,19 @@ bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净
 ## 数据存在哪
 
 ```
-<你的库>/.obsidian/plugins/bz-bill/
-  store/txns/YYYY-MM.jsonl       账目，一行一笔
-  store/pending/<batchId>.jsonl  待审核的批次
-  store/batches.jsonl            导入批次
-  store/raw/<batchId>.jsonl      该批原始行（给「保留天数」清理）
-  store/rules.jsonl              商户规则
-  store/categories.jsonl         自定义分类
-  store/index/fingerprints.txt   去重索引，启动时从 JSONL 重建
+<你的库>/bz-bill/
+  storage/txns/YYYY-MM.jsonl       账目，一行一笔
+  storage/pending/<batchId>.jsonl  待审核的批次
+  storage/batches.jsonl            导入批次
+  storage/raw/<batchId>.jsonl      该批原始行（给「保留天数」清理）
+  storage/rules.jsonl              商户规则
+  storage/categories.jsonl         自定义分类
+  storage/index/fingerprints.txt   去重索引，启动时从 JSONL 重建
+  backup/bz-bill-YYYYMMDDHHmm.zip  账本备份，可单独拷走
 ```
 
 - 附属文件默认放库内 `bz-bill-attachments/`（截图、收据），路径可改。
-- 备份 zip 默认写进库内 `bz-bill-backup/`，可随 vault 同步，也可以单独拷走。
+- 备份 zip 默认写进库内 `bz-bill/backup/`，可随 vault 同步，也可以单独拷走。
 - 导出的 Markdown 写在库内 `账单/`，月报在 `账单/报告/`。
 
 ## 隐私与网络
@@ -268,7 +269,7 @@ Platform exports are raw transaction lists, and the same payment shows up in Ali
 |  | Recurring and subscriptions: same merchant, fixed interval, amount variance ≤10% |
 |  | Composition donut; notices such as a refund with no matching purchase |
 |  | AI chat: numbers are computed locally first, the model only explains them |
-| **Data** | Ledger lives in the plugin folder as line-delimited JSONL you can inspect and back up |
+| **Data** | Ledger lives in `bz-bill/` at the vault root as line-delimited JSONL you can inspect and back up |
 |  | Backup to zip / restore from zip, both behind a confirmation |
 |  | Undo any of the last 8 imports; clearing every entry asks first |
 |  | Raw-row retention in days, pruned automatically without touching stored entries |

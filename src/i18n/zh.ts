@@ -184,7 +184,7 @@ export const ZH = {
   // ── 设置页 · 数据 ───────────────────────────────────────
   'settings.data.dir': '数据目录',
   'settings.data.backup.name': '备份账本',
-  'settings.data.backup.desc': '把账本打包成 zip 放进库内 bz-bill-backup/，可随 vault 同步或自己留存',
+  'settings.data.backup.desc': '把账本打包成 zip 放进库内 bz-bill/backup/，可随 vault 同步或自己留存',
   'settings.data.backup.btn': '立即备份',
   'settings.data.backup.done': '已备份到 {path}（{size} KB）',
   'settings.data.backup.fail': '备份失败：{reason}',
@@ -201,6 +201,8 @@ export const ZH = {
   'settings.data.clear.btn': '清空',
   'settings.data.clear.confirm': '会删掉全部 {n} 笔账目和去重索引。重新导入同一份账单可以正常写回，但此操作不可撤销。',
   'settings.data.clear.done': '已清空 {n} 笔',
+  'settings.data.migrated': '旧账本已搬到库根 bz-bill/storage（{n} 个文件）',
+  'settings.data.migrateFail': '旧账本迁移失败，旧数据还在原处：{reason}',
 
   // ── 设置页 · 导入批次 ───────────────────────────────────
   'settings.batches.empty': '还没有导入记录。导入过的每一批都会出现在这里。',
@@ -1077,6 +1079,9 @@ export const ZH = {
   'about.support.name': '支持者名单',
   'about.support.desc': '打赏过的人，以及「成为赞助人」与仓库入口',
   'about.open': '打开',
+
+  // ── 视频教程 ───────────────────────────────────────────
+  'tutorial.soon': '视频教程还没上线，可以先看 GitHub 仓库的说明',
 
   // ── 更新日志弹窗 ───────────────────────────────────────
   'changelog.kicker': '更新日志',

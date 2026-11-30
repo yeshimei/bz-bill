@@ -40,8 +40,10 @@ import type { Category, RawRecord, SourceId } from './core/model/types'
 import type { VisionImage } from './core/ai/index'
 import { createAiChatPort } from './platform/ai-service'
 import { cachedReaderAi, ensureReaderAi } from './platform/reader-ai-share'
+import { STORE_DIR } from './platform/data-paths'
 import { ObsidianFilePort } from './platform/obsidian-file-port'
 import { ObsidianInbox } from './platform/obsidian-inbox'
+import { migrateLegacyStore } from './platform/store-migration'
 import { AttachmentStore } from './platform/obsidian-attachments'
 import { BackupStore } from './platform/obsidian-backup'
 import type { BackupResult, RestoreResult } from './platform/obsidian-backup'
@@ -185,6 +187,18 @@ export default class BzBillPlugin extends Plugin {
       }
     })
 
+    // 旧版账本写在插件目录里；搬到库根只做一次，失败不挡启动
+    try {
+      const migrated = await migrateLegacyStore(this.app.vault.adapter)
+      if (migrated > 0) new Notice(t('settings.data.migrated', { n: migrated }))
+    } catch (error) {
+      new Notice(
+        t('settings.data.migrateFail', {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      )
+    }
+
     this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
 
     // 坏行不阻断启动，但必须让用户知道：静默跳过只会让人觉得「怎么少了几笔」。
@@ -269,9 +283,9 @@ export default class BzBillPlugin extends Plugin {
     this.inboxTimer = null
   }
 
-  /** 插件数据目录（相对 vault 根），跨桌面与移动端一致 */
+  /** 账本目录（相对 vault 根），跨桌面与移动端一致 */
   storeDir(): string {
-    return `.obsidian/plugins/${this.manifest.id}/store`
+    return STORE_DIR
   }
 
   /**

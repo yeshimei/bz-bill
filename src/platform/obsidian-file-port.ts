@@ -9,7 +9,7 @@ import type { FilePort } from '../core/store/file-port'
  * 插件一旦在顶层 import `node:fs/promises` 就会打包进去并在手机上崩。
  *
  * 路径是相对 vault 根的路径，例如
- * `.obsidian/plugins/bz-bill/store/txns/2026-03.jsonl`。
+ * `bz-bill/storage/txns/2026-03.jsonl`。
  *
  * 错误口径：「不存在」返回 null / []；**其它 IO 错误一律往上抛**。
  * 旧实现把所有异常吞成空，权限问题或磁盘满会让索引以空库启动——

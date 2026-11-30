@@ -7995,41 +7995,6 @@ button.bz-year-month-enter {
   font-variant-numeric: tabular-nums;
 }
 
-/* 视频教程占位票根（Reader 的「B 站 · 即将上线」口径） */
-.bz-tutorial-modal .modal-title {
-  display: none;
-}
-
-.bz-ticket {
-  width: 320px;
-  max-width: 100%;
-  padding: 18px;
-  border: 1px solid var(--bz-line);
-  border-radius: 14px;
-  background: var(--bz-surface);
-  color: var(--bz-ink);
-  text-align: center;
-}
-
-.bz-ticket-kicker {
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: var(--bz-accent);
-}
-
-.bz-ticket-title {
-  margin: 8px 0 4px;
-  font-size: 17px;
-  font-weight: 650;
-}
-
-.bz-ticket-desc {
-  margin: 0 0 14px;
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--bz-muted);
-}
-
 /* Obsidian 的 Modal 正文层对应 Reader uiModal 的 .bz-dialog-body：
    不补这一条，日志窗的 grid 页脚和赞赏窗的纸会掉到弹窗外面。 */
 .modal.bz-chg-note .modal-content,
