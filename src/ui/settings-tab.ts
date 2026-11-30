@@ -38,15 +38,13 @@ import {
   licenseTierText,
 } from '../license/entitlement'
 import { refreshRevoked, revokedCheckedAt, revokedLastFailure } from '../license/revoked'
-import { checkLatestVersionNow, hasUpdate, readUpdateState } from '../license/plugin-update'
 import type BzBillPlugin from '../main'
 import { AccountBalanceModal } from './account-balance-modal'
-import { ChangelogModal } from './changelog-modal'
-import { SupportModal } from './support-modal'
 import { confirmAction } from './confirm-modal'
 import { formatCents } from './format'
 import { Pane, type ShellHost } from './pane'
 import { ModelPickerModal } from './model-picker-modal'
+import { renderAboutBar as renderReaderAboutBar } from './about-strip'
 
 export interface BzBillSettings {
   /** 界面语言：跟随 Obsidian，或手动指定中/英 */
@@ -123,43 +121,7 @@ function settingsGroup(parent: HTMLElement, title: string, english: string): HTM
 }
 
 function renderAboutBar(page: HTMLElement, plugin: BzBillPlugin): void {
-  const bar = page.createDiv({ cls: 'bzs-about' })
-  const meta = bar.createDiv({ cls: 'bzs-about-meta' })
-  meta.createSpan({ cls: 'bzs-about-ver', text: `v${plugin.manifest.version}` })
-  meta.createSpan({ cls: 'bzs-about-badge', text: t('app.name') })
-
-  const state = readUpdateState()
-  const latest = state.latest.trim()
-  if (latest !== '' && hasUpdate(plugin.manifest.version, latest)) {
-    meta.createSpan({ cls: 'bzs-about-badge is-new', text: `v${latest}` })
-  }
-
-  bar.createDiv({ cls: 'sp' })
-
-  const link = (label: string, onClick: () => void): void => {
-    const button = bar.createEl('button', { cls: 'bzs-about-link' })
-    button.type = 'button'
-    button.createSpan({ text: label })
-    button.addEventListener('click', onClick)
-  }
-
-  link(t('about.changelog.name'), () => new ChangelogModal(plugin.app).open())
-  link(t('about.support.name'), () => new SupportModal(plugin.app).open())
-  link(t('about.check'), () => {
-    void (async () => {
-      const found = await checkLatestVersionNow()
-      if (found === null) {
-        new Notice(t('about.checkFailed'))
-        return
-      }
-      new Notice(
-        hasUpdate(plugin.manifest.version, found)
-          ? t('about.checkNew', { latest: found })
-          : t('about.checkOk', { now: plugin.manifest.version }),
-      )
-      renderSettings(page.closest('.bz-settings') ?? page, plugin)
-    })()
-  })
+  renderReaderAboutBar(page, plugin)
 }
 
 export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): void {

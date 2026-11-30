@@ -6517,3 +6517,1554 @@ button.bz-year-month-enter {
     box-shadow: none;
   }
 }
+
+/* ═══════════ tokens：S1 亚麻暖白（亮皮，默认） ═══════════ */
+.bz-sp-desk,
+.bz-sp-mobile,
+.bz-sp-skin,
+#bz-up-manager-popup,
+#bz-rss-manager-popup,
+#bz-model-picker-popup,
+#bz-checkup-popup {
+  --sp-bg: #f6f2e9;
+  --sp-panel: #fffcf6;
+  --sp-line: #e5dfcf;
+  --sp-line-soft: #f2eee1;
+  --sp-ink: #2c2924;
+  --sp-ink-2: #7a7466;
+  --sp-ink-3: #aca595;
+  --sp-accent: #c95a28;
+  --sp-accent-soft: #f7e8dd;
+  --sp-on-accent: #fff;
+  --sp-radius: 12px;
+  --sp-shadow: 0 1px 5px rgba(90, 70, 40, 0.06);
+  /* 弹出层（下拉菜单）：比卡片更亮一档 + 更硬的阴影 —— 与卡片同色时浮层「没有层级」，
+     2026-09-11 观感整改（用户反馈弹出菜单廉价、不真实） */
+  --sp-pop: #ffffff;
+  --sp-pop-shadow: 0 4px 16px rgba(90, 70, 40, 0.14);
+  --sp-input-bg: #fffcf6;
+  --sp-ctl-off: #dcd5c2;
+  --sp-knob: #fff;
+}
+
+/* ═══════════ tokens：S3 炭黑夜航（暗皮，跟随 Obsidian 暗色） ═══════════ */
+.theme-dark .bz-sp-desk,
+.theme-dark .bz-sp-mobile,
+.theme-dark .bz-sp-skin,
+.theme-dark #bz-up-manager-popup,
+.theme-dark #bz-rss-manager-popup,
+.theme-dark #bz-model-picker-popup,
+.theme-dark #bz-checkup-popup {
+  --sp-bg: #1b1b1f;
+  --sp-panel: #242429;
+  --sp-line: #35353c;
+  --sp-line-soft: #2c2c32;
+  --sp-ink: #e8e8ec;
+  --sp-ink-2: #a2a2ac;
+  --sp-ink-3: #6a6a74;
+  --sp-accent: #eda75c;
+  --sp-accent-soft: rgba(237, 167, 92, 0.14);
+  --sp-on-accent: #1b1b1f;
+  --sp-radius: 10px;
+  --sp-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  --sp-pop: #2e2e35;
+  --sp-pop-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  --sp-input-bg: #202024;
+  --sp-ctl-off: #3c3c44;
+  --sp-knob: #fff;
+}
+
+/* ═══════════ 面板体系 scope：组件库令牌重定向（一处声明，全体系同皮） ═══════════
+ * 病灶（2026-09-25 用户报「子弹窗 / 输入框 / 列表白得和面板不一致」）：面板皮 --sp-*（S1 亚麻暖白 /
+ * S3 炭黑夜航）与组件库的中性冷色令牌 --bz-*（亮色下 surface-1 #fafafa / surface-2·3 #fff）各管一段——
+ * 面板里的组件库件与 core 弹窗壳一律落回「纯白 / 近白」，铺在暖纸上就是一处一处白斑：
+ *   · .bz-chip 底 = --bz-surface-2（亮色 #fff，路径 chips 即「白药丸」）；
+ *   · .bz-input 底 = --bz-surface-1（UP 名单 / RSS 订阅弹窗的输入框）；
+ *   · .bz-setlist--rows 条目底 = --bz-surface-2（名单列表）；
+ *   · .bz-overlay-popup 底 = --bz-surface-3（流程框 / 各管理弹窗壳体）；
+ *   · .bz-panel-frame 底 = --bz-surface-2（数据体检面板壳体）。
+ *
+ * 口径：面板体系 = 面板壳自身（.bz-sp-desk / .bz-sp-mobile）+ 面板打开的**全部浮层**
+ * （路径选择 .bz-sp-skin、UP 名单、RSS 订阅、模型选择、数据体检、流程框）。这些 scope 内把 bz 的
+ * **中性表面 · 描边 · 文字 · 主色**令牌整体重定向到 --sp-*——组件库 DOM 与选择器一字不改即同皮。
+ * **语义色（success / warning / danger）不重定向**：红黄绿是数据语义，不随皮变。
+ * 新增浮层：把它的 popup 根加进下面这组选择器即自动同皮，不要再逐个选择器补白名单。
+ * （两套令牌都是 var 引用，重定向块与明暗无关：--sp-* 由上方 S1 / S3 两组按 .theme-dark 提供。） */
+.bz-sp-desk,
+.bz-sp-mobile,
+.bz-sp-skin,
+#bz-up-manager-popup,
+#bz-rss-manager-popup,
+#bz-model-picker-popup,
+#bz-checkup-popup {
+  --bz-surface-0: var(--sp-bg);
+  --bz-surface-1: var(--sp-input-bg);
+  --bz-surface-2: var(--sp-panel);
+  --bz-surface-3: var(--sp-panel);
+  --bz-surface-4: var(--sp-pop);
+  --bz-surface-hover: var(--sp-accent-soft);
+  --bz-surface-active: var(--sp-accent-soft);
+  --bz-border: var(--sp-line);
+  --bz-border-strong: var(--sp-line);
+  --bz-border-hover: var(--sp-ink-3);
+  --bz-text-1: var(--sp-ink);
+  --bz-text-2: var(--sp-ink-2);
+  --bz-text-3: var(--sp-ink-3);
+  --bz-brand: var(--sp-accent);
+  --bz-brand-hover: var(--sp-accent);
+  --bz-brand-soft: var(--sp-accent-soft);
+  --bz-on-brand: var(--sp-on-accent);
+  --bz-track: var(--sp-ctl-off);
+  --bz-thumb: var(--sp-knob);
+  --bz-code-bg: var(--sp-bg);
+  --bz-mark-bg: var(--sp-accent-soft);
+}
+
+/* 药丸 .bz-chip：基线的底 = --bz-surface-2，重定向后与卡片同色 = 药丸「没有底」。族内改挂比卡片
+   暗一档的纸色 --sp-bg，与面板行 / 字段同一套层级语言（同色即层级消失，2026-09-11 菜单教训）。
+   选中态（--on / --sel）、锁定态（--locked）与域自注入 tint 不拦：选中/主色靠 --bz-brand 重定向
+   即得面板主色，锁定态底走 --bz-surface-1（= 面板字段色）保其虚线半透语义，tint 底色来自域内联。 */
+:is(.bz-sp-desk, .bz-sp-mobile, .bz-sp-skin, #bz-up-manager-popup, #bz-rss-manager-popup, #bz-model-picker-popup, #bz-checkup-popup)
+  .bz-chip:not(.bz-chip--on):not(.bz-chip--sel):not(.bz-chip--tint):not(.bz-chip--locked) {
+  background: var(--sp-bg) !important;
+  border-color: var(--sp-line) !important;
+  color: var(--sp-ink-2) !important;
+}@media (hover: hover) {
+
+:is(.bz-sp-desk, .bz-sp-mobile, .bz-sp-skin, #bz-up-manager-popup, #bz-rss-manager-popup, #bz-model-picker-popup, #bz-checkup-popup)
+  .bz-chip:not(.bz-chip--on):not(.bz-chip--sel):not(.bz-chip--tint):not(.bz-chip--locked):hover {
+  background: var(--sp-accent-soft) !important;
+  color: var(--sp-ink) !important;
+}
+}
+
+/* 钮 .bz-btn：基线底 = --bz-surface-2（重定向后 = 卡片同色）+ 描边 transparent → 静止态「钮只剩字」
+   （先例：数据体检面板脚行「取消体检」）。族内把基线次级档补成形制（paper 底 + line 描边，同
+   .bz-sp-btn）；实底档（primary / danger）与透底描边档（ghost / danger-ghost）自有形制，不拦。
+   hover 另立一条——本规则特异性高于 core 的 .bz-btn:hover，不补就会把悬停反馈一并压掉。 */
+:is(.bz-sp-desk, .bz-sp-mobile, .bz-sp-skin, #bz-up-manager-popup, #bz-rss-manager-popup, #bz-model-picker-popup, #bz-checkup-popup)
+  .bz-btn:not(.bz-btn--primary):not(.bz-btn--danger):not(.bz-btn--danger-ghost):not(.bz-btn--ghost) {
+  background: var(--sp-bg) !important;
+  border-color: var(--sp-line) !important;
+}@media (hover: hover) {
+
+:is(.bz-sp-desk, .bz-sp-mobile, .bz-sp-skin, #bz-up-manager-popup, #bz-rss-manager-popup, #bz-model-picker-popup, #bz-checkup-popup)
+  .bz-btn:not(.bz-btn--primary):not(.bz-btn--danger):not(.bz-btn--danger-ghost):not(.bz-btn--ghost):hover {
+  background: var(--sp-accent-soft) !important;
+}
+}
+
+/* 列表行（.bz-setlist--rows 变体）：条目底 = --bz-surface-2（重定向后与卡片同色 → 层级消失，
+   只剩描边）——族内改挂 --sp-bg，与 chip / 钮同一套层级语言（同色即层级消失）。 */
+:is(.bz-sp-desk, .bz-sp-mobile, .bz-sp-skin, #bz-up-manager-popup, #bz-rss-manager-popup, #bz-model-picker-popup, #bz-checkup-popup)
+  .bz-setlist--rows .bz-setlist-item {
+  background: var(--sp-bg);
+}
+
+/* 流程框 / 普通弹窗壳（.bz-overlay-popup）：底色·描边已由上面的令牌重定向接管（--bz-surface-3 →
+   --sp-panel、--bz-border → --sp-line），此处只补面板档的圆角与阴影。 */
+.bz-overlay-popup.bz-sp-skin {
+  border-radius: 14px;
+  box-shadow: var(--sp-shadow);
+}
+/* 流程框按钮：core 的次要钮底 = --bz-surface-2（重定向后 = 卡片同色 → 底消失了，且描边是
+   transparent，只剩字浮着）——族内改挂与 .bz-sp-btn / .bz-path-picker-btn 同一形制
+   （panel 底 + line 描边）。确认钮（主动作）的底取自品牌令牌，重定向后已是 --sp-accent，
+
+
+
+
+/* ═══════════ 更新日志的外部入口（changelog-links.ts）：小窗页脚 + 全量弹窗右下角共用 ═══════════
+   四个一组：GitHub / B 站 / QQ 群 / 支持作者。前三个是纯图标（27px 方块，不抢视线），
+   最后一个带文案与淡金底——它要人看见。
+
+   **选择器必须带容器前缀**（.bz-chg-note）：core/reset.css 的
+   `button:not(.clickable-icon)` 是 (0,1,1)，会把裸单类 (0,1,0) 的 color 与
+   background-color 一起 unset 掉——2026-11-02 真机就是这个症状：图标变黑、
+   按钮底色消失。带上容器就是 (0,2,0)，压得住。 */
+.bz-chg-note .bz-chg-link {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 不描边：原型里这组是「一排裸图标」，加了框就变成四颗按钮，视觉上重一档 */
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--sp-ink-3);
+  font: inherit;
+  cursor: pointer;
+  transition: color .14s ease, background .14s ease;
+}
+
+
+@media (hover: hover) {
+  .bz-chg-note .bz-chg-link:hover {
+    color: var(--sp-ink);
+    background: color-mix(in srgb, var(--sp-ink) 5%, transparent);
+  }
+}
+
+
+.bz-chg-note .bz-chg-link.donate {
+  width: auto;
+  gap: 6px;
+  padding: 0 11px;
+  font-size: 11.5px;
+  letter-spacing: .01em;
+  white-space: nowrap;
+  color: var(--sp-accent);
+  background: var(--sp-accent-soft);
+}
+
+
+@media (hover: hover) {
+  /* 悬停只提一点亮度，不换成实心底：这一组里它已经是最重的一个了 */
+  .bz-chg-note .bz-chg-link.donate:hover {
+    color: var(--sp-accent);
+    background: var(--sp-accent-soft);
+    filter: brightness(1.06);
+  }
+}
+
+
+
+/* 支持者角标（2026-11-08）：+人数，钉在「支持作者」右上角。
+   15px 圆点里 9px 字——它是这排按钮上唯一的彩色实心块，再大就抢戏了。
+   两位数自己撑成小胶囊（min-width + padding 一起长），99 位以上文案封顶成 99+
+   （见 changelog-links.ts）。边框取面板底色，做出「从按钮上挖掉一角」的观感。
+   pointer-events: none —— 角标是按钮的装饰，点击永远落在按钮本体上。 */
+.bz-chg-note .bz-chg-link.donate { position: relative; }
+
+
+.bz-chg-note .bz-chg-count {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--sp-accent);
+  color: var(--sp-on-accent);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  border: 2px solid var(--sp-panel);
+  box-sizing: content-box;
+  pointer-events: none;
+}
+
+
+
+
+/* ═══════════ 更新日志弹窗（changelog-note.ts，2026-11-02）═══════════
+   一个弹窗两个门面：升级后第一次打开界面自动弹一次；设置页「文档 → 更新日志」开的
+   也是它。内容吃内置数据（core/changelog-data），不下载、不联网。
+
+   版式 1:1 复刻 .scratch/proto-changelog/unified-log.html：
+     桌面  214px 版本时间轴（细线串点，当前版实心点）+ 右侧单版正文 + 页脚入口图标
+     移动  不设版本栏：顶栏 + 全部版本按新→旧铺成一篇文档流 + 右下浮动入口条
+   两端共用一份 DOM，靠媒体查询切换；正文滚动条两端都藏掉，用上下渐隐提示「还有」。 */
+.bz-overlay-popup.bz-chg-note {
+  width: 792px;
+  max-width: min(792px, calc(100vw - 32px));
+  height: 584px;
+  max-height: min(584px, 88vh);
+  padding: 0;
+  overflow: hidden;
+  background: var(--sp-panel);
+  border: 1px solid var(--sp-line);
+  border-radius: 14px;
+  box-shadow: 0 18px 44px -18px rgba(74, 56, 30, .38), 0 2px 8px rgba(74, 56, 30, .1);
+  animation: bz-chgn-pop .19s cubic-bezier(.33, 1, .68, 1) both;
+}
+
+
+.theme-dark .bz-overlay-popup.bz-chg-note {
+  box-shadow: 0 16px 40px -14px rgba(0, 0, 0, .55), 0 3px 10px rgba(0, 0, 0, .22);
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .bz-overlay-popup.bz-chg-note { animation: none; }
+}
+
+
+/* uiModal 的正文层：卡片自己排版，这层不留内边距、不滚 */
+.bz-overlay-popup.bz-chg-note .bz-dialog-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+}
+
+
+
+/* ── 桌面：时间轴 + 单版正文 ───────────────────── */
+.bz-chgn {
+  position: relative;
+  display: grid;
+  grid-template-columns: 214px 1fr;
+  grid-template-rows: 1fr auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--sp-panel);
+}
+
+
+.bz-chgn-rail {
+  grid-row: 1 / span 2;
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--sp-line-soft);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sp-ink) 4%, var(--sp-panel)), var(--sp-panel) 46%);
+}
+
+
+.bz-chgn-rail-hd {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 24px 18px 14px 22px;
+}
+
+
+.bz-chgn-rail-hd b {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .2em;
+  color: var(--sp-ink-3);
+}
+
+
+.bz-chgn-rail-hd span {
+  font-family: var(--bz-font-mono);
+  font-size: 10px;
+  letter-spacing: .04em;
+  color: var(--sp-ink-3);
+}
+
+
+.bz-chgn-rail-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 10px 20px 20px;
+  scrollbar-width: none;
+}
+
+
+.bz-chgn-rail-list::-webkit-scrollbar { display: none; }
+
+
+
+/* 版本行：一根细线串起所有版本，每个版本在线上一个点（当前版实心 + 光晕）。
+   按钮在 reset.css 里会被 unset 掉颜色/底色，选择器必须带 .bz-chgn 前缀。 */
+.bz-chgn .bz-chgn-v {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  width: 100%;
+  margin: 0;
+  padding: 10px 8px 10px 22px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+
+.bz-chgn .bz-chgn-v::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--sp-line-soft);
+}
+
+
+.bz-chgn .bz-chgn-v:first-child::after { top: 14px; }
+
+
+.bz-chgn .bz-chgn-v:last-child::after { bottom: calc(100% - 21px); }
+
+
+.bz-chgn .bz-chgn-v::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 13px;
+  z-index: 1;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sp-panel);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sp-ink-3) 55%, transparent);
+  transition: box-shadow .16s ease, background .16s ease;
+}
+
+
+@media (hover: hover) {
+  .bz-chgn .bz-chgn-v:hover::before { box-shadow: inset 0 0 0 1px var(--sp-ink-2); }
+}
+
+
+.bz-chgn .bz-chgn-v.on::before {
+  background: var(--sp-accent);
+  box-shadow: 0 0 0 3px var(--sp-accent-soft);
+}
+
+
+.bz-chgn-v .v {
+  font-family: var(--bz-font-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: .01em;
+  color: var(--sp-ink-2);
+  transition: color .14s ease;
+}
+
+
+@media (hover: hover) {
+  .bz-chgn .bz-chgn-v:hover .v { color: var(--sp-ink); }
+}
+
+
+.bz-chgn .bz-chgn-v.on .v { color: var(--sp-ink); font-weight: 600; }
+
+
+.bz-chgn-v .d {
+  margin-left: auto;
+  font-family: var(--bz-font-mono);
+  font-size: 10px;
+  line-height: 1.35;
+  letter-spacing: .02em;
+  color: var(--sp-ink-3);
+}
+
+
+/* 改动条数平时不露头，悬停 / 选中才淡入——列表静下来才像时间轴 */
+.bz-chgn-v .n {
+  flex-basis: 100%;
+  margin-top: 2px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--sp-ink-3);
+  opacity: 0;
+  transition: opacity .16s ease;
+}
+
+
+/* 悬停展开条数：必须包进 hover 能力查询（触屏粘滞范式，见 bd-paradigm-hover-isolation） */
+@media (hover: hover) {
+  .bz-chgn .bz-chgn-v:hover .n { opacity: 1; }
+}
+
+
+.bz-chgn .bz-chgn-v.on .n { opacity: 1; }
+
+
+
+.bz-chgn-pane {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+}
+
+
+.bz-chgn-hd {
+  flex: none;
+  padding: 26px 32px 18px;
+  position: relative;
+  border-bottom: 1px solid var(--sp-line-soft);
+}
+
+
+.bz-chgn-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 12px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .2em;
+  color: var(--sp-accent);
+}
+
+
+/* 眉标前一小段短线：眼睛先落这儿，再往下读版本号 */
+.bz-chgn-eyebrow::before {
+  content: "";
+  width: 15px;
+  height: 1px;
+  flex: none;
+  background: currentColor;
+  opacity: .55;
+}
+
+
+.bz-chgn-ver {
+  margin: 0;
+  font-family: var(--bz-font-mono);
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -.02em;
+  color: var(--sp-ink);
+}
+
+
+.bz-chgn-ver small {
+  margin-left: 12px;
+  font-size: 12px;
+  letter-spacing: .02em;
+  color: var(--sp-ink-3);
+}
+
+
+.bz-chgn-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  font-family: var(--bz-font-mono);
+  font-size: 10.5px;
+  letter-spacing: .04em;
+  color: var(--sp-ink-3);
+}
+
+
+.bz-chgn-sep { width: 1px; height: 8px; background: var(--sp-line); }
+
+
+
+/* 关闭钮：桌面靠右上这颗 / 遮罩 / ESC 三路都能关（桌面遮罩点得到，所以两处都留） */
+.bz-chgn .bz-chgn-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--sp-ink-3);
+  cursor: pointer;
+  transition: background .14s ease, color .14s ease;
+}
+
+
+@media (hover: hover) {
+  .bz-chgn .bz-chgn-close:hover {
+    background: color-mix(in srgb, var(--sp-ink) 6%, transparent);
+    color: var(--sp-ink);
+  }
+}
+
+
+
+/* 正文：滚动条藏掉，上下渐隐负责「还有内容」的提示 */
+.bz-chgn-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+}
+
+
+.bz-chgn-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 32px 12px;
+  scrollbar-width: none;
+}
+
+
+.bz-chgn-body::-webkit-scrollbar { display: none; }
+
+
+.bz-chgn-fade-top,
+.bz-chgn-fade-bot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 20px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .2s ease;
+}
+
+
+.bz-chgn-fade-top { top: 0; background: linear-gradient(var(--sp-panel), transparent); }
+
+
+.bz-chgn-fade-bot { bottom: 0; background: linear-gradient(transparent, var(--sp-panel)); }
+
+
+.bz-chgn-fade-top.show,
+.bz-chgn-fade-bot.show { opacity: 1; }
+
+
+
+.bz-chgn-grp { padding-top: 20px; }
+
+
+.bz-chgn-grp + .bz-chgn-grp {
+  margin-top: 10px;
+  border-top: 1px solid var(--sp-line-soft);
+}
+
+
+.bz-chgn-grp-hd {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .18em;
+  color: var(--sp-ink-2);
+}
+
+
+.bz-chgn-grp-hd i { display: block; width: 5px; height: 5px; border-radius: 1px; }
+
+
+.bz-chgn-grp-cnt {
+  margin-left: auto;
+  font-family: var(--bz-font-mono);
+  font-size: 10px;
+  letter-spacing: .06em;
+  color: var(--sp-ink-3);
+}
+
+
+.bz-chgn-g-add { background: var(--sp-accent); }
+
+
+.bz-chgn-g-imp { background: color-mix(in srgb, var(--sp-accent) 45%, var(--sp-ink-3)); }
+
+
+.bz-chgn-g-fix { background: var(--sp-ink-3); }
+
+
+
+/* 域名左对齐成一窄列，描述从同一条竖线起 */
+.bz-chgn-row {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  gap: 16px;
+  align-items: start;
+  margin: 0 -8px;
+  padding: 10px 8px;
+  border-radius: 7px;
+  transition: background .14s ease;
+}
+
+
+@media (hover: hover) {
+  .bz-chgn .bz-chgn-row:hover { background: var(--sp-accent-soft); }
+}
+
+
+.bz-chgn-k {
+  padding-top: 2px;
+  font-size: 10.5px;
+  line-height: 1.68;
+  letter-spacing: .02em;
+  color: var(--sp-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+
+@media (hover: hover) {
+  .bz-chgn .bz-chgn-row:hover .bz-chgn-k { color: var(--sp-ink-2); }
+}
+
+
+.bz-chgn-t { font-size: 13.5px; line-height: 1.68; color: var(--sp-ink); }
+
+
+.bz-chgn-empty { padding: 30px 0; font-size: 12.5px; color: var(--sp-ink-3); }
+
+
+
+/* 页脚：只有入口图标，整组靠右 */
+.bz-chgn-ft {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+  padding: 12px 16px 12px 32px;
+  border-top: 1px solid var(--sp-line-soft);
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--sp-panel) 60%, var(--sp-line-soft)));
+}
+
+
+.bz-chgn-grow { flex: 1; }
+
+
+
+/* ── 移动端：整篇文档流（不设版本栏） ───────────── */
+.bz-chgn-m { display: none; }
+
+
+
+@media (max-width: 768px) {
+  /* 真全屏（与手册弹窗同口径）：满屏再套圆角描边会显脏 */
+  .bz-overlay-popup.bz-chg-note {
+    top: 0;
+    left: 0;
+    transform: none;
+    /* 壳没走全局 border-box：不加这句，下面的 padding-top 会把总高顶出 44px，
+       浮动条被推出屏幕底边。 */
+    box-sizing: border-box;
+    width: 100vw;
+    max-width: 100vw;
+    height: var(--bz-vvh, 100dvh);
+    max-height: var(--bz-vvh, 100dvh);
+    border: 0;
+    border-radius: 0;
+    /* 顶部避让取 max(44px, 安全区)——与 core 的 .bz-panel-mtop、手册弹窗同口径。
+       只写 env() 等于没写：移动端 webview 里 safe-area-inset-top 恒为 0，
+       顶栏会贴到物理屏顶，关闭钮落进系统状态栏，手机上根本点不到（2026-11-02 真机）。
+       这里不挂 .bz-panel-mtop：那个类会把首个子元素的 padding-top 归零，
+       而首个子元素正是顶栏 mbar。 */
+    padding-top: max(44px, env(safe-area-inset-top, 0px));
+    animation: none;
+  }
+  .bz-chgn { display: none; }
+  .bz-chgn-m {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: var(--sp-panel);
+  }
+  .bz-chgn-mbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 47px;
+    padding: 0 10px 0 20px;
+    border-bottom: 1px solid var(--sp-line-soft);
+  }
+  .bz-chgn-mtitle {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--sp-ink);
+  }
+  .bz-chgn-mtitle svg { width: 17px; height: 17px; color: var(--sp-accent); }
+  .bz-chgn-m .bz-chgn-close {
+    position: static;
+    margin-left: auto;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--sp-ink-3);
+    cursor: pointer;
+  }
+  .bz-chgn-mpage {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    /* 底距让给右下浮动条：条高 52 + 离地 36 = 88，再留一口气（原先 48 是按旧的小尺寸算的） */
+    padding: 18px 22px 96px;
+    scrollbar-width: none;
+  }
+  .bz-chgn-mpage::-webkit-scrollbar { display: none; }
+  /* 版本之间一条实线分隔，靠间距造节奏——不折叠、不做导航 */
+  .bz-chgn-mrel + .bz-chgn-mrel {
+    margin-top: 26px;
+    padding-top: 22px;
+    border-top: 1px solid var(--sp-line);
+  }
+  .bz-chgn-mrel-hd { display: flex; align-items: baseline; gap: 8px; }
+  .bz-chgn-mver {
+    font-family: var(--bz-font-mono);
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -.01em;
+    color: var(--sp-ink);
+  }
+  .bz-chgn-mcur {
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    line-height: 1;
+    color: var(--sp-accent);
+    background: var(--sp-accent-soft);
+  }
+  .bz-chgn-mdate {
+    margin-left: auto;
+    font-family: var(--bz-font-mono);
+    font-size: 12px;
+    color: var(--sp-ink-3);
+  }
+  .bz-chgn-mblk { margin-top: 16px; }
+  .bz-chgn-mblk-t {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--sp-line);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--sp-ink-2);
+  }
+  .bz-chgn-mblk-t i { flex: none; width: 6px; height: 6px; border-radius: 2px; }
+  .bz-chgn-mcnt {
+    margin-left: auto;
+    font-family: var(--bz-font-mono);
+    font-size: 11px;
+    letter-spacing: .04em;
+    color: var(--sp-ink-3);
+  }
+  .bz-chgn-mit {
+    display: flex;
+    gap: 12px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--sp-line-soft);
+  }
+  .bz-chgn-mit:last-child { border-bottom: 0; }
+  /* 62px 是 11px 字号下「QQ 交流群」五个字刚好装下的宽度；字号提到 13px 后要跟着放宽，
+     否则被 nowrap + ellipsis 截成「QQ 交流…」 */
+  .bz-chgn-mdom {
+    flex: none;
+    width: 70px;
+    padding-top: 1px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--sp-ink-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bz-chgn-mtxt { flex: 1; min-width: 0; font-size: 14px; line-height: 1.65; color: var(--sp-ink); }
+  /* 入口图标：手机上一滚页脚就没了，沿用老日志页的右下浮动条。
+     底距必须抬出系统手势区——只算 14px 时整条压在 Android 手势导航 / iOS home indicator
+     上，触摸被系统先吃掉：四个按钮全哑，连本地打赏弹窗都不响应（2026-11-02 真机）。
+     max(16px, 安全区) 兼顾无安全区机型与刘海机。 */
+  .bz-chgn-mtools {
+    position: absolute;
+    right: 16px;
+    bottom: calc(20px + max(16px, env(safe-area-inset-bottom, 0px)));
+    z-index: 5;
+    display: flex;
+    gap: 8px;
+    padding: 6px;
+    border: 1px solid var(--sp-line);
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--sp-panel) 90%, transparent);
+    backdrop-filter: blur(9px);
+    box-shadow: 0 8px 22px -10px rgba(0, 0, 0, .5);
+    pointer-events: auto;
+  }
+  /* 40px 视觉 + ::after 外扩 2px 补到 44px 触控档（与 .bz-touch-target 同口径）。
+     桌面页脚那版是 30px —— 手机端反过来更小，正是「按不准」的一半原因。 */
+  .bz-chgn-mtools .bz-chg-link { position: relative; width: 40px; height: 40px; border-radius: 10px; }
+  .bz-chgn-mtools .bz-chg-link::after { content: ''; position: absolute; inset: -2px; }
+  .bz-chgn-mtools .bz-chg-link svg { width: 19px; height: 19px; }
+  /* 带文字的「支持作者」必须 width:auto —— 上面那条同为 (0,2,0)，会把它按 40px 卡死成竖排 */
+  .bz-chgn-mtools .bz-chg-link.donate { width: auto; height: 40px; gap: 7px; padding: 0 14px; font-size: 12.5px; }
+  /* 角标跟按钮一起放大一档：40px 按钮上挂 15px 的角标会显得缩水 */
+  .bz-chgn-mtools .bz-chg-link.donate .bz-chg-count {
+    top: -6px;
+    right: -7px;
+    min-width: 16px;
+    height: 16px;
+    font-size: 10px;
+  }
+}
+
+
+.bzs-chgn[data-view="roadmap"] .bz-chgn-wrap,
+.bzs-chgn[data-view="feature"] .bz-chgn-wrap,
+.bzs-chgn[data-view="bug"] .bz-chgn-wrap,
+.bzs-chgn-m[data-view="roadmap"] .bz-chgn-mpage,
+.bzs-chgn-m[data-view="feature"] .bz-chgn-mpage,
+.bzs-chgn-m[data-view="bug"] .bz-chgn-mpage{display:none}
+/* ============================================================
+ * bz · 赞赏弹窗样式（core/reward-dialog.css）
+ *
+ * 一比一来自 `.scratch/reward/empty.html` 定稿：米白纸、金色、衬线题赠、
+ * 信笺横线空态、底部金弧落款。**这里刻意不消费 --bz-* 设计 token**——
+ * 它不是通用组件，是一张「纸」，明暗主题下都保持纸的样子；
+ * 唯一的例外是弹窗壳的外形（圆角/投影）与 Obsidian 遮罩的层叠关系。
+ *
+ * 变量全部挂在 .bz-overlay-popup.bz-rw-modal 作用域内（--rw-*），不外泄。
+ * ============================================================ */
+
+.bz-overlay-popup.bz-rw-modal {
+  --rw-paper: #fcf9f3;
+  --rw-ink: #26221d;
+  --rw-ink-soft: #453f36;
+  --rw-faint: #a89e8b;
+  --rw-line: #ebe2cf;
+  --rw-gold: #bd9440;
+  --rw-gold-deep: #9c7a30;
+  --rw-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", SimSun, serif;
+
+  width: 520px;
+  height: min(720px, calc(100vh - 48px));
+  max-height: calc(100vh - 48px);
+  /* 自己钉住居中：core/styles.css 与 ui/components.css 各有一版 .bz-overlay-popup
+   * （一版 fixed+translate、一版 flex item 无 position），谁后置生效随聚合顺序变。
+   * 这里用最高特异性写死，弹窗位置不跟着别人的顺序漂（2026-10-30 实测偏到右下）。 */
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--rw-paper);
+  border: 0;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .55) inset,
+    0 32px 70px -18px rgba(0, 0, 0, .75),
+    0 0 0 1px rgba(0, 0, 0, .35);
+}
+
+.bz-overlay-popup.bz-rw-modal::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(189, 148, 64, .5), transparent);
+  z-index: 3;
+}
+
+/* 弹窗正文容器（uiModal 的 .bz-dialog-body 在壳内，撑满剩余高度） */
+.bz-rw-modal .bz-dialog-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bz-rw {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- 抬头 ---------- */
+.bz-rw-head {
+  flex: none;
+  padding: 30px 30px 0;
+  text-align: center;
+}
+
+.bz-rw-kicker {
+  font-size: 10px;
+  letter-spacing: .44em;
+  text-indent: .44em;
+  color: var(--rw-gold-deep);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  margin-bottom: 19px;
+}
+
+.bz-rw-kicker::before,
+.bz-rw-kicker::after {
+  content: "";
+  width: 20px;
+  height: 1px;
+  background: rgba(189, 148, 64, .38);
+}
+
+.bz-rw-lead {
+  margin: 0 auto;
+  max-width: 352px;
+  font-family: var(--rw-serif);
+  font-size: 14.5px;
+  line-height: 2.1;
+  color: var(--rw-ink-soft);
+  letter-spacing: .05em;
+}
+
+/* ---------- 码 ---------- */
+.bz-rw-code {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px 30px 22px;
+}
+
+.bz-rw-code-box {
+  width: 154px;
+  height: 154px;
+  background: #fff;
+  border-radius: 9px;
+  border: 1px solid var(--rw-line);
+  box-shadow: 0 14px 28px -12px rgba(70, 50, 10, .3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.bz-rw-code-box::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border: 1px solid rgba(189, 148, 64, .16);
+  border-radius: 15px;
+  pointer-events: none;
+}
+
+.bz-rw-code-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  border-radius: 9px;
+}
+
+.bz-rw-ways {
+  margin-top: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-size: 10px;
+  letter-spacing: .18em;
+  text-indent: .18em;
+  color: #b9ae98;
+}
+
+.bz-rw-ways::before,
+.bz-rw-ways::after {
+  content: "";
+  width: 16px;
+  height: 1px;
+  background: rgba(189, 148, 64, .4);
+}
+
+/* 出口（2026-11-11 用户拍板）：码下面一行——「成为赞助人 · 给个 Star」，
+   两条并列的支持路径，各点各的：赞助商店 / GitHub 仓库。
+   字比「微信扫码」大一号、颜色站到金色一侧：它们是能点的去处，不是标注。 */
+.bz-rw-exits {
+  margin: 13px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+/* 分隔点：不可点，只把两条路隔开；比链接淡一档 */
+.bz-rw-exit-sep {
+  font-size: 11.5px;
+  line-height: 1;
+  color: rgba(189, 148, 64, .55);
+}
+
+.bz-rw-sponsor-link {
+  font-family: var(--rw-serif);
+  font-size: 11.5px;
+  letter-spacing: .1em;
+  text-indent: .1em;
+  color: var(--rw-gold-deep);
+  text-decoration: none;
+  padding-bottom: 2px;
+  border-bottom: 1px solid rgba(189, 148, 64, .4);
+  cursor: pointer;
+  transition: color .15s, border-color .15s;
+}
+
+/* 触屏无 hover，悬停反馈只给鼠标（bd-paradigm-hover-isolation 守卫要求） */
+@media (hover: hover) {
+  .bz-rw-sponsor-link:hover {
+    color: var(--rw-ink);
+    border-bottom-color: rgba(38, 34, 29, .45);
+  }
+}
+
+/* ---------- 名单 ---------- */
+.bz-rw-list {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  margin: 0 30px;
+  border-top: 1px solid var(--rw-line);
+}
+
+.bz-rw-list::before,
+.bz-rw-list::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 16px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.bz-rw-list::before {
+  top: 0;
+  background: linear-gradient(var(--rw-paper), rgba(252, 249, 243, 0));
+}
+
+.bz-rw-list::after {
+  bottom: 0;
+  background: linear-gradient(rgba(252, 249, 243, 0), var(--rw-paper));
+}
+
+.bz-rw-names {
+  list-style: none;
+  margin: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: 14px 0 16px;
+  /* 滚动条交给 core/ui/components.css 的界面级单源（ADR-0122）：这里不写 thin、不自绘 thumb。
+     此前留了 thin + 5px 自绘拇指，因为滚动条守卫只扫 styles.css，这个文件一直没被扫到。 */
+}
+
+.bz-rw-names li {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 14px;
+  padding: 14px 0 13px;
+  border-bottom: 1px solid rgba(235, 226, 207, .85);
+}
+
+.bz-rw-names li:last-child { border-bottom: 0; }
+
+.bz-rw-no {
+  font-family: var(--rw-serif);
+  font-size: 10.5px;
+  color: #cabfa6;
+  letter-spacing: .04em;
+  padding-top: 2px;
+}
+
+.bz-rw-who-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.bz-rw-who {
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: .08em;
+  color: var(--rw-ink);
+}
+
+.bz-rw-meta {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.bz-rw-amt {
+  font-family: var(--rw-serif);
+  font-size: 12px;
+  color: var(--rw-gold-deep);
+}
+
+.bz-rw-amt i {
+  font-style: normal;
+  font-size: 9.5px;
+  margin-right: 1px;
+  opacity: .75;
+}
+
+/* 金额位不是数字时（「赞助人」这类）：字小半号、收一点字距，别压过旁边的日期 */
+.bz-rw-amt-text {
+  font-size: 11px;
+  letter-spacing: .04em;
+}
+
+.bz-rw-when {
+  font-size: 10px;
+  color: #bdb2a0;
+  letter-spacing: .04em;
+}
+
+.bz-rw-msg {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.9;
+  color: var(--rw-ink-soft);
+}
+
+/* ---------- 空态（一张还没写过字的信笺） ---------- */
+.bz-rw-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.bz-rw-empty::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(to bottom, transparent 0 33px, rgba(235, 226, 207, .8) 33px 34px);
+  pointer-events: none;
+}
+
+.bz-rw-mark {
+  position: relative;
+  width: 5px;
+  height: 5px;
+  border: 1px solid rgba(189, 148, 64, .55);
+  transform: rotate(45deg);
+  margin-bottom: 15px;
+}
+
+.bz-rw-empty p {
+  position: relative;
+  background: var(--rw-paper);
+  padding: 0 22px;
+  font-family: var(--rw-serif);
+  font-size: 12px;
+  letter-spacing: .16em;
+  text-indent: .16em;
+  color: #b6ab97;
+}
+
+/* 拉失败时的重试（2026-11-11 名单改在线）：浅金小胶囊，跟纸面同一族，
+   压在信笺横线之上；不抢「还没有人打赏」的位置，但点得到 */
+.bz-rw-retry {
+  position: relative;
+  margin-top: 12px;
+  padding: 3px 14px;
+  border: 1px solid rgba(189, 148, 64, .45);
+  border-radius: 999px;
+  background: var(--rw-paper);
+  font-family: var(--rw-serif);
+  font-size: 11px;
+  letter-spacing: .08em;
+  color: #8a7a5c;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .bz-rw-retry:hover {
+    border-color: rgba(189, 148, 64, .78);
+    color: #6f6248;
+  }
+}
+
+.bz-rw-retry:focus-visible {
+  outline: 2px solid rgba(189, 148, 64, .7);
+  outline-offset: 2px;
+}
+
+/* ---------- 落款（只剩那道金弧，字已删） ---------- */
+.bz-rw-foot {
+  flex: none;
+  position: relative;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bz-rw-foot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- 关闭钮（桌面右上角；移动端见窄屏段，距顶 44px） ---------- */
+.bz-rw-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #c0b5a0;
+  cursor: pointer;
+  z-index: 4;
+  transition: background .15s, color .15s;
+}
+
+/* 触屏无 hover，悬停反馈只给鼠标（bd-paradigm-hover-isolation 守卫要求） */
+@media (hover: hover) {
+  .bz-rw-close:hover {
+    background: rgba(38, 34, 29, .05);
+    color: var(--rw-ink);
+  }
+}
+
+/* ---------- 移动端：真全屏（与各域面板同口径：100vw + core 可视视口 --bz-vvh） ----------
+   断点跟各域面板一致用 768（原先 560：平板竖屏 / 大屏手机 600~760 落在缝里，
+   那时走的是桌面居中卡——面板顶上就空出一条 44px 的缝，用户看到的是「没全屏」）。
+   uiModal 会内联 maxWidth=min(520px, 100vw-32px)，不压过它就会右侧缺一条纸。 */
+@media (max-width: 768px) {
+  .bz-overlay-popup.bz-rw-modal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    transform: none;
+    width: 100vw;
+    max-width: 100vw !important;
+    height: var(--bz-vvh, 100vh);
+    max-height: var(--bz-vvh, 100vh);
+    border-radius: 0;
+    /* 全屏后纸从 y=0 起，抬头那几行会被状态栏压住。顶部让出安全距——
+       移动端 webview 里 env(safe-area-inset-top) 恒为 0，只写 env() 等于没写，
+       必须 max(44px, …) 兜底（与 .bz-panel-mtop、更新日志弹窗同口径）。 */
+    box-sizing: border-box;
+    padding-top: max(44px, env(safe-area-inset-top, 0px));
+  }
+
+  /* 关闭钮跟着安全距走；本体 40px，命中区补到 44px（触屏） */
+  .bz-rw-close {
+    top: max(44px, env(safe-area-inset-top, 0px));
+    right: 18px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .bz-rw-close::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+  }
+}
+
+/* ---------- 窄屏内容缩距（全屏壳之上，只管字号与留白） ---------- */
+@media (max-width: 560px) {
+
+  /* 顶部留白已由壳的 44px 安全距承担，这里不再叠 26px */
+  .bz-rw-head { padding: 12px 24px 0; }
+  .bz-rw-code { padding: 20px 24px 18px; }
+  .bz-rw-code-box { width: 134px; height: 134px; }
+  .bz-rw-list { margin: 0 24px; }
+  .bz-rw-lead { font-size: 13.5px; }
+}
+
+/* --------------------------------------------------------------------------
+   关于条 · 与 bz Reader 同一排信息：版本 / GitHub / 视频教程 / QQ 群 / 支持作者 / 更新日志
+   -------------------------------------------------------------------------- */
+.bz-about-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 2px 12px;
+  border-bottom: 1px solid var(--bz-line-soft);
+  font-size: 12px;
+  color: var(--bz-ink-2);
+}
+
+.bz-about-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--bz-ink);
+}
+
+.bz-about-ver {
+  font-size: 11px;
+  color: var(--bz-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-about-badge {
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--bz-accent) 45%, transparent);
+  border-radius: 999px;
+  background: var(--bz-accent-soft);
+  color: var(--bz-accent);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+.bz-about-sp {
+  flex: 1;
+}
+
+.bz-about-dot {
+  color: var(--bz-faint);
+  font-size: 11px;
+  user-select: none;
+}
+
+.bz-about-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: auto;
+  padding: 2px 3px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--bz-ink-2);
+  font-family: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.bz-about-link svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.75;
+}
+
+.bz-about-link:hover {
+  background: transparent;
+  box-shadow: none;
+  color: var(--bz-accent);
+}
+
+.bz-about-link:hover svg {
+  opacity: 1;
+}
+
+.bz-about-num {
+  margin-left: 3px;
+  color: var(--bz-faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 视频教程占位票根（Reader 的「B 站 · 即将上线」口径） */
+.bz-tutorial-modal .modal-title {
+  display: none;
+}
+
+.bz-ticket {
+  width: 320px;
+  max-width: 100%;
+  padding: 18px;
+  border: 1px solid var(--bz-line);
+  border-radius: 14px;
+  background: var(--bz-surface);
+  color: var(--bz-ink);
+  text-align: center;
+}
+
+.bz-ticket-kicker {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--bz-accent);
+}
+
+.bz-ticket-title {
+  margin: 8px 0 4px;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.bz-ticket-desc {
+  margin: 0 0 14px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--bz-muted);
+}
+
+/* Obsidian 的 Modal 正文层对应 Reader uiModal 的 .bz-dialog-body：
+   不补这一条，日志窗的 grid 页脚和赞赏窗的纸会掉到弹窗外面。 */
+.modal.bz-chg-note .modal-content,
+.modal.bz-rw-modal .modal-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+}
+
+/* 支持者名单抬头（与 Reader 的「支持者 30」同一行层级） */
+.bz-rw-list-hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 2px;
+  padding: 0 2px 8px;
+  border-bottom: 1px solid var(--rw-line, #ebe2cf);
+  color: var(--rw-ink, #26221d);
+  font-family: var(--rw-serif, serif);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.bz-rw-list-count {
+  color: var(--rw-faint, #a89e8b);
+  font-family: var(--rw-serif, serif);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* 日志窗外层：Reader 的桌面 / 移动两个门面是兄弟节点，外层只负责撑满弹窗 */
+.bz-log-shell {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}

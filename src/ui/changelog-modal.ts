@@ -1,20 +1,13 @@
 /**
- * 更新日志弹窗。
+ * 更新日志弹窗 —— 与 bz Reader 的日志窗同一副骨架。
  *
- * 版式跟 bz Reader 的日志窗同一族：抬头一句「更新日志」，下面按版本竖排，
- * 每版三段（新增 / 改进 / 修复），每条左边一枚域名小标签。配色是 bz bill
- * 自己的墨绿，不照搬 Reader 的紫。
- *
- * 日志是**在线数据**（bz 主仓 docs/bzr-data.json 的 billChangelog，取法见
- * data/changelog），所以这一窗有四种状态：缓存秒开 / 加载中 / 没拉到（重试）/
- * 真的还没有内容。拉到新日志只重画列表区，不重开弹窗、不动焦点。
- *
- * 关闭动线交给 Modal 自带的四路（× / 点遮罩 / ESC /「知道了」）。
+ * 左栏版本时间轴 + 右栏单版正文（新增 / 体验优化 / 修复三段），
+ * 移动端整篇文档流。DOM 类名和 Reader 的 settings-panel/changelog-note.ts
+ * 一致（bz-chgn-*），样式也直接搬自它的 styles.css；数据仍是 bill 自己的
+ * 在线日志（data/changelog），链接按本插件改。
  */
 
-import { Modal } from 'obsidian'
-
-import type { App } from 'obsidian'
+import { Modal, type App } from 'obsidian'
 
 import {
   changelogStatus,
@@ -24,32 +17,157 @@ import {
   refreshChangelog,
   type ChangelogEntry,
   type ChangelogRelease,
-  type ChangelogStatus,
 } from '../data/changelog'
-import { openExternalUrl } from '../data/links'
-import { locale, t } from '../i18n/strings'
-import { button } from './kit'
+import { REPO_URL, openExternalUrl } from '../data/links'
+import { ABOUT_ICONS, QQ_GROUP_NUMBER } from './about-strip'
+import { SupportModal } from './support-modal'
+import { TutorialModal } from './tutorial-modal'
 
-/** `2026-11-29` → `2026.11.29`；解析不了原样返回 */
-function formatDate(iso: string | undefined): string {
-  const raw = String(iso ?? '').trim()
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw)
-  if (!m) return raw
-  const [, y, mo, d] = m
-  if (y === undefined || mo === undefined || d === undefined) return raw
-  return `${y}.${mo}.${d}`
+const SECTIONS = [
+  { key: 'added', label: '新功能', cls: 'bz-chgn-g-add' },
+  { key: 'improved', label: '体验优化', cls: 'bz-chgn-g-imp' },
+  { key: 'fixed', label: '修复', cls: 'bz-chgn-g-fix' },
+] as const
+
+const CLOSE_SVG =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+
+function esc(text: string): string {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
 }
 
-/** 按界面语言取一半文案：日志只有中文与英文两版，其余语言读英文 */
 function pick(text: { zh: string; en: string }): string {
-  return locale() === 'zh' ? text.zh : text.en
+  return text?.zh ?? ''
+}
+
+function fmtDate(date?: string): string {
+  return esc(String(date ?? '').replace(/-/g, '.'))
+}
+
+function entryCount(release: ChangelogRelease): number {
+  return SECTIONS.reduce((sum, section) => sum + (release[section.key]?.length ?? 0), 0)
+}
+
+function entryLinks(entry: ChangelogEntry): string {
+  const parts: string[] = []
+  if (entry.issue !== undefined) {
+    parts.push(
+      `<a class="bz-chgn-lnk" href="https://github.com/yeshimei/bz-bill/issues/${entry.issue}" ` +
+        `target="_blank" rel="noopener">#${entry.issue}</a>`,
+    )
+  }
+  if (entry.qq !== undefined && entry.qq !== '') {
+    parts.push(`<a class="bz-chgn-lnk" href="${esc(entry.qq)}" target="_blank" rel="noopener">QQ 频道 ↗</a>`)
+  }
+  return parts.length === 0 ? '' : `<span class="bz-chgn-links">${parts.join('')}</span>`
+}
+
+function rowsHtml(list: readonly ChangelogEntry[] | undefined): string {
+  return (list ?? [])
+    .map(
+      (entry) =>
+        '<div class="bz-chgn-row">' +
+        `<span class="bz-chgn-k">${esc(pick(entry.domain))}</span>` +
+        `<span class="bz-chgn-t">${esc(pick(entry.text))}${entryLinks(entry)}</span>` +
+        '</div>',
+    )
+    .join('')
+}
+
+function groupsHtml(release: ChangelogRelease): string {
+  const out = SECTIONS.map((section) => {
+    const list = release[section.key] ?? []
+    if (list.length === 0) return ''
+    return (
+      '<section class="bz-chgn-grp">' +
+      `<div class="bz-chgn-grp-hd"><i class="${section.cls}"></i>${section.label}` +
+      `<span class="bz-chgn-grp-cnt">${list.length}</span></div>` +
+      rowsHtml(list) +
+      '</section>'
+    )
+  }).join('')
+  return out === '' ? '<div class="bz-chgn-empty">这一版没有记录。</div>' : out
+}
+
+function headHtml(release: ChangelogRelease, isNewest: boolean): string {
+  const total = entryCount(release)
+  const parts = SECTIONS.filter((section) => (release[section.key]?.length ?? 0) > 0).map(
+    (section) => `${section.label} ${release[section.key]?.length ?? 0}`,
+  )
+  const meta = [`共 ${total} 处改动`, ...parts].join('<span class="bz-chgn-sep"></span>')
+  return (
+    `<div class="bz-chgn-eyebrow">${isNewest ? '本次更新' : '历史版本'}</div>` +
+    `<h1 class="bz-chgn-ver">v${esc(release.version)}<small>${fmtDate(release.date)}</small></h1>` +
+    `<div class="bz-chgn-meta">${meta}</div>`
+  )
+}
+
+function railHtml(list: readonly ChangelogRelease[], active: number): string {
+  const items = list
+    .map(
+      (release, index) =>
+        `<button class="bz-chgn-v${index === active ? ' on' : ''}" type="button" data-i="${index}"` +
+        `${index === active ? ' aria-current="true"' : ''}>` +
+        `<span class="v">v${esc(release.version)}</span>` +
+        `<span class="d">${fmtDate(release.date)}</span>` +
+        `<span class="n">共 ${entryCount(release)} 处</span>` +
+        '</button>',
+    )
+    .join('')
+  return (
+    '<div class="bz-chgn-rail-hd"><b>版本历史</b>' +
+    `<span>${list.length} 版</span></div>` +
+    `<div class="bz-chgn-rail-list">${items}</div>`
+  )
+}
+
+function mobileHtml(list: readonly ChangelogRelease[]): string {
+  return list
+    .map((release, index) => {
+      const blocks = SECTIONS.map((section) => {
+        const items = release[section.key] ?? []
+        if (items.length === 0) return ''
+        return (
+          '<div class="bz-chgn-mblk">' +
+          `<div class="bz-chgn-mblk-t"><i class="${section.cls}"></i>${section.label}` +
+          `<span class="bz-chgn-mcnt">${items.length}</span></div>` +
+          items
+            .map(
+              (entry) =>
+                '<div class="bz-chgn-mit">' +
+                `<span class="bz-chgn-mdom">${esc(pick(entry.domain))}</span>` +
+                `<span class="bz-chgn-mtxt">${esc(pick(entry.text))}${entryLinks(entry)}</span>` +
+                '</div>',
+            )
+            .join('') +
+          '</div>'
+        )
+      }).join('')
+      return (
+        '<section class="bz-chgn-mrel">' +
+        '<div class="bz-chgn-mrel-hd">' +
+        `<span class="bz-chgn-mver">v${esc(release.version)}</span>` +
+        (index === 0 ? '<span class="bz-chgn-mcur">当前</span>' : '') +
+        `<span class="bz-chgn-mdate">${fmtDate(release.date)}</span>` +
+        '</div>' +
+        blocks +
+        '</section>'
+      )
+    })
+    .join('')
 }
 
 export class ChangelogModal extends Modal {
-  /** 打开时想定位的版本（从更新提示进来时给）；null = 只按最新在前铺开 */
   private readonly focusVersion: string | null
   private off: () => void = () => undefined
-  private listEl: HTMLElement | null = null
+  private releases: ChangelogRelease[] = []
+  private active = 0
+  private shell: HTMLElement | null = null
 
   constructor(app: App, opts: { version?: string } = {}) {
     super(app)
@@ -57,129 +175,100 @@ export class ChangelogModal extends Modal {
   }
 
   override onOpen(): void {
-    this.modalEl.addClass('bz-log-modal')
-    this.contentEl.addClass('bz-log')
-    this.render()
-    /* 日志变了只重画列表：抬头与页脚不动，用户正在读的那一段不会被顶走 */
-    this.off = onChangelogChange(() => this.renderList())
+    this.modalEl.addClass('bz-chg-note', 'bz-sp-skin')
+    this.modalEl.addClass('bz-overlay-popup')
+    this.contentEl.empty()
+    this.shell = document.createElement('div')
+    this.shell.className = 'bz-log-shell'
+    this.shell.innerHTML =
+      '<div class="bz-chgn bzs-chgn">' +
+      '<aside class="bz-chgn-rail"></aside>' +
+      '<main class="bz-chgn-pane">' +
+      '<div class="bz-chgn-hd"></div>' +
+      '<div class="bz-chgn-wrap">' +
+      '<div class="bz-chgn-fade-top"></div>' +
+      '<div class="bz-chgn-body"></div>' +
+      '<div class="bz-chgn-fade-bot"></div>' +
+      '</div>' +
+      '</main>' +
+      `<footer class="bz-chgn-ft"><span class="bz-chgn-grow"></span>${this.footerLinks()}</footer>` +
+      `<button class="bz-chgn-close" type="button" aria-label="关闭更新日志">${CLOSE_SVG}</button>` +
+      '</div>' +
+      '<div class="bz-chgn-m bzs-chgn-m">' +
+      '<div class="bz-chgn-mbar"><div class="bz-chgn-mtitle">更新日志</div>' +
+      `<button class="bz-chgn-close" type="button" aria-label="关闭更新日志">${CLOSE_SVG}</button>` +
+      '</div>' +
+      '<div class="bz-chgn-mpage"></div>' +
+      `<div class="bz-chgn-mtools">${this.footerLinks()}</div>` +
+      '</div>'
+
+    this.contentEl.appendChild(this.shell)
+    this.shell.querySelectorAll('.bz-chgn-close').forEach((button) => {
+      button.addEventListener('click', () => this.close())
+    })
+    this.shell.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement | null
+      const railButton = target?.closest<HTMLElement>('.bz-chgn-v')
+      if (railButton !== null && railButton !== undefined) {
+        this.active = Number(railButton.dataset.i ?? 0)
+        this.paint()
+        return
+      }
+      const act = target?.closest<HTMLElement>('[data-act]')?.dataset.act
+      if (act === 'repo') openExternalUrl(REPO_URL)
+      if (act === 'qq') void navigator.clipboard?.writeText(QQ_GROUP_NUMBER)
+      if (act === 'video') new TutorialModal(this.app).open()
+      if (act === 'donate') new SupportModal(this.app).open()
+    })
+
+    this.paint()
+    this.off = onChangelogChange(() => this.paint())
+    void refreshChangelog({ force: true }).then(() => this.paint())
+  }
+
+  private footerLinks(): string {
+    return (
+      `<button class="bz-chg-link" type="button" data-act="repo" title="GitHub 仓库">${ABOUT_ICONS.github}</button>` +
+      `<button class="bz-chg-link" type="button" data-act="qq" title="QQ 交流群 ${QQ_GROUP_NUMBER}">${ABOUT_ICONS.qq}</button>` +
+      `<button class="bz-chg-link" type="button" data-act="video" title="视频教程">${ABOUT_ICONS.bili}</button>` +
+      `<button class="bz-chg-link donate" type="button" data-act="donate" title="支持作者">${ABOUT_ICONS.heart}<span>支持作者</span></button>`
+    )
+  }
+
+  private paint(): void {
+    const shell = this.shell
+    if (shell === null || !shell.isConnected) return
+    const all = currentChangelog().filter((release) => entryCount(release) > 0)
+    this.releases = all
+    const focus = this.focusVersion ? pickReleaseFor(all, this.focusVersion) : null
+    const focusedIndex = focus ? all.indexOf(focus) : -1
+    if (focusedIndex >= 0) this.active = focusedIndex
+    if (this.active >= all.length) this.active = 0
+
+    const rail = shell.querySelector<HTMLElement>('.bz-chgn-rail')
+    const head = shell.querySelector<HTMLElement>('.bz-chgn-hd')
+    const body = shell.querySelector<HTMLElement>('.bz-chgn-body')
+    const mobile = shell.querySelector<HTMLElement>('.bz-chgn-mpage')
+    const status = changelogStatus()
+    const empty =
+      all.length === 0
+        ? status === 'loading'
+          ? '<div class="bz-chgn-empty">日志加载中…</div>'
+          : status === 'failed'
+            ? '<div class="bz-chgn-empty">日志没加载出来</div>'
+            : '<div class="bz-chgn-empty">还没有更新日志。</div>'
+        : ''
+
+    if (rail !== null) rail.innerHTML = all.length === 0 ? '' : railHtml(all, this.active)
+    if (head !== null) head.innerHTML = all.length === 0 ? '' : headHtml(all[this.active]!, this.active === 0)
+    if (body !== null) body.innerHTML = all.length === 0 ? empty : groupsHtml(all[this.active]!)
+    if (mobile !== null) mobile.innerHTML = all.length === 0 ? empty : mobileHtml(all)
   }
 
   override onClose(): void {
     this.off()
     this.off = () => undefined
+    this.shell = null
     this.contentEl.empty()
-  }
-
-  private render(): void {
-    const root = this.contentEl
-    root.empty()
-
-    const head = root.createDiv({ cls: 'bz-log-head' })
-    head.createDiv({ cls: 'bz-log-kicker', text: t('changelog.kicker') })
-    const releases = currentChangelog()
-    const version = this.focusVersion ?? releases[0]?.version ?? ''
-    /* 没有版本号时不再补一行「更新日志」当标题：kicker 已经是那四个字，
-       两行一样的字叠在一起，真机上看着像渲染错位。 */
-    if (version) head.createDiv({ cls: 'bz-log-title', text: `v${version}` })
-
-    this.listEl = root.createDiv({ cls: 'bz-log-list' })
-    this.renderList()
-
-    const foot = root.createDiv({ cls: 'bz-log-foot' })
-    button(foot, { label: t('changelog.close'), variant: 'accent', onClick: () => this.close() })
-
-    /* 每次打开都静默刷一次（force 绕过 60 秒节流；已有请求在飞时复用同一个）：
-       24 小时缓存过期后，用户打开这一窗就是想看最新的。失败不打扰，列表照旧。 */
-    void refreshChangelog({ force: true }).then(() => {
-      if (this.listEl?.isConnected) this.renderList()
-    })
-  }
-
-  /** 只重画列表区；按当前状态给四种样子 */
-  private renderList(): void {
-    const host = this.listEl
-    if (!host) return
-    host.empty()
-
-    const list = currentChangelog()
-    const status: ChangelogStatus = changelogStatus()
-
-    if (list.length === 0) {
-      if (status === 'loading') {
-        host.createDiv({ cls: 'bz-log-note', text: t('changelog.loading') })
-        return
-      }
-      if (status === 'failed') {
-        const box = host.createDiv({ cls: 'bz-log-note bz-log-note-failed' })
-        box.createSpan({ text: t('changelog.loadFailed') })
-        button(box, {
-          label: t('changelog.retry'),
-          size: 'sm',
-          onClick: () => {
-            host.empty()
-            host.createDiv({ cls: 'bz-log-note', text: t('changelog.loading') })
-            void refreshChangelog({ force: true }).then(() => this.renderList())
-          },
-        })
-        return
-      }
-      host.createDiv({ cls: 'bz-log-note', text: t('changelog.empty') })
-      return
-    }
-
-    /* 从更新提示进来时，把那一版挪到最前面：用户点「有新版本」就是想看它 */
-    const focused = this.focusVersion ? pickReleaseFor(list, this.focusVersion) : null
-    const ordered = focused ? [focused, ...list.filter((r) => r !== focused)] : list
-    for (const release of ordered) {
-      this.renderRelease(host, release, release === ordered[0])
-    }
-  }
-
-  private renderRelease(host: HTMLElement, release: ChangelogRelease, isFirst: boolean): void {
-    const box = host.createDiv({ cls: `bz-log-rel${isFirst ? ' is-first' : ''}` })
-
-    const head = box.createDiv({ cls: 'bz-log-rel-head' })
-    head.createSpan({ cls: 'bz-log-ver', text: `v${release.version}` })
-    const date = formatDate(release.date)
-    if (date) head.createSpan({ cls: 'bz-log-date', text: date })
-
-    this.renderSection(box, t('changelog.added'), release.added)
-    this.renderSection(box, t('changelog.improved'), release.improved)
-    this.renderSection(box, t('changelog.fixed'), release.fixed)
-  }
-
-  private renderSection(
-    host: HTMLElement,
-    label: string,
-    entries: ChangelogEntry[] | undefined,
-  ): void {
-    if (!entries || entries.length === 0) return
-    const section = host.createDiv({ cls: 'bz-log-sec' })
-    section.createDiv({ cls: 'bz-log-sec-label', text: label })
-    const list = section.createEl('ul', { cls: 'bz-log-items' })
-    for (const entry of entries) {
-      const item = list.createEl('li', { cls: 'bz-log-item' })
-      item.createSpan({ cls: 'bz-log-tag', text: pick(entry.domain) })
-      const body = item.createSpan({ cls: 'bz-log-text' })
-      body.appendText(pick(entry.text))
-      /* 只在有这个字段时才挂链接；地址在解析层已经过白名单，这里再核一次协议 */
-      if (entry.issue !== undefined) {
-        const link = body.createEl('button', {
-          cls: 'bz-log-link',
-          text: `#${entry.issue}`,
-        })
-        link.type = 'button'
-        link.addEventListener('click', () => {
-          openExternalUrl(`https://github.com/yeshimei/bz-bill/issues/${entry.issue}`)
-        })
-      }
-      if (entry.qq !== undefined && entry.qq) {
-        const link = body.createEl('button', { cls: 'bz-log-link', text: t('changelog.qq') })
-        link.type = 'button'
-        link.addEventListener('click', () => {
-          openExternalUrl(entry.qq as string)
-        })
-      }
-    }
   }
 }
