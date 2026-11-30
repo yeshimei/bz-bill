@@ -54,7 +54,19 @@ export interface LargestItem {
   categoryId?: string
 }
 
-export type AnomalyKind = 'amount_outlier' | 'category_spike' | 'merchant_concentration' | 'refund_unpaired'
+export type AnomalyKind =
+  // 基础版四类：确定性、一眼能懂
+  | 'amount_outlier'
+  | 'category_spike'
+  | 'merchant_concentration'
+  | 'refund_unpaired'
+  // 高级版再加六类（由 deep.ts 产出，不参与基础版摘要与 AI prompt）
+  | 'merchant_spike'
+  | 'weekend_heavy'
+  | 'reimbursement_overdue'
+  | 'same_day_burst'
+  | 'small_frequent'
+  | 'payday_splurge'
 
 export interface AnomalyItem {
   kind: AnomalyKind

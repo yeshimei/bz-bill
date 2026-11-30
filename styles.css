@@ -9778,3 +9778,585 @@ button.bz-year-month-enter {
 .bz-remember-quota.is-ok {
   color: var(--bz-accent);
 }
+
+/* ============================================================
+   分析页 · 高级版的八个维度
+   ------------------------------------------------------------
+   和下面那些条形图同一套纸：1px 边、无阴影、数字等宽。
+   两列只在 ≥900px 时成立，手机上全部纵排。
+   ============================================================ */
+
+.bz-pro-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.bz-pro-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 15px 17px 16px;
+  border: 1px solid var(--bz-line);
+  border-radius: 14px;
+  background: var(--bz-surface);
+  margin-bottom: 10px;
+}
+
+.bz-pro-grid > .bz-pro-card {
+  margin-bottom: 0;
+}
+
+.bz-pro-card.is-wide {
+  grid-column: 1 / -1;
+}
+
+.bz-pro-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.bz-pro-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--bz-ink);
+}
+
+.bz-pro-hint {
+  font-size: 11px;
+  color: var(--bz-faint);
+  white-space: nowrap;
+}
+
+.bz-pro-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bz-pro-kicker {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--bz-faint);
+}
+
+.bz-pro-desc {
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--bz-muted);
+}
+
+.bz-pro-note {
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--bz-muted);
+}
+
+/* ── 预测：通栏，左边数字右边参照 ── */
+.bz-pro-forecast {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  border: 1px solid var(--bz-line);
+  border-radius: 14px;
+  background: var(--bz-surface);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.bz-pro-forecast-main {
+  padding: 18px 20px;
+}
+
+.bz-pro-forecast-side {
+  padding: 18px 20px;
+  border-left: 1px solid var(--bz-line);
+  background: var(--bz-paper);
+}
+
+.bz-pro-big {
+  margin: 8px 0 6px;
+  font-size: 28px;
+  font-weight: 560;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--bz-ink);
+}
+
+.bz-pro-big small {
+  margin-left: 5px;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--bz-muted);
+}
+
+.bz-pro-side-num {
+  margin-top: 8px;
+  font-size: 20px;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--bz-ink);
+}
+
+.bz-pro-track {
+  position: relative;
+  height: 7px;
+  margin: 13px 0 7px;
+  border-radius: 999px;
+  background: var(--bz-paper-deep);
+  overflow: hidden;
+}
+
+.bz-pro-track-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: var(--bz-accent);
+}
+
+.bz-pro-scale {
+  font-size: 10.5px;
+  color: var(--bz-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 直方图 ── */
+.bz-pro-hist {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 104px;
+  padding-top: 4px;
+}
+
+.bz-pro-hist-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+}
+
+.bz-pro-hist-num {
+  font-size: 10.5px;
+  color: var(--bz-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-pro-hist-bar {
+  width: 100%;
+  border-radius: 4px 4px 2px 2px;
+  background: color-mix(in srgb, var(--bz-accent) 28%, transparent);
+}
+
+.bz-pro-axis {
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--bz-faint);
+}
+
+/* ── 指标三格 ── */
+.bz-pro-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bz-line);
+}
+
+.bz-pro-metric {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bz-pro-metric-label {
+  font-size: 10px;
+  color: var(--bz-faint);
+}
+
+.bz-pro-metric-value {
+  font-size: 14px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--bz-ink);
+}
+
+/* ── 集中度：一根堆积条 ── */
+.bz-pro-conc {
+  display: flex;
+  height: 32px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.bz-pro-conc-top {
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  background: var(--bz-accent);
+  color: var(--bz-paper);
+}
+
+.bz-pro-conc-rest {
+  flex: 1;
+  background: color-mix(in srgb, var(--bz-accent) 24%, transparent);
+}
+
+.bz-pro-legend {
+  display: flex;
+  gap: 14px;
+  font-size: 10.5px;
+  color: var(--bz-faint);
+}
+
+.bz-pro-legend > span::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--bz-accent) 30%, transparent);
+  vertical-align: 1px;
+}
+
+.bz-pro-legend > span.is-now::before {
+  background: var(--bz-accent);
+}
+
+/* ── 周内柱 ── */
+.bz-pro-dow {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 92px;
+}
+
+.bz-pro-dow-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 5px;
+  height: 100%;
+  text-align: center;
+}
+
+.bz-pro-dow-bar {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--bz-accent) 22%, transparent);
+  min-height: 3px;
+}
+
+.bz-pro-dow-col.is-peak .bz-pro-dow-bar {
+  background: var(--bz-accent);
+}
+
+.bz-pro-dow-label {
+  font-size: 9.5px;
+  color: var(--bz-faint);
+}
+
+.bz-pro-dow-col.is-peak .bz-pro-dow-label {
+  color: var(--bz-ink);
+  font-weight: 600;
+}
+
+/* ── 发薪日前后：两条横杠 ── */
+.bz-pro-pay-row {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  font-size: 11px;
+}
+
+.bz-pro-pay-label {
+  color: var(--bz-muted);
+}
+
+.bz-pro-pay-track {
+  height: 10px;
+  border-radius: 3px;
+  background: var(--bz-paper-deep);
+  overflow: hidden;
+}
+
+.bz-pro-pay-bar {
+  height: 100%;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--bz-accent) 38%, transparent);
+}
+
+.bz-pro-pay-row:last-of-type .bz-pro-pay-bar {
+  background: var(--bz-accent);
+}
+
+.bz-pro-pay-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--bz-ink);
+  white-space: nowrap;
+}
+
+/* ── 商户深度表 ── */
+.bz-pro-mtable {
+  display: grid;
+  gap: 0;
+}
+
+.bz-pro-mrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) 84px 84px 76px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--bz-line);
+}
+
+.bz-pro-mrow:last-child {
+  border-bottom: 0;
+}
+
+.bz-pro-mrow.is-head {
+  padding: 0 0 7px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--bz-faint);
+  border-bottom: 1px solid var(--bz-line);
+}
+
+.bz-pro-mname {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--bz-ink);
+}
+
+.bz-pro-msub {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--bz-faint);
+}
+
+.bz-pro-mnum {
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--bz-ink-2);
+}
+
+.bz-pro-mtrend {
+  text-align: right;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-pro-mtrend.is-up,
+.bz-pro-drift-delta.is-up {
+  color: var(--bz-warn);
+}
+
+.bz-pro-mtrend.is-down,
+.bz-pro-drift-delta.is-down {
+  color: var(--bz-accent);
+}
+
+.bz-pro-mtrend.is-flat,
+.bz-pro-drift-delta.is-flat {
+  color: var(--bz-faint);
+}
+
+.bz-pro-mtrend.is-new,
+.bz-pro-drift-delta.is-new {
+  color: var(--bz-info, var(--bz-accent));
+}
+
+/* ── 分类漂移 ── */
+.bz-pro-drift {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) 52px;
+  align-items: center;
+  gap: 9px;
+  font-size: 11.5px;
+}
+
+.bz-pro-drift-name {
+  color: var(--bz-ink);
+  font-weight: 500;
+}
+
+.bz-pro-drift-bars {
+  display: grid;
+  gap: 3px;
+}
+
+.bz-pro-drift-bar {
+  height: 6px;
+  border-radius: 2px;
+  background: var(--bz-paper-deep);
+  overflow: hidden;
+}
+
+.bz-pro-drift-bar > div {
+  height: 100%;
+  border-radius: 2px;
+}
+
+.bz-pro-drift-bar.is-before > div {
+  background: color-mix(in srgb, var(--bz-ink) 24%, transparent);
+}
+
+.bz-pro-drift-bar.is-now > div {
+  background: var(--bz-accent);
+}
+
+.bz-pro-drift-delta {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 报销账龄 ── */
+.bz-pro-aging {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) 74px;
+  align-items: center;
+  gap: 9px;
+  font-size: 11.5px;
+}
+
+.bz-pro-aging-label {
+  color: var(--bz-muted);
+}
+
+.bz-pro-aging-track {
+  height: 9px;
+  border-radius: 2px;
+  background: var(--bz-paper-deep);
+  overflow: hidden;
+}
+
+.bz-pro-aging-bar {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--bz-warn);
+}
+
+.bz-pro-aging-bar.is-week {
+  background: color-mix(in srgb, var(--bz-accent) 42%, transparent);
+}
+
+.bz-pro-aging-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--bz-ink);
+}
+
+/* ── 热力图：53 周 × 7 天 ── */
+.bz-pro-heat {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 10px);
+  gap: 3px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.bz-pro-heat-cell {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--bz-ink) 7%, transparent);
+}
+
+.bz-pro-heat-cell.is-l1 {
+  background: color-mix(in srgb, var(--bz-accent) 20%, transparent);
+}
+
+.bz-pro-heat-cell.is-l2 {
+  background: color-mix(in srgb, var(--bz-accent) 40%, transparent);
+}
+
+.bz-pro-heat-cell.is-l3 {
+  background: color-mix(in srgb, var(--bz-accent) 64%, transparent);
+}
+
+.bz-pro-heat-cell.is-l4 {
+  background: var(--bz-accent);
+}
+
+.bz-pro-heat-legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--bz-faint);
+}
+
+/* ── 未激活时的那一条 ── */
+.bz-pro-upsell {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--bz-line);
+  border-radius: 14px;
+  background: var(--bz-paper);
+}
+
+.bz-pro-upsell-text {
+  flex: 1;
+  min-width: 240px;
+}
+
+.bz-pro-upsell-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--bz-ink);
+}
+
+.bz-pro-upsell-desc {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--bz-muted);
+}
+
+/* ── 窄屏：全部纵排 ── */
+@media (max-width: 900px) {
+  .bz-pro-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bz-pro-forecast {
+    grid-template-columns: 1fr;
+  }
+
+  .bz-pro-forecast-side {
+    border-left: 0;
+    border-top: 1px solid var(--bz-line);
+  }
+
+  .bz-pro-mrow {
+    grid-template-columns: minmax(0, 1fr) 74px 66px;
+  }
+
+  .bz-pro-mrow > :nth-child(4) {
+    display: none;
+  }
+}

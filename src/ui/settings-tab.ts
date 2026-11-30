@@ -48,6 +48,7 @@ import { ModelPickerModal } from './model-picker-modal'
 import { folderLabel, pickFolder } from './folder-pick'
 import { renderAboutBar as renderReaderAboutBar } from './about-strip'
 
+
 /** 目录只给一个选择按钮：路径直接写在设置项的描述里，不给输入框。 */
 function folderSetting(
   container: HTMLElement,
@@ -146,6 +147,24 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         plugin.settings.defaultExportFormat = value as BzBillSettings['defaultExportFormat']
         await plugin.saveSettings()
       })
+    })
+
+  new Setting(general)
+    .setName(t('settings.payday.name'))
+    .setDesc(t('settings.payday.desc'))
+    .addText((text) => {
+      text.inputEl.type = 'number'
+      text.inputEl.min = '1'
+      text.inputEl.max = '31'
+      text
+        .setPlaceholder(t('settings.payday.placeholder'))
+        .setValue(plugin.settings.payday > 0 ? String(plugin.settings.payday) : '')
+        .onChange(async (value) => {
+          const day = Number(value)
+          // 留空 = 让分析页自己猜；填了就越界归到 1–31
+          plugin.settings.payday = Number.isFinite(day) && day >= 1 && day <= 31 ? Math.floor(day) : 0
+          await plugin.saveSettings()
+        })
     })
 
   new Setting(general)

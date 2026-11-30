@@ -10,16 +10,19 @@
 
 import { buildChartPayload } from '../core/chart'
 import { summarizeEntries } from '../core/insight'
+import { analyzeDeep, type DeepInsight, type MerchantDepthItem } from '../core/insight/deep'
 import { detectSubscriptions } from '../core/insight/subscriptions'
 import type { SubscriptionCadence } from '../core/insight/subscriptions'
 import type { InsightRange, InsightSummary } from '../core/insight'
 import type { Entry } from '../core/model/types'
 import { t, type MsgKey } from '../i18n/strings'
+import { can } from '../license/entitlement'
 import type BzBillPlugin from '../main'
 import { renderChart } from './chart'
 import { formatCents } from './format'
 import { button, createPage, emptyState, pageHead, section } from './kit'
 import { Pane, type ShellHost } from './pane'
+import { openUnlock } from './unlock-modal'
 
 type RangePreset = 'thisMonth' | 'lastMonth' | 'last30' | 'thisYear' | 'all' | 'custom'
 
@@ -146,7 +149,29 @@ export class InsightPane extends Pane {
     this.renderMerchants(page, summary)
     this.renderSubscriptions(page, all)
     this.renderFlow(page, summary)
-    this.renderAnomalies(page, summary)
+
+    // 高级版的八个维度：没激活就完全不算，省 CPU 也省内存
+    const payday = this.plugin.settings.payday
+    const deep = can('analysisDeep')
+      ? analyzeDeep(all, {
+          ...range,
+          now: new Date().toISOString(),
+          // 用户填了就照用，留空交给 core 从收入记录里猜
+          ...(payday > 0 ? { payday } : {}),
+        })
+      : null
+
+    // 「值得注意」：基础版 4 类，高级版多 6 类，同一个区块里连着读
+    this.renderAnomalies(page, summary, deep)
+
+    if (deep !== null) {
+      this.renderForecast(page, deep)
+      this.renderProPair(page, deep)
+      this.renderHeatmap(page, deep)
+    } else {
+      this.renderProUpsell(page)
+    }
+
     this.renderChatCta(page)
   }
 
@@ -324,7 +349,9 @@ export class InsightPane extends Pane {
   }
 
   private renderSubscriptions(page: HTMLElement, entries: Entry[]): void {
-    const items = detectSubscriptions(entries).slice(0, 8)
+    // 基础版只列最近扣过的三条；高级版给完整清单（含下次扣款日）
+    const limit = can('analysisDeep') ? 8 : 3
+    const items = detectSubscriptions(entries).slice(0, limit)
     const block = section(page, {
       title: t('insight.sub.title'),
       hint: t('insight.sub.hint'),
@@ -349,22 +376,415 @@ export class InsightPane extends Pane {
     }
   }
 
-  private renderAnomalies(page: HTMLElement, summary: InsightSummary): void {
+  private renderAnomalies(
+    page: HTMLElement,
+    summary: InsightSummary,
+    deep: DeepInsight | null,
+  ): void {
+    // 基础版四类 + 高级版六类，同一张清单读下来；不拆成两个区块，
+    // 用户不需要知道哪条是买的、哪条是送的
+    const items = [...summary.anomalies, ...(deep?.extraAnomalies ?? [])]
     const block = section(page, {
       title: t('insight.anomaly.title'),
-      hint: t('insight.anomaly.hint', { n: summary.anomalies.length }),
+      hint: t('insight.anomaly.hint', { n: items.length }),
     })
 
-    if (summary.anomalies.length === 0) {
+    if (items.length === 0) {
       block.createDiv({ cls: 'bz-muted', text: t('insight.anomaly.empty') })
       return
     }
 
-    for (const anomaly of summary.anomalies) {
+    for (const anomaly of items) {
       const row = block.createDiv({ cls: 'bz-anomaly' })
       row.createDiv({ cls: 'bz-anomaly-icon', text: '!' })
       row.createDiv({ cls: 'bz-anomaly-text', text: anomaly.text })
     }
+  }
+
+  // ============================================================
+  // 高级版：八个维度
+  // ============================================================
+
+  /** 卡的骨架：标题 + 右侧一句说明，正文交给调用方 */
+  private proCard(parent: HTMLElement, title: string, hint: string): HTMLElement {
+    const card = parent.createDiv({ cls: 'bz-pro-card' })
+    const head = card.createDiv({ cls: 'bz-pro-head' })
+    head.createDiv({ cls: 'bz-pro-title', text: title })
+    head.createDiv({ cls: 'bz-pro-hint', text: hint })
+    return card.createDiv({ cls: 'bz-pro-body' })
+  }
+
+  /** 没激活时的那一条：说清「还有八块」，不装作页面已经到底 */
+  private renderProUpsell(page: HTMLElement): void {
+    const box = page.createDiv({ cls: 'bz-pro-upsell' })
+    const text = box.createDiv({ cls: 'bz-pro-upsell-text' })
+    text.createDiv({ cls: 'bz-pro-upsell-title', text: t('insight.pro.title') })
+    text.createDiv({ cls: 'bz-pro-upsell-desc', text: t('insight.pro.desc') })
+    button(box, {
+      label: t('insight.pro.cta'),
+      onClick: () => openUnlock(this.plugin.app, 'forecast'),
+    })
+  }
+
+  private renderForecast(page: HTMLElement, deep: DeepInsight): void {
+    const forecast = deep.forecast
+    if (forecast === null) return
+
+    const wrap = page.createDiv({ cls: 'bz-pro-forecast' })
+    const main = wrap.createDiv({ cls: 'bz-pro-forecast-main' })
+    main.createDiv({
+      cls: 'bz-pro-kicker',
+      text: t('insight.forecast.hint', {
+        elapsed: forecast.daysElapsed,
+        total: forecast.daysInMonth,
+      }),
+    })
+
+    const big = main.createDiv({ cls: 'bz-pro-big' })
+    big.appendText(formatCents(forecast.projectedCents))
+    big.createEl('small', { text: t('insight.forecast.estimated') })
+
+    main.createDiv({
+      cls: 'bz-pro-desc',
+      text: t('insight.forecast.desc', {
+        elapsed: forecast.daysElapsed,
+        total: forecast.daysInMonth,
+        spent: formatCents(forecast.spentCents),
+      }),
+    })
+
+    const track = main.createDiv({ cls: 'bz-pro-track' })
+    const fill = track.createDiv({ cls: 'bz-pro-track-fill' })
+    fill.style.width = `${Math.min(100, Math.round((forecast.daysElapsed / forecast.daysInMonth) * 100))}%`
+    main.createDiv({
+      cls: 'bz-pro-scale',
+      text: t('insight.forecast.elapsed', { elapsed: forecast.daysElapsed }),
+    })
+
+    if (forecast.recentMedianCents !== undefined) {
+      const side = wrap.createDiv({ cls: 'bz-pro-forecast-side' })
+      side.createDiv({ cls: 'bz-pro-kicker', text: t('insight.forecast.median') })
+      side.createDiv({ cls: 'bz-pro-side-num', text: formatCents(forecast.recentMedianCents) })
+    }
+  }
+
+  /** 两列网格：前两行成对，商户深度通栏，最后一行再成对 */
+  private renderProPair(page: HTMLElement, deep: DeepInsight): void {
+    const grid = page.createDiv({ cls: 'bz-pro-grid' })
+    this.renderStructure(grid, deep)
+    this.renderConcentration(grid, deep)
+
+    const grid2 = page.createDiv({ cls: 'bz-pro-grid' })
+    this.renderRhythm(grid2, deep)
+    this.renderPayWindow(grid2, deep)
+
+    this.renderMerchantDepth(page, deep)
+
+    const grid3 = page.createDiv({ cls: 'bz-pro-grid' })
+    this.renderDrift(grid3, deep)
+    this.renderAging(grid3, deep)
+  }
+
+  private renderStructure(grid: HTMLElement, deep: DeepInsight): void {
+    const structure = deep.structure
+    const body = this.proCard(
+      grid,
+      t('insight.structure.title'),
+      t('insight.structure.hint', { n: structure.count }),
+    )
+
+    const chart = body.createDiv({ cls: 'bz-pro-hist' })
+    const max = Math.max(...structure.buckets, 1)
+    structure.buckets.forEach((count) => {
+      const col = chart.createDiv({ cls: 'bz-pro-hist-col' })
+      col.createDiv({ cls: 'bz-pro-hist-num', text: String(count) })
+      const bar = col.createDiv({ cls: 'bz-pro-hist-bar' })
+      bar.style.height = `${Math.max(3, Math.round((count / max) * 100))}%`
+    })
+    body.createDiv({ cls: 'bz-pro-axis', text: t('insight.structure.axis') })
+
+    const metrics = body.createDiv({ cls: 'bz-pro-metrics' })
+    const add = (label: string, value: string): void => {
+      const cell = metrics.createDiv({ cls: 'bz-pro-metric' })
+      cell.createDiv({ cls: 'bz-pro-metric-label', text: label })
+      cell.createDiv({ cls: 'bz-pro-metric-value', text: value })
+    }
+    add(t('insight.structure.median'), formatCents(structure.medianCents))
+    add(t('insight.structure.mean'), formatCents(structure.meanCents))
+    add(t('insight.structure.largest'), `${Math.round(structure.largestShare * 100)}%`)
+  }
+
+  private renderConcentration(grid: HTMLElement, deep: DeepInsight): void {
+    const conc = deep.concentration
+    const body = this.proCard(
+      grid,
+      t('insight.conc.title'),
+      t('insight.conc.hint', { n: conc.merchantCount }),
+    )
+
+    if (conc.merchantCount === 0) {
+      body.createDiv({ cls: 'bz-muted', text: t('insight.mdeep.empty') })
+      return
+    }
+
+    const track = body.createDiv({ cls: 'bz-pro-conc' })
+    const top = track.createDiv({ cls: 'bz-pro-conc-top' })
+    top.style.width = `${Math.round(conc.topShare * 100)}%`
+    top.setText(`${Math.round(conc.topShare * 100)}%`)
+    const rest = track.createDiv({ cls: 'bz-pro-conc-rest' })
+
+    const legend = body.createDiv({ cls: 'bz-pro-legend' })
+    legend.createSpan({ text: t('insight.conc.top', { n: conc.topCount }) })
+    legend.createSpan({ text: t('insight.conc.rest', { n: conc.merchantCount - conc.topCount }) })
+
+    const metrics = body.createDiv({ cls: 'bz-pro-metrics' })
+    const add = (label: string, value: string): void => {
+      const cell = metrics.createDiv({ cls: 'bz-pro-metric' })
+      cell.createDiv({ cls: 'bz-pro-metric-label', text: label })
+      cell.createDiv({ cls: 'bz-pro-metric-value', text: value })
+    }
+    add(t('insight.conc.largest'), `${Math.round(conc.largestShare * 100)}%`)
+    add(t('insight.conc.hhi'), conc.hhi.toFixed(2))
+  }
+
+  private weekdayLabel(index: number): string {
+    const keys: MsgKey[] = [
+      'insight.weekday.mon',
+      'insight.weekday.tue',
+      'insight.weekday.wed',
+      'insight.weekday.thu',
+      'insight.weekday.fri',
+      'insight.weekday.sat',
+      'insight.weekday.sun',
+    ]
+    const key = keys[index] ?? 'insight.weekday.mon'
+    return t(key)
+  }
+
+  private renderRhythm(grid: HTMLElement, deep: DeepInsight): void {
+    const rhythm = deep.rhythm
+    const body = this.proCard(
+      grid,
+      t('insight.rhythm.title'),
+      t('insight.rhythm.hint'),
+    )
+
+    const max = Math.max(...rhythm.byWeekday, 1)
+    const chart = body.createDiv({ cls: 'bz-pro-dow' })
+    rhythm.byWeekday.forEach((cents, index) => {
+      const col = chart.createDiv({
+        cls: `bz-pro-dow-col${rhythm.peakWeekday === index ? ' is-peak' : ''}`,
+      })
+      const bar = col.createDiv({ cls: 'bz-pro-dow-bar' })
+      bar.style.height = `${Math.max(3, Math.round((cents / max) * 100))}%`
+      col.createDiv({ cls: 'bz-pro-dow-label', text: this.weekdayLabel(index) })
+    })
+
+    if (rhythm.peakWeekday !== null) {
+      body.createDiv({
+        cls: 'bz-pro-note',
+        text: t('insight.rhythm.peak', { day: this.weekdayLabel(rhythm.peakWeekday) }),
+      })
+    }
+  }
+
+  private renderPayWindow(grid: HTMLElement, deep: DeepInsight): void {
+    const rhythm = deep.rhythm
+    const body = this.proCard(
+      grid,
+      t('insight.pay.title'),
+      rhythm.payday !== undefined ? t('insight.pay.hint', { day: rhythm.payday }) : '',
+    )
+
+    const before = rhythm.before
+    const after = rhythm.after
+    if (before === undefined || after === undefined) {
+      body.createDiv({ cls: 'bz-muted', text: t('insight.pay.none') })
+      return
+    }
+
+    const rows: { label: string; window: typeof before }[] = [
+      { label: t('insight.pay.before'), window: before },
+      { label: t('insight.pay.after'), window: after },
+    ]
+    const max = Math.max(before.perDayCents, after.perDayCents, 1)
+
+    for (const row of rows) {
+      const line = body.createDiv({ cls: 'bz-pro-pay-row' })
+      line.createDiv({ cls: 'bz-pro-pay-label', text: row.label })
+      const track = line.createDiv({ cls: 'bz-pro-pay-track' })
+      const bar = track.createDiv({ cls: 'bz-pro-pay-bar' })
+      bar.style.width = `${Math.max(2, Math.round((row.window.perDayCents / max) * 100))}%`
+      line.createDiv({
+        cls: 'bz-pro-pay-value',
+        text: t('insight.pay.perDay', { amount: formatCents(row.window.perDayCents) }),
+      })
+    }
+
+    if (before.perDayCents > 0 && after.perDayCents > 0) {
+      body.createDiv({
+        cls: 'bz-pro-note',
+        text: t('insight.pay.ratio', { ratio: (after.perDayCents / before.perDayCents).toFixed(1) }),
+      })
+    }
+  }
+
+  private trendText(item: MerchantDepthItem): { text: string; cls: string } {
+    if (item.trend === 'new') return { text: t('insight.mdeep.new'), cls: 'is-new' }
+    if (item.trend === 'up') {
+      return { text: t('insight.mdeep.up', { n: item.count - item.previousCount }), cls: 'is-up' }
+    }
+    if (item.trend === 'down') {
+      return { text: t('insight.mdeep.down', { n: item.previousCount - item.count }), cls: 'is-down' }
+    }
+    return { text: t('insight.mdeep.flat'), cls: 'is-flat' }
+  }
+
+  private renderMerchantDepth(page: HTMLElement, deep: DeepInsight): void {
+    const items = deep.merchantDepth.slice(0, 6)
+    const body = this.proCard(page, t('insight.mdeep.title'), t('insight.mdeep.hint'))
+    // 通栏卡：标题栏在 proCard 里，这里把卡片撑满一行
+    body.parentElement?.addClass('is-wide')
+
+    if (items.length === 0) {
+      body.createDiv({ cls: 'bz-muted', text: t('insight.mdeep.empty') })
+      return
+    }
+
+    const table = body.createDiv({ cls: 'bz-pro-mtable' })
+    const head = table.createDiv({ cls: 'bz-pro-mrow is-head' })
+    head.createDiv({ text: '' })
+    head.createDiv({ text: t('insight.mdeep.count', { n: '' }).trim() })
+    head.createDiv({ text: t('insight.structure.mean') })
+    head.createDiv({ text: t('insight.mdeep.hint') })
+
+    for (const item of items) {
+      const row = table.createDiv({ cls: 'bz-pro-mrow' })
+      const name = row.createDiv({ cls: 'bz-pro-mname' })
+      name.createDiv({ text: item.merchant })
+      const meta: string[] = [t('insight.mdeep.count', { n: item.count })]
+      if (item.medianGapDays !== null) {
+        meta.push(t('insight.mdeep.gap', { days: item.medianGapDays }))
+      } else {
+        meta.push(t('insight.mdeep.once'))
+      }
+      name.createDiv({ cls: 'bz-pro-msub', text: meta.join(' · ') })
+      row.createDiv({ cls: 'bz-pro-mnum', text: formatCents(item.totalCents) })
+      row.createDiv({ cls: 'bz-pro-mnum', text: formatCents(item.avgCents) })
+      const trend = this.trendText(item)
+      row.createDiv({ cls: `bz-pro-mtrend ${trend.cls}`, text: trend.text })
+    }
+  }
+
+  private renderDrift(grid: HTMLElement, deep: DeepInsight): void {
+    const body = this.proCard(grid, t('insight.drift.title'), t('insight.drift.hint'))
+    const items = deep.drift.slice(0, 5)
+
+    if (items.length === 0) {
+      body.createDiv({ cls: 'bz-muted', text: t('insight.drift.empty') })
+      return
+    }
+
+    const max = Math.max(...items.map((item) => Math.max(item.nowCents, item.beforeCents)), 1)
+    for (const item of items) {
+      const row = body.createDiv({ cls: 'bz-pro-drift' })
+      row.createDiv({
+        cls: 'bz-pro-drift-name',
+        text: this.plugin.categoryById(item.categoryId)?.name ?? item.categoryId,
+      })
+      const bars = row.createDiv({ cls: 'bz-pro-drift-bars' })
+      const before = bars.createDiv({ cls: 'bz-pro-drift-bar is-before' })
+      const beforeFill = before.createDiv()
+      beforeFill.style.width = `${Math.round((item.beforeCents / max) * 100)}%`
+      const now = bars.createDiv({ cls: 'bz-pro-drift-bar is-now' })
+      const nowFill = now.createDiv()
+      nowFill.style.width = `${Math.round((item.nowCents / max) * 100)}%`
+
+      const delta = row.createDiv({ cls: 'bz-pro-drift-delta' })
+      if (item.ratio === null) {
+        delta.setText(t('insight.drift.new'))
+        delta.addClass('is-new')
+      } else {
+        const percent = Math.round(item.ratio * 100)
+        delta.setText(`${percent > 0 ? '+' : ''}${percent}%`)
+        delta.addClass(percent > 0 ? 'is-up' : percent < 0 ? 'is-down' : 'is-flat')
+      }
+    }
+
+    const legend = body.createDiv({ cls: 'bz-pro-legend' })
+    legend.createSpan({ cls: 'is-before', text: t('insight.drift.legendBefore') })
+    legend.createSpan({ cls: 'is-now', text: t('insight.drift.legendNow') })
+  }
+
+  private renderAging(grid: HTMLElement, deep: DeepInsight): void {
+    const aging = deep.aging
+    const body = this.proCard(
+      grid,
+      t('insight.aging.title'),
+      aging.count > 0
+        ? t('insight.aging.hint', { n: aging.count, amount: formatCents(aging.totalCents) })
+        : '',
+    )
+
+    if (aging.count === 0) {
+      body.createDiv({ cls: 'bz-muted', text: t('insight.aging.empty') })
+      return
+    }
+
+    const labels: Record<string, string> = {
+      week: t('insight.aging.week'),
+      month: t('insight.aging.month'),
+      older: t('insight.aging.older'),
+    }
+    const max = Math.max(...aging.buckets.map((bucket) => bucket.cents), 1)
+
+    for (const bucket of aging.buckets) {
+      const row = body.createDiv({ cls: 'bz-pro-aging' })
+      row.createDiv({ cls: 'bz-pro-aging-label', text: labels[bucket.key] ?? bucket.key })
+      const track = row.createDiv({ cls: 'bz-pro-aging-track' })
+      const bar = track.createDiv({ cls: `bz-pro-aging-bar is-${bucket.key}` })
+      bar.style.width = `${Math.max(0, Math.round((bucket.cents / max) * 100))}%`
+      row.createDiv({ cls: 'bz-pro-aging-val', text: formatCents(bucket.cents) })
+    }
+
+    body.createDiv({
+      cls: 'bz-pro-note',
+      text: t('insight.aging.oldest', { days: aging.oldestDays }),
+    })
+  }
+
+  private renderHeatmap(page: HTMLElement, deep: DeepInsight): void {
+    const heat = deep.heatmap
+    const body = this.proCard(
+      page,
+      t('insight.heat.title'),
+      t('insight.heat.hint', { from: heat.from, to: heat.to }),
+    )
+    body.parentElement?.addClass('is-wide')
+
+    const max = Math.max(...heat.cells.map((cell) => cell.cents), 1)
+    const wrap = body.createDiv({ cls: 'bz-pro-heat' })
+    for (const cell of heat.cells) {
+      const level =
+        cell.cents === 0
+          ? 0
+          : cell.cents < max * 0.25
+            ? 1
+            : cell.cents < max * 0.5
+              ? 2
+              : cell.cents < max * 0.8
+                ? 3
+                : 4
+      const box = wrap.createDiv({ cls: `bz-pro-heat-cell is-l${level}` })
+      box.setAttribute('title', `${cell.date} · ${formatCents(cell.cents)}`)
+    }
+
+    const legend = body.createDiv({ cls: 'bz-pro-heat-legend' })
+    legend.createSpan({ text: t('insight.heat.less') })
+    for (let level = 0; level <= 4; level += 1) {
+      legend.createDiv({ cls: `bz-pro-heat-cell is-l${level}` })
+    }
+    legend.createSpan({ text: t('insight.heat.more') })
   }
 
   // ============================================================
