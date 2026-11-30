@@ -187,6 +187,7 @@ function toolbarHtml(): string {
   const chev = '<i class="bzs-chgn-mini-chev" aria-hidden="true">›</i>'
   const doc = currentRoadmapDoc()
   const stats = billStats(doc)
+  const patrons = stats?.patrons ?? currentPatrons().length
   const roadmapCount = billRoadmap(doc).reduce((sum, theme) => sum + theme.items.length, 0)
   const featureCount = billFeedback(doc, 'feature').length
   const bugCount = billFeedback(doc, 'bug').length
@@ -194,8 +195,8 @@ function toolbarHtml(): string {
     '<div class="bzs-chgn-topbar"><div class="bzs-chgn-toolbar">' +
     '<div class="bzs-chgn-mini" data-stats>' +
     `<button class="bzs-chgn-mini-stat reward" type="button" data-stat="reward">${STAT_HEART}<b>${stats?.reward ?? 0}</b><span>打赏</span>${chev}</button>` +
-    `<button class="bzs-chgn-mini-stat sponsor" type="button" data-stat="pro">${STAT_STAR}<b>${stats?.pro ?? 0}</b><span>高级用户</span>${chev}</button>` +
-    `<button class="bzs-chgn-mini-stat sponsor" type="button" data-stat="patrons">${STAT_SHIELD}<b>${stats?.patrons ?? currentPatrons().length}</b><span>赞助人</span>${chev}</button>` +
+    `<button class="bzs-chgn-mini-stat sponsor" type="button" data-stat="pro">${STAT_STAR}<b>${patrons}</b><span>高级用户</span>${chev}</button>` +
+    `<button class="bzs-chgn-mini-stat sponsor" type="button" data-stat="patrons">${STAT_SHIELD}<b>${patrons}</b><span>赞助人</span>${chev}</button>` +
     '</div>' +
     '<div class="bzs-chgn-tools" data-tools>' +
     `<button class="bzs-chgn-toolbtn bzs-chgn-rm-roadmap" type="button" data-view-btn="roadmap">${TOOL_ICON}<b>路线图</b><span class="bzs-chgn-tooln">${roadmapCount}</span></button>` +
@@ -334,12 +335,9 @@ export class ChangelogModal extends Modal {
         return
       }
       const stat = target?.closest<HTMLElement>('[data-stat]')?.dataset.stat
-      if (stat === 'reward' || stat === 'patrons') {
+      // 三张卡说的都是「给过钱的人」：高级用户在账单里就是赞助人，点开同一份名单
+      if (stat === 'reward' || stat === 'patrons' || stat === 'pro') {
         new SupportModal(this.app).open()
-        return
-      }
-      if (stat === 'pro') {
-        openExternalUrl(REPO_URL)
         return
       }
       const act = target?.closest<HTMLElement>('[data-act]')?.dataset.act

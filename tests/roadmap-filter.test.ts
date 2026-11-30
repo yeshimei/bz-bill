@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { billFeedback, billRoadmap } from '../src/data/roadmap-filter'
+import { billFeedback, billRoadmap, billStats } from '../src/data/roadmap-filter'
 
 const doc = {
   roadmap: [
@@ -46,5 +46,16 @@ describe('路线图与反馈只取 bill 自己的内容', () => {
   it('数据形状不对时给空列表，不抛错', () => {
     expect(billRoadmap(null)).toEqual([])
     expect(billFeedback({}, 'bug')).toEqual([])
+  })
+})
+
+describe('统计卡人数', () => {
+  it('高级用户没有自己的数据，跟赞助人数对齐', () => {
+    const shared = { stats: { reward: 6, pro: 78, patrons: 24 } }
+    expect(billStats(shared)).toEqual({ reward: 6, pro: 24, patrons: 24 })
+  })
+
+  it('没有在线统计时给 null，界面自己兜底', () => {
+    expect(billStats({ stats: undefined })).toBeNull()
   })
 })
