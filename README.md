@@ -1,8 +1,8 @@
 <div align="center">
   <img src="docs/images/mark.svg" width="76" height="76" alt="">
   <h1>bz bill</h1>
-  <p><b>bz bill 用 AI 清账，更快、更准，看清自己的钱。</b><br>
-  <sub>AI 认商户、标分歧，本地定案；AI 对话给建议，收支一眼掌握；付款截图粘贴即记。</sub></p>
+  <p><b>AI 记账本，更快、更准，更懂你。</b><br>
+  <sub>认商户、标注分歧、给建议、截图速记，收支、分类、订阅与异常全掌握。</sub></p>
 
   <p>
     <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.5.0-1d5b4b?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.5.0+"></a>
@@ -228,8 +228,8 @@ node esbuild.config.mjs production
   <img src="docs/images/mark.svg" width="56" height="56" alt="">
 </p>
 
-<p align="center"><b>bz bill cleans your ledger with AI — faster, sharper, clearer.</b><br>
-<sub>AI sorts and flags, local code writes; chat turns your numbers into advice; paste a screenshot to add an entry.</sub></p>
+<p align="center"><b>An AI ledger — faster, sharper, more in tune with you.</b><br>
+<sub>Merchants recognized, disagreements flagged, advice on hand, screenshots captured in seconds; spending, categories, subscriptions and anomalies all in view.</sub></p>
 
 ### Installation
 
