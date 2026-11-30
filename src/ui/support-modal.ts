@@ -1,13 +1,20 @@
 /**
- * 支持作者弹窗 —— 与 bz Reader 的赞赏窗同一张「纸」。
+ * 支持作者弹窗 —— 跟更新日志弹窗同一族，不再是一张米黄信笺。
  *
- * 版式（米白纸、金色、题赠、赞赏码、成为赞助人 / 给个 Star、倒排留名名单、
- * 底部金弧）逐项照 Reader 的 core/reward-dialog.ts + reward-dialog.css；
- * 只有仓库链接按本插件换成 bz-bill。
+ * 2026-11-30 用户定：底色跟随面板皮肤（--sp-panel），字用系统无衬线，强调色
+ * 用本插件的橙；结构与 Reader 的 support-dialog 一致（眉标 / 一句实话 /
+ * 赞赏码 / 成为赞助人 · 给个 Star / 倒排留名名单 / 页脚）。
+ *
+ * 与 Reader 同一口径（同日）：微信赞赏码是中文生态，只在简体中文界面出现；
+ * 英文界面只有「支持作者 · 给个 Star」两个出口，赞助走国际店。
+ *
+ * 关闭钮只留自绘的那一颗：宿主 Modal 自带右上角 ×，两颗叠在一起像出了 bug，
+ * 这里隐藏原生的（样式见 styles.css 的 .modal.bz-rw-modal .modal-close-button）。
  */
 
 import { Modal, type App } from 'obsidian'
 
+import { REPO_URL, formatRewardDate, openExternalUrl, purchaseUrl } from '../data/links'
 import {
   currentPatrons,
   onPatronsChange,
@@ -16,14 +23,9 @@ import {
   type Patron,
   type PatronsStatus,
 } from '../data/patrons'
-import { REPO_URL, SPONSOR_URL, formatRewardDate, openExternalUrl } from '../data/links'
+import { isChineseUI, t } from '../i18n/strings'
 import rewardCodeUrl from './assets/reward-code.png'
-
-const FOOT_ARC =
-  '<svg viewBox="0 0 520 64" preserveAspectRatio="none" aria-hidden="true">' +
-  '<path d="M0,27 C140,0 380,0 520,27 L520,64 L0,64 Z" fill="#f3e8cf"/>' +
-  '<path d="M0,27 C140,0 380,0 520,27" fill="none" stroke="rgba(189,148,64,.3)" stroke-width="0.7"/>' +
-  '</svg>'
+import { trackModal } from './modal-registry'
 
 function escapeHtml(text: string): string {
   return String(text)
@@ -44,7 +46,7 @@ function renderList(names: readonly Patron[], status: PatronsStatus): HTMLElemen
         const amt =
           typeof it.amount === 'number'
             ? `<span class="bz-rw-amt"><i>¥</i>${it.amount}</span>`
-            : '<span class="bz-rw-amt bz-rw-amt-text">赞助人</span>'
+            : `<span class="bz-rw-amt bz-rw-amt-text">${escapeHtml(t('support.amountPatron'))}</span>`
         return `<li>
           <div class="bz-rw-no">${no}</div>
           <div>
@@ -66,17 +68,17 @@ function renderList(names: readonly Patron[], status: PatronsStatus): HTMLElemen
   const p = document.createElement('p')
   p.textContent =
     status === 'loading'
-      ? '名单加载中…'
+      ? t('support.loading')
       : status === 'failed'
-        ? '名单没加载出来'
-        : '还没有人打赏。'
+        ? t('support.loadFailed')
+        : t('support.empty')
   note.appendChild(p)
   if (status === 'failed') {
     const retry = document.createElement('button')
     retry.type = 'button'
     retry.className = 'bz-rw-retry'
     retry.dataset.role = 'rwretry'
-    retry.textContent = '重试'
+    retry.textContent = t('support.retry')
     note.appendChild(retry)
   }
   return note
@@ -91,17 +93,25 @@ export class SupportModal extends Modal {
     super(app)
   }
 
+  /** 卸载登记（见 ui/modal-registry）：插件禁用 / 重载时统一关掉 */
+  private untrack: () => void = () => undefined
+
   override onOpen(): void {
+    this.untrack = trackModal(this)
     this.modalEl.addClass('bz-rw-modal')
     this.modalEl.addClass('bz-overlay-popup')
+    /* 面板皮肤作用域：--sp-* 只挂在 .bz-sp-* 上，不进来就取不到，
+       整张纸会退回样式里那些硬编码兜底色。 */
+    this.modalEl.addClass('bz-sp-skin')
 
+    const zh = isChineseUI()
     const root = document.createElement('div')
     root.className = 'bz-rw'
 
     const close = document.createElement('button')
     close.className = 'bz-rw-close'
     close.type = 'button'
-    close.setAttribute('aria-label', '关闭')
+    close.setAttribute('aria-label', t('support.close'))
     close.innerHTML =
       '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" ' +
       'stroke-width="1.3" stroke-linecap="round"><path d="M1 1l11 11M12 1L1 12"/></svg>'
@@ -111,38 +121,43 @@ export class SupportModal extends Modal {
     const head = document.createElement('div')
     head.className = 'bz-rw-head'
     head.innerHTML =
-      '<div class="bz-rw-kicker">支持作者</div>' +
-      '<p class="bz-rw-lead">这个插件和这些教程都是一个人在做。</p>'
+      `<div class="bz-rw-kicker">${escapeHtml(t('support.title'))}</div>` +
+      `<p class="bz-rw-lead">${escapeHtml(t('support.lead'))}</p>`
     root.appendChild(head)
 
     const code = document.createElement('div')
     code.className = 'bz-rw-code'
-    const box = document.createElement('div')
-    box.className = 'bz-rw-code-box'
-    const img = document.createElement('img')
-    img.src = rewardCodeUrl
-    img.alt = '微信赞赏码'
-    box.appendChild(img)
-    code.appendChild(box)
-    const ways = document.createElement('p')
-    ways.className = 'bz-rw-ways'
-    ways.textContent = '微信扫码'
-    code.appendChild(ways)
+    /* 赞赏码与扫码说明是中文生态：英文界面整块不出现，只留两个出口 */
+    if (zh) {
+      const box = document.createElement('div')
+      box.className = 'bz-rw-code-box'
+      const img = document.createElement('img')
+      img.src = rewardCodeUrl
+      img.alt = t('support.codeAlt')
+      box.appendChild(img)
+      code.appendChild(box)
+      const ways = document.createElement('p')
+      ways.className = 'bz-rw-ways'
+      ways.textContent = t('support.ways')
+      code.appendChild(ways)
+    }
 
     const exits = document.createElement('p')
     exits.className = 'bz-rw-exits'
     const sponsor = document.createElement('button')
     sponsor.type = 'button'
     sponsor.className = 'bz-rw-sponsor-link'
-    sponsor.textContent = '成为赞助人'
-    sponsor.addEventListener('click', () => openExternalUrl(SPONSOR_URL))
+    /* 中文是「成为赞助人」；非中文合并成「支持作者」（与 Reader 一致），
+       按钮文案用 support.title，八种语言都有正式翻译。 */
+    sponsor.textContent = zh ? t('support.sponsor') : t('support.title')
+    sponsor.addEventListener('click', () => openExternalUrl(purchaseUrl()))
     const sep = document.createElement('span')
     sep.className = 'bz-rw-exit-sep'
     sep.textContent = '·'
     const star = document.createElement('button')
     star.type = 'button'
     star.className = 'bz-rw-sponsor-link'
-    star.textContent = '给个 Star'
+    star.textContent = t('support.star')
     star.addEventListener('click', () => openExternalUrl(REPO_URL))
     exits.append(sponsor, sep, star)
     code.appendChild(exits)
@@ -153,7 +168,7 @@ export class SupportModal extends Modal {
     list.dataset.role = 'rwlist'
     const listHead = document.createElement('div')
     listHead.className = 'bz-rw-list-hd'
-    listHead.createSpan({ text: '支持者' })
+    listHead.createSpan({ text: t('support.list') })
     this.countEl = listHead.createSpan({ cls: 'bz-rw-list-count', text: String(currentPatrons().length) })
     list.appendChild(listHead)
     this.listEl = document.createElement('div')
@@ -163,11 +178,11 @@ export class SupportModal extends Modal {
 
     const foot = document.createElement('div')
     foot.className = 'bz-rw-foot'
-    foot.createSpan({ cls: 'bz-rw-foot-note', text: '打赏后会出现在这份名单里。' })
+    foot.createSpan({ cls: 'bz-rw-foot-note', text: t('support.note') })
     const done = document.createElement('button')
     done.type = 'button'
     done.className = 'bz-rw-done'
-    done.textContent = '知道了'
+    done.textContent = t('support.done')
     done.addEventListener('click', () => this.close())
     foot.appendChild(done)
     root.appendChild(foot)
@@ -190,6 +205,8 @@ export class SupportModal extends Modal {
   }
 
   override onClose(): void {
+    this.untrack()
+    this.untrack = () => undefined
     this.off()
     this.off = () => undefined
     this.listEl = null

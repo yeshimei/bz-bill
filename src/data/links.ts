@@ -6,8 +6,32 @@
  * 才会交给系统浏览器。移动端没有 electron，退回 `window.open` 就对了。
  */
 
+import { isChineseUI } from '../i18n/strings'
+
 /** 赞助店（链动小铺）：简中界面「支持作者」的去处 */
 export const SPONSOR_URL = 'https://wzyp.cn/shop/IFCEI5I3'
+
+/**
+ * 国际店（Creem）：非简体中文界面的「购买 / 支持作者」去处。
+ *
+ * 与 bz Reader 同一家店——三个插件共用一份商品与激活码体系，链接改了
+ * 只改这里。国内店铺收微信 / 支付宝，海外用户打不开，不能让他们点进去。
+ */
+export const PURCHASE_URL_INTL = 'https://www.creem.io/stores/baizai'
+
+/** 按界面语言选店：简中走国内赞助店，其余语言走国际店 */
+export function purchaseUrl(): string {
+  return isChineseUI() ? SPONSOR_URL : PURCHASE_URL_INTL
+}
+
+/**
+ * QQ 交流群号。
+ *
+ * 放在链接层而不是关于条里：更新日志页脚也要用，而那两个模块都 import
+ * 了 obsidian（Modal / Notice），纯渲染的测试不该被连带拉起来。
+ * QQ 群只在中文界面出现（见 `changelog-html` 的页脚渲染）。
+ */
+export const QQ_GROUP_NUMBER = '1130883117'
 
 /** 仓库地址：「给个 Star」与「去 GitHub 下载」共用 */
 export const REPO_URL = 'https://github.com/yeshimei/bz-bill'

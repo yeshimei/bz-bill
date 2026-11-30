@@ -39,6 +39,8 @@ export type IconName =
   | 'chevron-down'
   | 'clock'
   | 'more'
+  | 'star'
+  | 'heart'
 
 const ICONS: Record<IconName, string> = {
   receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
@@ -66,6 +68,10 @@ const ICONS: Record<IconName, string> = {
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   // 三个点用极短线段画：fill 是 none，实心圆点会看不见
   more: '<path d="M5.5 12h.01M12 12h.01M18.5 12h.01"/>',
+  // 统计卡二次确认用（高级用户 / 赞助人），与 Reader 的两颗同形
+  star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9L12 3Z"/>',
+  heart:
+    '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/>',
 }
 
 /** 往宿主里塞一个 24 网格、1.7 描边的图标 */

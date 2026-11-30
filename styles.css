@@ -7870,6 +7870,11 @@ button.bz-year-month-enter {
 .bz-chgn-t { font-size: 13.5px; line-height: 1.68; color: var(--sp-ink); }
 
 
+/* 英文界面的域名更长（Deduplication / Three-way review）：74px 会截成省略号。
+   只放宽英文，中文列宽保持 Reader 的 74px。 */
+.bz-log-shell[data-locale="en"] .bz-chgn-row { grid-template-columns: 104px 1fr; }
+
+
 .bz-chgn-empty { padding: 30px 0; font-size: 12.5px; color: var(--sp-ink-3); }
 
 
@@ -7898,8 +7903,10 @@ button.bz-year-month-enter {
 
 
 @media (max-width: 768px) {
-  /* 真全屏（与手册弹窗同口径）：满屏再套圆角描边会显脏 */
-  .bz-overlay-popup.bz-chg-note {
+  /* 真全屏（与手册弹窗同口径）：满屏再套圆角描边会显脏。
+     特异性要压过文末那条 `.modal.bz-chg-note` 的桌面尺寸（同权重时它靠后，
+     结果手机上拿到 1080×744 的居中卡，四周一圈留白、顶栏悬在半空）。 */
+  .modal.bz-overlay-popup.bz-chg-note {
     top: 0;
     left: 0;
     transform: none;
@@ -8041,6 +8048,15 @@ button.bz-year-month-enter {
     text-overflow: ellipsis;
   }
   .bz-chgn-mtxt { flex: 1; min-width: 0; font-size: 14px; line-height: 1.65; color: var(--sp-ink); }
+  /* 英文域名一整词更长（Deduplication / Three-way review）：70px 窄列放不下。
+     英文改成域名一行、正文一行，中文保持原来的左右两列。 */
+  .bz-log-shell[data-locale="en"] .bz-chgn-mit { flex-direction: column; gap: 2px; }
+  .bz-log-shell[data-locale="en"] .bz-chgn-mdom {
+    width: auto;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
   /* 入口图标：手机上一滚页脚就没了，沿用老日志页的右下浮动条。
      底距必须抬出系统手势区——只算 14px 时整条压在 Android 手势导航 / iOS home indicator
      上，触摸被系统先吃掉：四个按钮全哑，连本地打赏弹窗都不响应（2026-11-02 真机）。
@@ -8085,25 +8101,31 @@ button.bz-year-month-enter {
 .bzs-chgn-m[data-view="feature"] .bz-chgn-mpage,
 .bzs-chgn-m[data-view="bug"] .bz-chgn-mpage{display:none}
 /* ============================================================
- * bz · 赞赏弹窗样式（core/reward-dialog.css）
+ * bz bill · 支持作者弹窗（src/ui/support-modal.ts）
  *
- * 一比一来自 `.scratch/reward/empty.html` 定稿：米白纸、金色、衬线题赠、
- * 信笺横线空态、底部金弧落款。**这里刻意不消费 --bz-* 设计 token**——
- * 它不是通用组件，是一张「纸」，明暗主题下都保持纸的样子；
- * 唯一的例外是弹窗壳的外形（圆角/投影）与 Obsidian 遮罩的层叠关系。
+ * 2026-11-30 用户定：**不再是一张米黄信笺**。底色直接吃宿主的
+ * `--background-primary`（亮色就是 Obsidian 的白、暗色跟着主题走），
+ * 文字与描边也全部走宿主 token；只有强调色留本插件的橙——版式是账单的，
+ * 底色是宿主的，不是一张纸。
  *
- * 变量全部挂在 .bz-overlay-popup.bz-rw-modal 作用域内（--rw-*），不外泄。
+ * 为什么不挂 --sp-panel：那套皮肤亮色是 #fffcf6，肉眼仍是暖白/米黄，
+ * 和阅读面板放一起能看出来。弹窗是浮在宿主界面上的，就该和宿主同色。
  * ============================================================ */
 
 .bz-overlay-popup.bz-rw-modal {
-  --rw-paper: #fcf9f3;
-  --rw-ink: #26221d;
-  --rw-ink-soft: #453f36;
-  --rw-faint: #a89e8b;
-  --rw-line: #ebe2cf;
-  --rw-gold: #bd9440;
-  --rw-gold-deep: #9c7a30;
-  --rw-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", SimSun, serif;
+  --rw-paper: var(--background-primary, #ffffff);
+  --rw-ink: var(--text-normal, #1f1f23);
+  --rw-ink-soft: var(--text-muted, #5a5a63);
+  --rw-faint: var(--text-faint, #93939c);
+  --rw-line: var(--background-modifier-border, rgba(0, 0, 0, .12));
+  --rw-line-soft: color-mix(in srgb, var(--background-modifier-border, rgba(0, 0, 0, .12)) 55%, transparent);
+  --rw-gold: var(--sp-accent);
+  --rw-gold-deep: var(--sp-accent);
+  --rw-accent-soft: var(--sp-accent-soft);
+  --rw-on-accent: var(--sp-on-accent);
+  /* 名字留着免得逐处改选择器，值已经不是衬线了：Windows 的中文衬线回退
+     比预期难看一档，Reader 的支持窗也用系统无衬线 */
+  --rw-serif: var(--font-interface, -apple-system, "Segoe UI", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif);
 
   width: 520px;
   height: min(720px, calc(100vh - 48px));
@@ -8119,25 +8141,21 @@ button.bz-year-month-enter {
   padding: 0;
   overflow: hidden;
   background: var(--rw-paper);
-  border: 0;
-  border-radius: 12px;
+  border: 1px solid var(--rw-line);
+  border-radius: 14px;
   display: flex;
   flex-direction: column;
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, .55) inset,
-    0 32px 70px -18px rgba(0, 0, 0, .75),
-    0 0 0 1px rgba(0, 0, 0, .35);
+  box-shadow: 0 18px 44px -18px rgba(0, 0, 0, .32), 0 2px 8px rgba(0, 0, 0, .08);
 }
 
-.bz-overlay-popup.bz-rw-modal::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(189, 148, 64, .5), transparent);
-  z-index: 3;
+.theme-dark .bz-overlay-popup.bz-rw-modal {
+  box-shadow: 0 16px 40px -14px rgba(0, 0, 0, .55), 0 3px 10px rgba(0, 0, 0, .22);
+}
+
+/* 宿主 Modal 自带右上角 ×：本窗自己画了一颗，两颗并排像出了 bug。
+   用户 2026-11-30 明确「右上角保留一个关闭按钮即可」→ 关掉宿主那颗。 */
+.modal.bz-rw-modal .modal-close-button {
+  display: none;
 }
 
 /* 弹窗正文容器（uiModal 的 .bz-dialog-body 在壳内，撑满剩余高度） */
@@ -8179,7 +8197,7 @@ button.bz-year-month-enter {
   content: "";
   width: 20px;
   height: 1px;
-  background: rgba(189, 148, 64, .38);
+  background: color-mix(in srgb, var(--rw-gold) 38%, transparent);
 }
 
 .bz-rw-lead {
@@ -8205,9 +8223,9 @@ button.bz-year-month-enter {
   width: 154px;
   height: 154px;
   background: #fff;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid var(--rw-line);
-  box-shadow: 0 14px 28px -12px rgba(70, 50, 10, .3);
+  box-shadow: 0 12px 26px -14px rgba(0, 0, 0, .35);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -8218,8 +8236,8 @@ button.bz-year-month-enter {
   content: "";
   position: absolute;
   inset: -9px;
-  border: 1px solid rgba(189, 148, 64, .16);
-  border-radius: 15px;
+  border: 1px solid var(--rw-accent-soft);
+  border-radius: 16px;
   pointer-events: none;
 }
 
@@ -8240,7 +8258,7 @@ button.bz-year-month-enter {
   font-size: 10px;
   letter-spacing: .18em;
   text-indent: .18em;
-  color: #b9ae98;
+  color: var(--rw-faint);
 }
 
 .bz-rw-ways::before,
@@ -8248,7 +8266,7 @@ button.bz-year-month-enter {
   content: "";
   width: 16px;
   height: 1px;
-  background: rgba(189, 148, 64, .4);
+  background: color-mix(in srgb, var(--rw-gold) 40%, transparent);
 }
 
 /* 出口（2026-11-11 用户拍板）：码下面一行——「成为赞助人 · 给个 Star」，
@@ -8266,7 +8284,7 @@ button.bz-year-month-enter {
 .bz-rw-exit-sep {
   font-size: 11.5px;
   line-height: 1;
-  color: rgba(189, 148, 64, .55);
+  color: var(--rw-faint);
 }
 
 .bz-rw-sponsor-link {
@@ -8277,7 +8295,7 @@ button.bz-year-month-enter {
   color: var(--rw-gold-deep);
   text-decoration: none;
   padding-bottom: 2px;
-  border-bottom: 1px solid rgba(189, 148, 64, .4);
+  border-bottom: 1px solid color-mix(in srgb, var(--rw-gold) 40%, transparent);
   cursor: pointer;
   transition: color .15s, border-color .15s;
 }
@@ -8286,7 +8304,7 @@ button.bz-year-month-enter {
 @media (hover: hover) {
   .bz-rw-sponsor-link:hover {
     color: var(--rw-ink);
-    border-bottom-color: rgba(38, 34, 29, .45);
+    border-bottom-color: color-mix(in srgb, var(--rw-ink) 45%, transparent);
   }
 }
 
@@ -8312,12 +8330,12 @@ button.bz-year-month-enter {
 
 .bz-rw-list::before {
   top: 0;
-  background: linear-gradient(var(--rw-paper), rgba(252, 249, 243, 0));
+  background: linear-gradient(var(--rw-paper), color-mix(in srgb, var(--rw-paper) 0%, transparent));
 }
 
 .bz-rw-list::after {
   bottom: 0;
-  background: linear-gradient(rgba(252, 249, 243, 0), var(--rw-paper));
+  background: linear-gradient(color-mix(in srgb, var(--rw-paper) 0%, transparent), var(--rw-paper));
 }
 
 .bz-rw-names {
@@ -8335,7 +8353,7 @@ button.bz-year-month-enter {
   grid-template-columns: 26px 1fr;
   gap: 14px;
   padding: 14px 0 13px;
-  border-bottom: 1px solid rgba(235, 226, 207, .85);
+  border-bottom: 1px solid var(--rw-line-soft);
 }
 
 .bz-rw-names li:last-child { border-bottom: 0; }
@@ -8343,7 +8361,7 @@ button.bz-year-month-enter {
 .bz-rw-no {
   font-family: var(--rw-serif);
   font-size: 10.5px;
-  color: #cabfa6;
+  color: var(--rw-faint);
   letter-spacing: .04em;
   padding-top: 2px;
 }
@@ -8390,7 +8408,7 @@ button.bz-year-month-enter {
 
 .bz-rw-when {
   font-size: 10px;
-  color: #bdb2a0;
+  color: var(--rw-faint);
   letter-spacing: .04em;
 }
 
@@ -8401,7 +8419,7 @@ button.bz-year-month-enter {
   color: var(--rw-ink-soft);
 }
 
-/* ---------- 空态（一张还没写过字的信笺） ---------- */
+/* ---------- 空态（一行小字，不画一张假的信笺） ---------- */
 .bz-rw-empty {
   position: absolute;
   inset: 0;
@@ -8411,63 +8429,44 @@ button.bz-year-month-enter {
   justify-content: center;
 }
 
-.bz-rw-empty::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(to bottom, transparent 0 33px, rgba(235, 226, 207, .8) 33px 34px);
-  pointer-events: none;
-}
-
 .bz-rw-mark {
-  position: relative;
-  width: 5px;
-  height: 5px;
-  border: 1px solid rgba(189, 148, 64, .55);
-  transform: rotate(45deg);
-  margin-bottom: 15px;
+  display: none;
 }
 
 .bz-rw-empty p {
-  position: relative;
-  background: var(--rw-paper);
-  padding: 0 22px;
-  font-family: var(--rw-serif);
+  margin: 0;
   font-size: 12px;
-  letter-spacing: .16em;
-  text-indent: .16em;
-  color: #b6ab97;
+  letter-spacing: .04em;
+  color: var(--rw-faint);
 }
 
-/* 拉失败时的重试（2026-11-11 名单改在线）：浅金小胶囊，跟纸面同一族，
-   压在信笺横线之上；不抢「还没有人打赏」的位置，但点得到 */
+/* 拉失败时的重试（2026-11-11 名单改在线）：中性小胶囊 */
 .bz-rw-retry {
   position: relative;
   margin-top: 12px;
   padding: 3px 14px;
-  border: 1px solid rgba(189, 148, 64, .45);
+  border: 1px solid var(--rw-line);
   border-radius: 999px;
   background: var(--rw-paper);
-  font-family: var(--rw-serif);
   font-size: 11px;
-  letter-spacing: .08em;
-  color: #8a7a5c;
+  letter-spacing: .04em;
+  color: var(--rw-ink-soft);
   cursor: pointer;
 }
 
 @media (hover: hover) {
   .bz-rw-retry:hover {
-    border-color: rgba(189, 148, 64, .78);
-    color: #6f6248;
+    border-color: color-mix(in srgb, var(--rw-gold) 60%, transparent);
+    color: var(--rw-ink);
   }
 }
 
 .bz-rw-retry:focus-visible {
-  outline: 2px solid rgba(189, 148, 64, .7);
+  outline: 2px solid var(--rw-gold);
   outline-offset: 2px;
 }
 
-/* ---------- 落款（只剩那道金弧，字已删） ---------- */
+/* ---------- 落款：底栏（与日志窗页脚同一形制，不再画金弧） ---------- */
 .bz-rw-foot {
   flex: none;
   position: relative;
@@ -8475,13 +8474,6 @@ button.bz-year-month-enter {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.bz-rw-foot svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
 }
 
 /* ---------- 关闭钮（桌面右上角；移动端见窄屏段，距顶 44px） ---------- */
@@ -8498,7 +8490,7 @@ button.bz-year-month-enter {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #c0b5a0;
+  color: var(--rw-faint);
   cursor: pointer;
   z-index: 4;
   transition: background .15s, color .15s;
@@ -8507,7 +8499,7 @@ button.bz-year-month-enter {
 /* 触屏无 hover，悬停反馈只给鼠标（bd-paradigm-hover-isolation 守卫要求） */
 @media (hover: hover) {
   .bz-rw-close:hover {
-    background: rgba(38, 34, 29, .05);
+    background: color-mix(in srgb, var(--rw-ink) 6%, transparent);
     color: var(--rw-ink);
   }
 }
@@ -8647,6 +8639,12 @@ button.bz-year-month-enter {
   font-variant-numeric: tabular-nums;
 }
 
+/* 更新日志窗：同样只留自绘那一颗 ×（2026-11-30 与支持窗一起收口）。
+   宿主这颗压在弹窗外侧、和内部的 × 并排，看着像关不掉。 */
+.modal.bz-chg-note .modal-close-button {
+  display: none;
+}
+
 /* Obsidian 的 Modal 正文层对应 Reader uiModal 的 .bz-dialog-body：
    不补这一条，日志窗的 grid 页脚和赞赏窗的纸会掉到弹窗外面。 */
 .modal.bz-chg-note .modal-content,
@@ -8665,16 +8663,16 @@ button.bz-year-month-enter {
   gap: 8px;
   margin: 14px 0 2px;
   padding: 0 2px 8px;
-  border-bottom: 1px solid var(--rw-line, #ebe2cf);
-  color: var(--rw-ink, #26221d);
-  font-family: var(--rw-serif, serif);
+  border-bottom: 1px solid var(--rw-line);
+  color: var(--rw-ink);
+  font-family: var(--rw-serif);
   font-size: 14px;
   font-weight: 600;
 }
 
 .bz-rw-list-count {
-  color: var(--rw-faint, #a89e8b);
-  font-family: var(--rw-serif, serif);
+  color: var(--rw-faint);
+  font-family: var(--rw-serif);
   font-size: 12px;
   font-weight: 400;
 }
@@ -8842,6 +8840,13 @@ button.bz-year-month-enter {
 
 
 .bzs-chgn-m .bzs-chgn-toolbtn{height:26px;font-size:10.5px}
+
+
+/* 英文入口标签更长（Feature requests / Bug reports）：三等分放不下，
+   改成两列，第三个独占下一行。中文三个词都短，保持原来的三等分。 */
+.bz-log-shell[data-locale="en"] .bzs-chgn-m .bzs-chgn-tools{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
 
 
 
@@ -9201,7 +9206,7 @@ button.bz-year-month-enter {
 .bz-rw-modal .bz-rw-kicker {
   justify-content: center;
   gap: 10px;
-  font-family: var(--rw-serif, serif);
+  font-family: var(--rw-serif);
   font-size: 11px;
   letter-spacing: 0.32em;
   text-indent: 0.32em;
@@ -9212,7 +9217,7 @@ button.bz-year-month-enter {
   content: '';
   width: 22px;
   height: 1px;
-  background: var(--rw-gold, #bd9440);
+  background: var(--rw-gold);
 }
 
 .bz-rw-modal .bz-rw-lead {
@@ -9220,7 +9225,7 @@ button.bz-year-month-enter {
   text-align: center;
   font-size: 14px;
   font-family: var(--rw-sans, sans-serif);
-  color: var(--rw-ink, #26221d);
+  color: var(--rw-ink);
 }
 
 .bz-rw-modal .bz-rw-code-box {
@@ -9233,14 +9238,14 @@ button.bz-year-month-enter {
 
 .bz-rw-modal .bz-rw-ways {
   text-align: center;
-  color: var(--rw-faint, #a89e8b);
+  color: var(--rw-faint);
 }
 
 .bz-rw-modal .bz-rw-ways::before,
 .bz-rw-modal .bz-rw-ways::after {
   content: '—';
   margin: 0 8px;
-  color: var(--rw-line, #ebe2cf);
+  color: var(--rw-line);
 }
 
 .bz-rw-modal .bz-rw-exits {
@@ -9252,7 +9257,7 @@ button.bz-year-month-enter {
 }
 
 .bz-rw-modal .bz-rw-sponsor-link {
-  color: var(--rw-gold-deep, #9c7a30);
+  color: var(--rw-gold-deep);
   font-size: 13px;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -9266,8 +9271,8 @@ button.bz-year-month-enter {
   justify-content: space-between;
   margin: 0 0 4px;
   padding: 10px 2px;
-  border-top: 1px solid var(--rw-line, #ebe2cf);
-  border-bottom: 1px solid var(--rw-line, #ebe2cf);
+  border-top: 1px solid var(--rw-line);
+  border-bottom: 1px solid var(--rw-line);
 }
 
 .bz-rw-modal .bz-rw-list-count {
@@ -9279,11 +9284,11 @@ button.bz-year-month-enter {
   grid-template-columns: 38px 1fr;
   gap: 6px;
   padding: 10px 2px;
-  border-bottom: 1px solid var(--rw-line, #ebe2cf);
+  border-bottom: 1px solid var(--rw-line);
 }
 
 .bz-rw-modal .bz-rw-who {
-  font-family: var(--rw-serif, serif);
+  font-family: var(--rw-serif);
   font-size: 15px;
   font-weight: 700;
 }
@@ -9294,7 +9299,7 @@ button.bz-year-month-enter {
 
 .bz-rw-modal .bz-rw-amt,
 .bz-rw-modal .bz-rw-amt-text {
-  color: var(--rw-gold-deep, #9c7a30);
+  color: var(--rw-gold-deep);
   font-size: 12px;
 }
 
@@ -9306,24 +9311,25 @@ button.bz-year-month-enter {
   justify-content: space-between;
   gap: 10px;
   padding: 12px 18px;
-  border-top: 1px solid var(--rw-line, #ebe2cf);
-  background: var(--rw-paper, #fcf9f3);
+  border-top: 1px solid var(--rw-line);
+  background: var(--rw-paper);
 }
 
 .bz-rw-modal .bz-rw-foot-note {
-  font-family: var(--rw-serif, serif);
+  font-family: var(--rw-serif);
   font-size: 12px;
-  color: var(--rw-ink-soft, #453f36);
+  color: var(--rw-ink-soft);
 }
 
 .bz-rw-modal .bz-rw-done {
   padding: 8px 18px;
   border: 0;
   border-radius: 8px;
-  background: var(--rw-gold, #bd9440);
-  color: #fff;
-  font-family: var(--rw-serif, serif);
+  background: var(--rw-gold);
+  /* 亮皮白字压深橙、暗皮深字压浅橙（同日志窗主按钮口径） */
+  color: var(--rw-on-accent);
   font-size: 13px;
+  font-weight: 600;
   box-shadow: none;
 }
 
@@ -9342,10 +9348,31 @@ button.bz-year-month-enter {
   padding: 0;
 }
 
-/* 三视图盖住正文区（与 Reader 的日志/路线图切换同一块位置） */
-.bz-chgn > .bzs-chgn-views {
-  grid-column: 2;
-  grid-row: 1;
+/* 三视图在 .bz-chgn-pane 内（flex 列），靠 flex:1 占正文剩余高度并自己滚：
+   放在 pane 外面会与 pane 抢同一个 grid 格子，两块叠着画。 */
+.bz-chgn .bzs-chgn-views {
   padding: 18px 32px 0;
-  background: var(--sp-panel, #fffcf6);
+  overflow-y: auto;
 }
+
+.bz-chgn-m .bzs-chgn-views {
+  /* 底距让给右下浮动条（与 .bz-chgn-mpage 同一口径），否则最后一行被它压住 */
+  padding: 12px 18px 96px;
+  overflow-y: auto;
+}
+
+/* 手机：两组各占一整行、组内三等分铺满整行（与 Reader 2026-11-19 的口径一致）。
+   不补这段，三张统计卡会按自身宽度折成 2+1，中间空出一大块。 */
+.bz-chgn-m .bzs-chgn-toolbar{gap:6px}
+.bz-chgn-m .bzs-chgn-mini,
+.bz-chgn-m .bzs-chgn-tools{
+  flex:1 1 100%;min-width:0;display:grid;gap:4px;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+.bz-chgn-m .bzs-chgn-tools{margin-left:0}
+.bz-chgn-m .bzs-chgn-mini-stat,
+.bz-chgn-m .bzs-chgn-toolbtn{
+  justify-content:center;min-width:0;width:100%;gap:5px;padding:2px 4px;
+  overflow:hidden;text-overflow:ellipsis;
+}
+.bz-chgn-m .bzs-chgn-mini-chev{display:none}
