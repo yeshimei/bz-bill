@@ -1,13 +1,13 @@
 <div align="center">
   <img src="docs/images/mark.svg" width="76" height="76" alt="">
   <h1>bz bill</h1>
-  <p><b>把平台导出的账单，洗成一本干净的账。</b><br>
-  <sub>支付宝 / 微信 / 银行流水 / 美团京东等，导入即查重；三档审核，AI 只建议不写库；<br>
-  账单按日 / 月 / 年翻，统计、导出、备份都在库内，数据全部本地。</sub></p>
+  <p><b>bz bill 用 AI 清账，更快、更准，看清自己的钱。</b><br>
+  <sub>AI 认商户、标分歧，本地定案；AI 对话给建议，收支一眼掌握；付款截图粘贴即记。</sub></p>
 
   <p>
     <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.5.0-1d5b4b?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.5.0+"></a>
     <a href="https://github.com/yeshimei/bz-bill/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-bill?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="版本"></a>
+    <a href="https://github.com/yeshimei/bz-bill/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-bill/total?style=flat-square&label=DOWNLOADS&labelColor=1f1f1e&color=6d8795" alt="下载量"></a>
     <img src="https://img.shields.io/badge/PLATFORM-DESKTOP%20%2B%20MOBILE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="桌面 + 移动">
     <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-bill?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
   </p>
@@ -17,6 +17,8 @@
     <a href="https://github.com/yeshimei/bz-reader"><img src="https://img.shields.io/badge/BZ%20READER-%E9%98%85%E8%AF%BB-8a6a3a?style=flat-square&labelColor=1f1f1e" alt="BZ Reader：阅读"></a>
     <a href="https://github.com/yeshimei/bz-review"><img src="https://img.shields.io/badge/BZ%20REVIEW-%E5%A4%8D%E4%B9%A0-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Review：复习"></a>
   </p>
+
+  <p><sub>QQ 群 1130883117 · <a href="#support">支持作者</a></sub></p>
 
   <p><sub><b>简体中文</b> · <a href="#english">English</a></sub></p>
 </div>
@@ -120,6 +122,15 @@ bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净
 |  | 支付方式自动归档成账户，填一次实际余额之后按流水推算 |
 |  | 分类：内置 69 个，可加自定义；规则可改分类、停用、删除 |
 
+## 付费说明
+
+基础版永久免费。高级版需要付费购买激活码：[购买页面](https://wzyp.cn/shop/IFCEI5I3)，具体价格以该页面为准。
+
+- 激活码在 **设置 → 授权** 里填入；签名在本地验算，激活时联网核对一次停用名单，之后可离线使用。
+- 不绑定设备数：换电脑或手机时，在新设备的同一位置再填一次即可。
+- 桌面端与移动端是同一个包，买一次两边都能用。
+- 高级版解锁 AI 相关功能、截图记一笔和更深入的分析；导入、查重、审核、账单、导出、备份等清洗链路在基础版全部可用。
+
 ## 它怎么判断重复
 
 1. **强 ID**：平台单号（微信交易单号、支付宝订单号、银行流水号）。有就优先信它。
@@ -146,12 +157,9 @@ bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净
 - 备份 zip 默认写进库内 `bz-bill/backup/`，可随 vault 同步，也可以单独拷走。
 - 导出的 Markdown 写在库内 `账单/`，月报在 `账单/报告/`。
 
-## 隐私与网络
+## 网络与隐私
 
-- 解析、归一化、查重、分类、统计、导出**全部在本地**，不联网。
-- 只有你主动用 AI 功能时才会发请求：请求走你自己配置的 OpenAI 兼容端点，插件没有自建服务器，Key 只存本地、只作为请求头发往该端点。
-- AI 分类只发商户名与金额方向，不发整份账单；截图识别发你选的那张图；账本问答发统计摘要，不发逐笔明细。
-- 不统计、不上报、不弹广告。
+无需账号，笔记与配置都保存在你自己的库里。少数功能需要联网，其余离线可用。
 
 ## AI 怎么工作
 
@@ -171,7 +179,7 @@ bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净
 - **能和其他记账插件一起用吗？** 能。bz bill 不接管 Obsidian 的任何原生视图，数据也不和别的插件共享。
 - **换电脑怎么办？** 库同步过去，账本跟着走；备份 zip 也可以单独拷。
 - **手机上要单独装吗？** 不用，同一个包，桌面与移动都在。
-- **设置里的「授权」是付费吗？** 目前所有功能都能用，不需要激活码；那里是给以后的高级版留的位置。
+- **设置里的「授权」是付费吗？** 基础版永久免费，不需要激活码；高级版解锁 AI 与深度分析，见上面的「付费说明」。
 
 ## 插件推荐
 
@@ -179,13 +187,21 @@ bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净
 - [bz Reader](https://github.com/yeshimei/bz-reader) —— 把 Obsidian 变成一个能读书的地方：多格式、多语言、AI 追问与全书问答、离线听书
 - [bz Review](https://github.com/yeshimei/bz-review) —— 把制卡、整卡交给 AI，内置 FSRS，按记忆稳定性动态排期
 
+<a name="support" id="support"></a>
+
 ## 支持作者
 
-插件的开发、维护都是作者一个人在做。如果它帮你省下了对账的时间，给这个仓库点个 star，或者请作者喝杯咖啡：
-
 <p align="center">
-  <a href="https://wzyp.cn/shop/IFCEI5I3"><img src="https://img.shields.io/badge/%E6%88%90%E4%B8%BA%E8%B5%9E%E5%8A%A9%E4%BA%BA-1d5b4b?style=flat-square" alt="成为赞助人"></a>
+  <img src="src/ui/assets/reward-code.png" width="230" alt="微信赞赏码">
 </p>
+
+<p align="center"><sub>微信扫一扫，请作者喝杯咖啡</sub></p>
+
+插件的开发、维护都是作者一个人在做。如果它帮你省下了对账的时间，给这个仓库点个 star。
+
+打赏后会出现在 bz 所有插件的感谢名单里（插件里走 设置 → 支持作者 就能看到）。
+
+**成为赞助人：[点击这里](https://wzyp.cn/shop/IFCEI5I3)**
 
 ## 开发
 
@@ -212,9 +228,8 @@ node esbuild.config.mjs production
   <img src="docs/images/mark.svg" width="56" height="56" alt="">
 </p>
 
-<p align="center"><b>Turn platform exports into one clean ledger.</b><br>
-<sub>Import Alipay / WeChat / bank / Meituan &amp; JD bills, dedupe across sources, review in tiers,<br>
-browse by day, month or year, and keep every number local to your vault.</sub></p>
+<p align="center"><b>bz bill cleans your ledger with AI — faster, sharper, clearer.</b><br>
+<sub>AI sorts and flags, local code writes; chat turns your numbers into advice; paste a screenshot to add an entry.</sub></p>
 
 ### Installation
 
@@ -276,9 +291,19 @@ Platform exports are raw transaction lists, and the same payment shows up in Ali
 |  | Payment methods grouped into accounts; enter one real balance and the rest is derived |
 |  | 69 built-in categories plus your own; rules can be retargeted, disabled or deleted |
 
-### Data and privacy
+### Paid features
 
-Everything — parsing, normalisation, dedupe, classification, stats, export — runs locally. Network access only happens when you use an AI feature, and requests go to the OpenAI-compatible endpoint you configure; there is no vendor server, and the API key stays in your vault. Nothing is collected or reported.
+The Basic tier is free forever. A Pro licence unlocks AI features, screenshot entry and deeper analysis: [purchase page](https://wzyp.cn/shop/IFCEI5I3).
+
+- Paste the code in **Settings → Licence**. The signature is verified locally; activation checks a public revocation list once, then works offline.
+- No device limit — enter the same code again on a new machine.
+- One build covers desktop and mobile.
+
+Import, dedupe, review, bills, export and backup stay free in the Basic tier.
+
+### Network and privacy
+
+No account is needed. Your notes, settings and data stay in your own vault. A few features go online; everything else works offline.
 
 ### Licence
 
