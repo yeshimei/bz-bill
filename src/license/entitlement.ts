@@ -19,7 +19,14 @@
 
 import { locale, t } from '../i18n/strings'
 import { compareVersions } from '../core/version'
-import { checkRevoked, builtinRevokedHit, markRevoked, revokedCode, revokedLastFailure } from './revoked'
+import {
+  checkRevoked,
+  builtinRevokedHit,
+  clearRevoked,
+  markRevoked,
+  revokedCode,
+  revokedLastFailure,
+} from './revoked'
 import { isTrialCode, parseLicense, verifyLicense, type LicensePayload } from './verify'
 import { trustedNow } from './trusted-clock'
 
@@ -413,6 +420,28 @@ export async function refreshLicense(): Promise<void> {
   const code = currentLicenseCode()
   if (!code) return
   await checkRevoked(code)
+}
+
+/* ── 注销 ─────────────────────────────────────────────────── */
+
+/**
+ * 清掉激活码（退回基础版）。返回清之前有没有码。
+ *
+ * 2026-11-30 与 Reader 对齐：没有注销入口时，换码 / 退货 / 转手只能去手改
+ * data.json——改错了还会留下半套状态。这里一次清干净三样：
+ *   · 码原文（data.json + localStorage 镜像一起清）；
+ *   · 验签结论（回 pending，下次启动重新验，不会因为「刚清过」被当成已验）；
+ *   · 停用标记（换码后把同一枚已解封的码贴回来，不该在联网前就被本地拦下）。
+ *
+ * 没码时什么都不写：返回 false，让调用方能区分「真降级」与「本来就是基础版」。
+ */
+export function clearLicense(): boolean {
+  const had = getLicenseState().code !== ''
+  if (!had) return false
+  commit(EMPTY)
+  /* 码没了，就没有「这枚码被停用」这回事了；名单版本号不动（那是公会数据） */
+  clearRevoked()
+  return true
 }
 
 /* ── 测试 ─────────────────────────────────────────────────── */

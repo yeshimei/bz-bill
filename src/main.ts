@@ -64,7 +64,8 @@ import { refreshPatrons } from './data/patrons'
 import { EntryModal } from './ui/entry-modal'
 import { ImportPreviewModal, type ImportChoice } from './ui/import-preview-modal'
 import type { PaneId } from './ui/pane'
-import { DEFAULT_SETTINGS, type BzBillSettings } from './ui/settings-tab'
+import { DEFAULT_SETTINGS, normalizeSettings, type BzBillSettings } from './ui/settings-tab'
+import { closeTrackedModals } from './ui/modal-registry'
 import { SHELL_VIEW_TYPE, ShellView } from './ui/shell-view'
 
 /** 多文件合并导入时，每个文件占用的行号号段 */
@@ -277,6 +278,9 @@ export default class BzBillPlugin extends Plugin {
   }
 
   override onunload(): void {
+    /* 宿主不会替我们关弹窗：不禁用这两行，重载后旧日志窗还挂在页面上，
+       里面是旧代码渲染的数字（2026-11-30 真机撞到）。 */
+    closeTrackedModals()
     this.inbox?.stop()
     this.inbox = null
     if (this.inboxTimer !== null) clearTimeout(this.inboxTimer)
@@ -444,7 +448,9 @@ export default class BzBillPlugin extends Plugin {
         sourceOf.set(shifted, parsed.source)
       }
       for (const row of parsed.failedRows) failedRows.push(base + row)
-      for (const warning of parsed.warnings) warnings.push(`${file.name}：${warning}`)
+      for (const warning of parsed.warnings) {
+        warnings.push(t('common.joinColon', { a: file.name, b: warning }))
+      }
     }
 
     if (records.length === 0) {
@@ -755,18 +761,19 @@ export default class BzBillPlugin extends Plugin {
     }
   }
 
+  /**
+   * 读设置。
+   *
+   * 两道处理，顺序不能反：
+   *   1. `migrateLegacyAi` 把旧版的「地址 + 密钥 + 模型」搬进新结构（只搬一次）；
+   *   2. `normalizeSettings` 逐字段夹回合法值——data.json 是用户能手改的文件，
+   *      也会被同步工具揉进半份旧值。以前这里是浅合并：少一个字段就是
+   *      undefined，设置页读到 `s.aiCustomProtocol.toUpperCase()` 整页白屏。
+   */
   async loadSettings(): Promise<void> {
     const stored = (await this.loadData()) as Record<string, unknown> | null
     const migrated = stored === null ? {} : migrateLegacyAi(stored)
-    this.settings = {
-      ...DEFAULT_SETTINGS,
-      ...(migrated as Partial<BzBillSettings>),
-      // 这几个表按服务商累加，不能和 DEFAULT_SETTINGS 共用同一个对象
-      aiApiKeys: { ...(migrated.aiApiKeys ?? {}) },
-      aiModelOverrides: { ...(migrated.aiModelOverrides ?? {}) },
-      aiMaxTokensOverrides: { ...(migrated.aiMaxTokensOverrides ?? {}) },
-      aiThinkingOverrides: { ...(migrated.aiThinkingOverrides ?? {}) },
-    }
+    this.settings = normalizeSettings(migrated)
     // 旧版「地址 + 密钥 + 模型」只迁一次：迁完立刻落盘，下次启动不再重复判断
     if (stored !== null && migrated !== stored) await this.saveSettings()
   }

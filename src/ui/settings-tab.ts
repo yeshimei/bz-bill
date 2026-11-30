@@ -33,6 +33,7 @@ import { sha1Hex } from '../core/util/sha1'
 import type { Category, Rule } from '../core/model/types'
 import {
   activateLicense,
+  clearLicense,
   getLicenseState,
   licenseFacts,
   licenseTierText,
@@ -46,64 +47,12 @@ import { Pane, type ShellHost } from './pane'
 import { ModelPickerModal } from './model-picker-modal'
 import { renderAboutBar as renderReaderAboutBar } from './about-strip'
 
-export interface BzBillSettings {
-  /** 界面语言：跟随 Obsidian，或手动指定中/英 */
-  language: LanguagePref
-  defaultExportFormat: 'markdown' | 'json' | 'csv'
-  keepRawDays: number
-  /** 当前 AI 服务商（注册表 id；空串 = 用户主动关掉） */
-  aiProvider: string
-  /** 各服务商密钥（键 = 注册表 id；DeepSeek 兼容旧的 aiApiKey） */
-  aiApiKeys: Record<string, string>
-  /** 自定义（OpenAI 兼容 / Anthropic）地址与密钥 */
-  aiCustomEndpoint: string
-  aiCustomApiKey: string
-  aiCustomProtocol: 'openai' | 'anthropic'
-  /** 自定义网关要求的附加请求头，一行一个 `Header: value` */
-  aiCustomHeaders: string
-  /** 按服务商存的模型与最大输出覆盖 */
-  aiModelOverrides: Record<string, string>
-  aiMaxTokensOverrides: Record<string, number>
-  aiThinkingOverrides: Record<string, string>
-  /** 自己没配好时借用 bz Reader 的那一份（只读） */
-  aiShareReader: boolean
-  /** 账单信箱：监听库内文件夹，落进去自动导入 */
-  inboxEnabled: boolean
-  inboxDir: string
-  /** 信箱导入后自动跑一轮 AI 认商户（会花 token） */
-  inboxAutoAi: boolean
-  /** 截图/收据附件的库内目录 */
-  attachmentDir: string
-  /** 已激活的码原文（data.json 是真相；localStorage 只是兜底） */
-  licenseKey: string
-  /** 激活时刻（毫秒，0 = 没激活过） */
-  licenseActivatedAt: number
-  /** 停用名单的本地标记（码 / 版本 / 核对时刻）；形状由 license/revoked 解释 */
-  revokedMark: unknown
-}
+/* 类型与默认值在 settings-schema（纯模块，不 import obsidian）：
+   设置页与 loadSettings 共用同一份归一化，读坏 data.json 不会白屏。 */
+import { DEFAULT_SETTINGS, normalizeSettings, type BzBillSettings } from './settings-schema'
 
-export const DEFAULT_SETTINGS: BzBillSettings = {
-  language: 'auto',
-  defaultExportFormat: 'markdown',
-  keepRawDays: 90,
-  aiProvider: 'deepseek',
-  aiApiKeys: {},
-  aiCustomEndpoint: '',
-  aiCustomApiKey: '',
-  aiCustomProtocol: 'openai',
-  aiCustomHeaders: '',
-  aiModelOverrides: {},
-  aiMaxTokensOverrides: {},
-  aiThinkingOverrides: {},
-  aiShareReader: false,
-  inboxEnabled: true,
-  inboxDir: 'bz-bill-inbox',
-  inboxAutoAi: false,
-  attachmentDir: 'bz-bill-attachments',
-  licenseKey: '',
-  licenseActivatedAt: 0,
-  revokedMark: null,
-}
+export { DEFAULT_SETTINGS, normalizeSettings }
+export type { BzBillSettings }
 
 /* ============================================================
  * 设置页主体：关于条 + 双栏分组卡片
@@ -906,7 +855,7 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin, rerender: H
   }
 
   let draft = state.code
-  new Setting(card)
+  const codeSetting = new Setting(card)
     .setName(t('settings.license.code.name'))
     .setDesc(t('settings.license.code.desc'))
     .addText((text) => {
@@ -932,6 +881,27 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin, rerender: H
         btn.setButtonText(t('settings.license.activate'))
       })
     })
+
+  /* 注销（2026-11-30 与 Reader 对齐）：换码 / 退货 / 转手都要先把旧码清掉，
+     否则用户只能去手改 data.json。危险动作，先问一次；焦点落在取消上。 */
+  if (state.code) {
+    codeSetting.addButton((btn) => {
+      btn.setButtonText(t('settings.license.clear'))
+      btn.onClick(async () => {
+        const ok = await confirmAction(plugin.app, {
+          icon: 'alert',
+          danger: true,
+          title: t('settings.license.clearTitle'),
+          body: t('settings.license.clearBody'),
+          confirmLabel: t('settings.license.clear'),
+        })
+        if (!ok) return
+        clearLicense()
+        new Notice(t('notice.license.cleared'))
+        renderSettings(rerender, plugin)
+      })
+    })
+  }
 
   if (revoked) {
     card.createDiv({
