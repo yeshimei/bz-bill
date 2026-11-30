@@ -34,7 +34,7 @@
   <img src="docs/images/bills-desktop-light.webp" alt="账单页：按日分组，搜索、方向与分类筛选，点行改账">
 </p>
 
-<p align="center"><b>审核 · 三档分色 · 整组确认 · 逐笔改分类</b></p>
+<p align="center"><b>审核 · 四档分色 · 整组确认 · 逐笔改分类</b></p>
 
 <p align="center">
   <img src="docs/images/review-desktop-light.webp" alt="审核页：绿区已自动分好类，黄区逐笔确认，底部一键入库">
@@ -44,6 +44,12 @@
 
 <p align="center">
   <img src="docs/images/insight-desktop-light.webp" alt="分析页：净支出、支出与收入、分类占比、日均">
+</p>
+
+<p align="center"><b>AI 对话 · 数字本地算好，模型只解释和给建议</b></p>
+
+<p align="center">
+  <img src="docs/images/chat-desktop-light.webp" alt="AI 对话页：提问后给出分类图表与建议，数字由本地统计算出">
 </p>
 
 <p align="center"><b>删除都有二次确认，和整页同一套样式</b></p>
@@ -230,6 +236,34 @@ node esbuild.config.mjs production
 
 <p align="center"><b>An AI ledger — faster, sharper, more in tune with you.</b><br>
 <sub>Merchants recognized, disagreements flagged, advice on hand, screenshots captured in seconds; spending, categories, subscriptions and anomalies all in view.</sub></p>
+
+<p align="center">
+  <img src="docs/images/en/home-desktop-light.webp" alt="Overview: this month's spend, four entry points and recent entries">
+</p>
+
+<p align="center"><b>Bills · group by day · search and filter · tap a row to edit</b></p>
+
+<p align="center">
+  <img src="docs/images/en/bills-desktop-light.webp" alt="Bills: grouped by day, search and filters, tap a row to edit">
+</p>
+
+<p align="center"><b>Review · four colour-coded tiers · confirm by group · recategorise row by row</b></p>
+
+<p align="center">
+  <img src="docs/images/en/review-desktop-light.webp" alt="Review: green auto-accepted, yellow needs a category, commit at the bottom">
+</p>
+
+<p align="center"><b>Insights · where it went, who got it, recurring spend, composition</b></p>
+
+<p align="center">
+  <img src="docs/images/en/insight-desktop-light.webp" alt="Insights: net spend, income and expense, category breakdown, daily average">
+</p>
+
+<p align="center"><b>AI chat · numbers computed locally, the model only explains and advises</b></p>
+
+<p align="center">
+  <img src="docs/images/en/chat-desktop-light.webp" alt="AI chat: a question answered with locally computed charts and advice">
+</p>
 
 ### Installation
 
