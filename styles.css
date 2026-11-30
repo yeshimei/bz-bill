@@ -4635,9 +4635,9 @@ button.bz-year-month-enter {
    文件卡 → 来源行 → 说明 → 全部行表格 → 底栏。
    表格自己滚动、表头吸顶；弹窗体只负责给内容一个固定的高度。 */
 .modal.bz-preview-modal {
-  width: min(760px, 94vw);
-  max-width: min(760px, 94vw);
-  max-height: calc(100vh - 40px);
+  width: min(740px, 94vw);
+  max-width: min(740px, 94vw);
+  max-height: min(760px, calc(100vh - 40px));
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--bz-line);
@@ -4657,7 +4657,7 @@ button.bz-year-month-enter {
 .modal.bz-preview-modal .modal-content.bz-preview {
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 40px);
+  max-height: min(758px, calc(100vh - 42px));
   padding: 0;
   overflow: hidden;
   background: var(--bz-surface);
@@ -4888,7 +4888,7 @@ button.bz-year-month-enter {
   height: 4px;
   overflow: hidden;
   border-radius: 99px;
-  background: var(--bz-line);
+  background: var(--bz-line-soft);
 }
 
 .bz-preview-meter i {
@@ -4973,6 +4973,10 @@ button.bz-year-month-enter {
   overflow: hidden;
   border: 1px solid var(--bz-line);
   border-radius: 13px;
+}
+
+.bz-preview-map + .bz-preview-tableblock {
+  margin-top: 12px;
 }
 
 .bz-preview-cap {
@@ -5252,13 +5256,14 @@ button.bz-year-month-enter {
   font-size: 12.5px;
 }
 
-@media (max-width: 760px) {
+/* 原型按弹窗宽度 560px 切紧凑版；弹窗是 94vw，对应视口约 595px */
+@media (max-width: 595px) {
   .modal.bz-preview-modal {
     max-height: calc(100dvh - 24px);
   }
 
   .modal.bz-preview-modal .modal-content.bz-preview {
-    max-height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 26px);
   }
 
   .bz-preview-head {
@@ -5313,6 +5318,10 @@ button.bz-year-month-enter {
 
   .bz-preview-map-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bz-preview-note {
+    font-size: 11px;
   }
 
   .bz-preview-scroll {

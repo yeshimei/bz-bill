@@ -31,6 +31,23 @@ describe('previewOf', () => {
     expect(info.rows[7]?.fields['交易对方']).toBe('商户8')
     expect(info.rows[7]?.fields['金额（元）']).toBe('80.00')
   })
+
+  it('表头在第 21 行的通用账单，列映射拿到真正的表头', async () => {
+    const generic = [
+      ...Array.from({ length: 20 }, (_, index) => `说明行 ${index + 1}`),
+      '交易时间,交易类型,商户名称,说明,实付金额,收/支',
+      '2026-11-29 20:41,外卖,美团外卖,套餐,49.90,支出',
+    ].join('\n')
+
+    const info = await previewOf({
+      name: '小店账单.csv',
+      bytes: new TextEncoder().encode(generic),
+    })
+
+    expect(info.guessed).toBe('generic')
+    expect(info.headers).toEqual(['交易时间', '交易类型', '商户名称', '说明', '实付金额', '收/支'])
+    expect(info.rows).toHaveLength(1)
+  })
 })
 
 describe('formatBytes', () => {

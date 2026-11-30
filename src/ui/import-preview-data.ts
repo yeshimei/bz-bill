@@ -87,12 +87,16 @@ export async function previewOf(file: PreviewFile): Promise<PreviewInfo> {
   }
 }
 
-/** 表头行猜法：前 15 行里非空单元格最多的一行（说明行通常只有一格） */
+/** 表头行猜法：前 40 行里非空单元格最多的一行（说明行通常只有一格）
+ *
+ * 40 与通用解析器的 findHeader 上限一致：表头在第 21 行的账单也要能
+ * 给列映射拿到真正的列名，不能退成第一行说明文字。
+ */
 function guessHeaders(input: { fileName: string; bytes: Uint8Array }): string[] {
   try {
     const { rows } = readRowSet(input)
     let best: string[] = []
-    for (const row of rows.slice(0, 15)) {
+    for (const row of rows.slice(0, 40)) {
       const cells = row.map((cell) => cell.trim()).filter((cell) => cell !== '')
       if (cells.length > best.length) best = cells
     }
