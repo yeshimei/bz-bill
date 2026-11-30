@@ -3,7 +3,8 @@
   "name": "bz bill",
   "version": "0.0.1",
   "minAppVersion": "1.5.0",
-  "description": "Import Alipay and WeChat bills, then dedupe, categorise and reconcile them into a local ledger",
-  "author": "bz",
+  "description": "AI bookkeeping: recognise merchants, flag disagreements, advise on your finances, and add entries from screenshots — faster, sharper, more in tune with you",
+  "author": "叫我包仔",
+  "authorUrl": "https://github.com/yeshimei",
   "isDesktopOnly": false
 }

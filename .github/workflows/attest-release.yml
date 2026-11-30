@@ -1,0 +1,56 @@
+name: attest-release
+
+# Release 资产的 GitHub 构建来源签名（artifact attestation）。
+#
+# 社区目录审核把「Release 资产没有 attestation」列为建议项：有了它，用户可以
+#   gh attestation verify main.js --repo yeshimei/bz-bill
+# 证明这个文件确实由本仓库的源码构建，而不是本地随手打的包。
+#
+# 只做「构建 + 签名」，不碰 Release 资产：发版仍是本地
+# `node esbuild.config.mjs production` + `gh release upload`（AGENTS.md 上架节）。
+# 构建是确定性的——esbuild 的 BUILD_TAG 默认只取 manifest.version，不含时间戳，
+# 所以 CI 产物与本地产物的 sha256 相同；attestation 按文件 digest 关联，
+# 用户下载的 Release 文件能直接验过。
+on:
+  push:
+    tags:
+      - '[0-9]*'
+  # 补签用：tag 已经推上去、但那次构建失败时，从 master 重跑一次；
+  # 产物与 tag 一致（BUILD_TAG 只取 manifest.version），attestation 按 digest 关联。
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write        # attestation 的 OIDC 签名
+  attestations: write    # 写 attestation
+
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Build release bundle
+        run: node esbuild.config.mjs production
+
+      - name: Show digests
+        run: sha256sum main.js styles.css manifest.json
+
+      # subject-path 必须与 Show digests 里那三个文件一致：少签一个，
+      # 用户对那个文件跑 `gh attestation verify` 就是「找不到 attestation」。
+      # manifest.json 尤其不能漏——社区审核拿它确认版本与 minAppVersion。
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            main.js
+            styles.css
+            manifest.json
