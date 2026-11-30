@@ -70,14 +70,18 @@ export function normalizeFlowWord(raw: string): string {
 }
 
 /**
- * 在文件前几行里认平台。
+ * 在表头之前的说明行里认平台。
  *
- * 只看前 6 行：更靠后的通常是数据行，商户名里出现「美团」不该改变来源——
- * 那会让同一份文件在不同时间被判成不同 source，`dedupKey` 跟着变。
+ * 平台标记只出现在导出文件开头的标题/说明行（如「美团订单明细」）；一旦把数据行
+ * 也算进去，商户名叫「美团外卖」「京东」就会改变来源——同一份通用账单下次导出
+ * 换了行序，source 就变了，dedupKey 跟着变，同一笔会被当成两笔入库。
+ *
+ * 没传 headerIndex 时最多看前 6 行兜底；传了就严格只看表头之前（含表头）的行。
  */
-export function detectAppSource(fileName: string, rows: string[][]): SourceId {
+export function detectAppSource(fileName: string, rows: string[][], headerIndex?: number): SourceId {
+  const limit = headerIndex === undefined ? Math.min(rows.length, 6) : Math.min(rows.length, headerIndex + 1)
   const head = rows
-    .slice(0, 6)
+    .slice(0, limit)
     .map((row) => row.join(' '))
     .join(' ')
   const haystack = `${fileName} ${head}`
@@ -145,12 +149,16 @@ export class GenericParser implements Parser {
     const { kind, rows, warnings: rowWarnings, date1904 } = readRowSet(input)
     const warnings = [...rowWarnings]
     const confidence = confidenceOf(rows, input.columnOverrides)
-    const source = detectAppSource(input.fileName, rows)
 
     const records: RawRecord[] = []
     const failedRows: number[] = []
 
     const header = headerOf(rows, input.columnOverrides)
+    const source = detectAppSource(
+      input.fileName,
+      rows,
+      header?.headerIndex,
+    )
     if (header === null) {
       warnings.push(t('warn.generic.noHeader'))
       return { source, confidence, records, warnings, failedRows }
@@ -169,12 +177,22 @@ export class GenericParser implements Parser {
     let amountProblems = 0
     let inferredFlow = 0
 
+    /**
+     * 坏行也要留原文：审核页「看没看懂的 N 行」靠 rawText 告诉用户哪行错了，
+     * 规格还要求「原始行全部保留（含归一化失败的行），映射修好后可以重放」。
+     * fields 留空，避免这条记录被当成可归一化的一笔再次走审核管线。
+     */
+    const failRow = (rowNo: number, cells: string[]): void => {
+      failedRows.push(rowNo)
+      records.push({ batchId, rowNo, fields: {}, rawText: cells.join(',').slice(0, 500) })
+    }
+
     for (let index = headerIndex + 1; index < rows.length; index += 1) {
       const cells = rows[index] ?? []
       const rowNo = index + 1
 
       if (isBlankRow(cells)) {
-        failedRows.push(rowNo)
+        failRow(rowNo, cells)
         continue
       }
 
@@ -187,7 +205,7 @@ export class GenericParser implements Parser {
       // 时间列缺失：整行对不上（导出里常见「合计」行）
       const timeText = fields['交易时间']
       if (timeText === undefined || timeText === '') {
-        failedRows.push(rowNo)
+        failRow(rowNo, cells)
         continue
       }
       // xlsx 的时间可能是纯数字序列号（如 46338.5），它没有 / - : 年月日，
@@ -199,7 +217,7 @@ export class GenericParser implements Parser {
         if (converted !== null) {
           fields['交易时间'] = converted
         } else if (/^\d+(?:\.\d+)?$/.test(rawTime)) {
-          failedRows.push(rowNo)
+          failRow(rowNo, cells)
           serialProblems += 1
           if (serialProblems <= 5) {
             warnings.push(t('warn.row.timeOutOfRange', { line: rowNo, value: rawTime }))
@@ -211,18 +229,18 @@ export class GenericParser implements Parser {
       // 「合计」「小计」这类文本会占住时间列，必须先挡掉，
       // 否则它会带着整行金额装成一笔交易
       if (!/\d/.test(fields['交易时间'] ?? '') || !/[/\-:年月日]/.test(fields['交易时间'] ?? '')) {
-        failedRows.push(rowNo)
+        failRow(rowNo, cells)
         continue
       }
       if (fields['金额(元)'] === undefined || fields['金额(元)'] === '') {
-        failedRows.push(rowNo)
+        failRow(rowNo, cells)
         continue
       }
 
       const signed = splitSign(fields['金额(元)'] ?? '')
       fields['金额(元)'] = signed.text
       if (signed.text === '') {
-        failedRows.push(rowNo)
+        failRow(rowNo, cells)
         amountProblems += 1
         if (amountProblems <= 5) warnings.push(t('warn.row.emptyAmount', { line: rowNo }))
         continue

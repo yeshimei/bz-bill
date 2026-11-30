@@ -77,13 +77,43 @@ describe('通用 App 账单解析', () => {
     ].join('\r\n')
     const parsed = await new GenericParser().parse(inputOf('x.csv', csv), 'b1')
 
-    expect(parsed.records).toHaveLength(1)
+    // 坏行也留一条空 fields 的原始记录，供审核页回放；好行仍只有一笔。
+    expect(parsed.records.filter((record) => Object.keys(record.fields).length > 0)).toHaveLength(1)
+    expect(parsed.records.find((record) => record.rowNo === 3)?.rawText).toBe('合计,,12.50')
     expect(parsed.failedRows).toEqual([3])
+  })
+
+  /* 上架前全流程真机：坏行必须留下原文，审核页「看没看懂的 N 行」才拿得到。
+     规格 §2「原始行保留（含归一化失败的行），映射修好后可以重放」。 */
+  it('坏行也产出带 rawText 的原始记录', async () => {
+    const csv = [
+      '交易时间,交易对方,金额(元),收/支',
+      '2026-03-02 10:00:00,便利店,12.50,支出',
+      '合计,,12.50,支出',
+    ].join('\n')
+    const parsed = await new GenericParser().parse(inputOf('x.csv', csv), 'b1')
+
+    expect(parsed.failedRows).toEqual([3])
+    const failedRaw = parsed.records.find((record) => record.rowNo === 3)
+    expect(failedRaw?.rawText).toBe('合计,,12.50,支出')
   })
 
   it('没有平台标记时落 generic', () => {
     expect(detectAppSource('random.csv', [['时间', '金额']])).toBe('generic')
     expect(detectAppSource('抖音订单.csv', [])).toBe('douyin')
+  })
+
+  /* 上架前全流程真机：一份无平台标记的通用 CSV，数据行里出现「美团外卖」
+     这个商户名，整批被判成美团来源——dedupKey 跟着变，同一笔下次再导就成了两笔。
+     平台标记只能看表头之前的说明行，不能扫数据行。 */
+  it('数据行里的商户名不改变来源', async () => {
+    const csv = [
+      '交易时间,交易对方,金额(元),收/支',
+      '2026-03-02 10:00:00,美团外卖,28.50,支出',
+      '2026-03-03 10:00:00,京东,18.00,支出',
+    ].join('\n')
+    const parsed = await new GenericParser().parse(inputOf('x.csv', csv), 'b1')
+    expect(parsed.source).toBe('generic')
   })
 
   it('收支词归一：借/贷、收/支、+/-', () => {

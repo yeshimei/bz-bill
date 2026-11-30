@@ -238,7 +238,7 @@ export function toolbarHtml(data: ToolbarData): string {
     '<div class="bzs-chgn-tools" data-tools>' +
     tool('roadmap', t('chgn.tool.roadmap'), data.roadmapCount) +
     tool('feature', t('chgn.tool.feature'), data.featureCount) +
-    tool('bugs', t('chgn.tool.bug'), data.bugCount) +
+    tool('bug', t('chgn.tool.bug'), data.bugCount) +
     '</div></div></div>'
   )
 }

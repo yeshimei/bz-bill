@@ -7,6 +7,7 @@ import {
   pluginTag,
   type FeedbackItem,
 } from '../src/ui/changelog-views'
+import { toolbarHtml, viewsHtml } from '../src/ui/changelog-html'
 
 /* ============================================================
  * 更新日志三视图里的反馈卡（tests/changelog-views.test.ts）
@@ -95,5 +96,19 @@ describe('卡片内容', () => {
   it('空列表给一句话，不画一张空卡片', () => {
     expect(feedbackListHtml([])).toContain('bzs-chgn-fbempty')
     expect(feedbackListHtml([base])).toContain('bzs-chgn-fbit')
+  })
+})
+
+/* 上架前全流程真机：点「问题反馈」按钮后正文不换页。
+ * 按钮上的 data-view-btn 和正文 data-view-page / CSS 的 data-view 必须是同一套 key。 */
+describe('三视图按钮与正文的 key', () => {
+  const data = { reward: 0, patrons: 0, roadmapCount: 0, featureCount: 0, bugCount: 0 }
+
+  it('按钮 key 与正文 page key 一一对应', () => {
+    const toolbar = toolbarHtml(data)
+    const views = viewsHtml({ themes: [], feature: [], bug: [] })
+    const buttons = [...toolbar.matchAll(/data-view-btn="([^"]+)"/g)].map((m) => m[1])
+    const pages = [...views.matchAll(/data-view-page="([^"]+)"/g)].map((m) => m[1])
+    expect(buttons.sort()).toEqual(pages.sort())
   })
 })
