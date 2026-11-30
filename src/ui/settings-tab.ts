@@ -97,7 +97,7 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   aiModelOverrides: {},
   aiMaxTokensOverrides: {},
   aiThinkingOverrides: {},
-  aiShareReader: true,
+  aiShareReader: false,
   inboxEnabled: true,
   inboxDir: 'bz-bill-inbox',
   inboxAutoAi: false,
@@ -678,17 +678,8 @@ function renderAiSection(host: HTMLElement, plugin: BzBillPlugin): void {
         })
     }
 
-    new Setting(body)
-      .setName(t('settings.ai.share.name'))
-      .setDesc(t('settings.ai.share.desc'))
-      .addToggle((toggle) => {
-        toggle.setValue(plugin.settings.aiShareReader).onChange(async (value) => {
-          plugin.settings.aiShareReader = value
-          await plugin.saveSettings()
-          resetReaderAiCache()
-          paint()
-        })
-      })
+    // 「共享 bz Reader」开关只从界面隐藏：默认关闭，借用逻辑保留，
+    // 老配置里已经打开的人不受影响；以后要放回来就在这一处补一行 Setting。
   }
 
   paint()
