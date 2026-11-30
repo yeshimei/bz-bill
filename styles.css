@@ -8068,3 +8068,22 @@ button.bz-year-month-enter {
   height: 100%;
   min-height: 0;
 }
+
+/* 关于条：不画外框、不给链接套胶囊；只留文字和图标 */
+.bz-about-strip {
+  border-bottom: 0;
+}
+
+.bz-about-strip button.bz-about-link {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 2px 3px;
+}
+
+.bz-about-strip button.bz-about-link:hover {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}

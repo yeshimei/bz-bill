@@ -8,7 +8,7 @@
 
 import { Notice } from 'obsidian'
 
-import { currentPatrons } from '../data/patrons'
+import { isPaid, licenseTierText } from '../license/entitlement'
 import { REPO_URL, openExternalUrl } from '../data/links'
 import type BzBillPlugin from '../main'
 import { ChangelogModal } from './changelog-modal'
@@ -50,17 +50,20 @@ async function copyQqNumber(): Promise<void> {
   }
 }
 
-/** 与 Reader 一样，徽标显示当前赞助名单里的第一位；名单还没到时退回应用名 */
+/** 徽标只表示本插件自己的授权状态，不拿在线赞助名单冒充「已激活」 */
 function badgeText(): string {
-  return currentPatrons()[0]?.name || 'bz bill'
+  return isPaid() ? licenseTierText() : ''
 }
 
 export function renderAboutBar(page: HTMLElement, plugin: BzBillPlugin): void {
   const bar = page.createDiv({ cls: 'bz-about-strip' })
   bar.createSpan({ cls: 'bz-about-title', text: '关于' })
   bar.createSpan({ cls: 'bz-about-ver', text: `v${plugin.manifest.version}` })
-  const badge = bar.createSpan({ cls: 'bz-about-badge', text: badgeText() })
-  badge.setAttribute('title', '支持者')
+  const tier = badgeText()
+  if (tier !== '') {
+    const badge = bar.createSpan({ cls: 'bz-about-badge', text: tier })
+    badge.setAttribute('title', '当前授权')
+  }
   bar.createDiv({ cls: 'bz-about-sp' })
 
   const link = (
