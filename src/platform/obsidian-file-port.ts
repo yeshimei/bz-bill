@@ -102,13 +102,20 @@ export class ObsidianFilePort implements FilePort {
   /**
    * 改名 / 覆盖。
    *
-   * Obsidian 的 rename 在目标已存在时行为不一致（桌面端覆盖、部分移动端报错），
-   * 所以先删目标再换名。调用方（JsonlRepo）已经把内容完整写进 .tmp 才走到这里，
-   * 目标文件缺失的窗口只在这一两步之间。
+   * 直接 rename：部分移动端在目标已存在时报错，届时再删目标重试。
+   * 不能无条件先删目标——那会在两步之间留下「整月分片不存在」的窗口，
+   * 进程中断就是账目全丢，比覆盖导致截断更严重。
    */
   async rename(from: string, to: string): Promise<void> {
-    if (await this.exists(to)) await this.adapter.remove(to)
-    await this.adapter.rename(from, to)
+    try {
+      await this.adapter.rename(from, to)
+    } catch (error) {
+      if (!(await this.exists(to))) throw error
+      // 目标存在导致 rename 失败：删掉再换名。这一步仍非原子，但只发生在
+      // 不支持覆盖的平台上，且是 last resort。
+      await this.adapter.remove(to)
+      await this.adapter.rename(from, to)
+    }
   }
 }
 

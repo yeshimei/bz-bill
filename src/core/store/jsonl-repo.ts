@@ -260,12 +260,16 @@ export class JsonlRepo implements Repo {
     const content = entries.map((entry) => toJsonLine(entry)).join('')
     if (this.port.rename !== undefined) {
       const tmp = `${path}.tmp`
+      await this.port.writeText(tmp, content)
       try {
-        await this.port.writeText(tmp, content)
         await this.port.rename(tmp, path)
         return
-      } catch {
-        await this.port.remove(tmp)
+      } catch (error) {
+        // 清理临时文件，但真实 IO 错误必须抛出去：静默降级成直接覆盖会
+        // 在 rename 失败时截断整月分片，比不写还糟。只有「适配器根本没
+        // 实现 rename」才走下面的非原子路径（上面的 if 已经区分了）。
+        await this.port.remove(tmp).catch(() => undefined)
+        throw error
       }
     }
     await this.port.writeText(path, content)

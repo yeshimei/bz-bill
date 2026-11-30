@@ -31,11 +31,35 @@ function fingerprintWarning(error: unknown): string {
  * 写入顺序：先 appendEntries，再 addFingerprints。
  * 索引更新失败只记 warning，不让调用方以为整批失败——账已经写了、索引可重建。
  */
-export async function commitDecisions(
+/**
+ * 同进程内串行化提交：复核（await findByDedupKey）与 appendEntries 之间有
+ * 窗口，两次并发提交都能通过复核再各写一条，双击提交会双写。串行化后
+ * 第二次提交看到第一次已落库，复核阶段就会跳过。
+ */
+let commitChain: Promise<unknown> = Promise.resolve()
+
+export function commitDecisions(
   txns: Txn[],
   decisions: Decision[],
   repo: Repo,
   now: () => string = () => new Date().toISOString(),
+): Promise<CommitResult> {
+  const run = commitChain.then(
+    () => commitDecisionsImpl(txns, decisions, repo, now),
+    () => commitDecisionsImpl(txns, decisions, repo, now),
+  )
+  commitChain = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
+}
+
+async function commitDecisionsImpl(
+  txns: Txn[],
+  decisions: Decision[],
+  repo: Repo,
+  now: () => string,
 ): Promise<CommitResult> {
   const byId = new Map<string, Txn>()
   for (const txn of txns) byId.set(txn.id, txn)

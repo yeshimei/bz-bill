@@ -5,19 +5,25 @@
  * 严格 TDD：先写断言、亲眼看到红，再改实现到绿。
  */
 
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { strToU8, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 
 import { BankParser } from '../src/core/ingest/bank'
 import { GenericParser } from '../src/core/ingest/generic'
+import { importBytes } from '../src/core/pipeline/import'
 import { readRowSet } from '../src/core/ingest/rows'
 import { WechatParser } from '../src/core/ingest/wechat'
 import { readXlsxRows } from '../src/core/ingest/xlsx'
 import { resolveFlowType } from '../src/core/normalize/flow'
 import { buildDedupKey } from '../src/core/normalize/fingerprint'
 import { commitDecisions } from '../src/core/pipeline/commit'
-import { MemoryRepo } from '../src/core/store/memory-repo'
+import { JsonlRepo, MemoryRepo, NodeFilePort } from '../src/core/store/index'
 
+import type { FilePort } from '../src/core/store/file-port'
 import type { Decision, Entry, Txn } from '../src/core/model/types'
 
 // ---------- xlsx 测试工具（复用 ingest-wechat.test.ts 的写法） ----------
@@ -304,5 +310,117 @@ describe('accountOrigin 兜底账户标记', () => {
 
     const entry = await repo.getEntry('e_txn-wallet')
     expect(entry?.accountOrigin).toBe('rule')
+  })
+})
+
+// ============================================================
+// P1-3 并发导入批次 id 不撞车
+// ============================================================
+
+describe('P1-3 并发导入批次 id', () => {
+  const CSV = [
+    '交易时间,交易对方,商品,金额(元),收/支,交易状态,交易号',
+    '2026-01-01 10:00:00,测试商户,商品,12.00,支出,交易成功,G1',
+  ].join('\n')
+
+  it('同一文件同秒并发导入得到不同批次 id', async () => {
+    const repo = new MemoryRepo()
+    const opts = { parsers: [new GenericParser()], now: () => '2026-01-01T12:00:00+08:00' }
+    const input = { fileName: '账单.csv', bytes: bytes(CSV) }
+
+    const [a, b] = await Promise.all([
+      importBytes(input, repo, opts),
+      importBytes(input, repo, opts),
+    ])
+
+    expect(a.batch.id).not.toBe(b.batch.id)
+    expect(await repo.listBatches()).toHaveLength(2)
+  })
+})
+
+// ============================================================
+// P1-4 并发提交不双写
+// ============================================================
+
+describe('P1-4 并发提交幂等', () => {
+  function makeTxn(): Txn {
+    return {
+      id: 'txn-double',
+      batchId: 'batch-double',
+      occurredAt: '2026-03-10T09:00:00+08:00',
+      date: '2026-03-10',
+      amountCents: 12800,
+      direction: 'out',
+      flowType: 'expense',
+      merchant: '测试商户',
+      merchantKey: '测试商户',
+      tags: [],
+      sourceRef: { source: 'wechat', batchId: 'batch-double', rowNo: 1 },
+      externalId: 'double-1',
+      fingerprint: 'fp-double-1',
+      dedupKey: 'wechat|double-1',
+    }
+  }
+
+  it('同一笔并发提交两次，只写入一条', async () => {
+    const repo = new MemoryRepo()
+    const txn = makeTxn()
+    const decision: Decision = {
+      txnId: txn.id,
+      action: 'accept',
+      confidence: 0.9,
+      origin: 'rule',
+      locked: false,
+      state: 'confirmed',
+    }
+
+    const [a, b] = await Promise.all([
+      commitDecisions([txn], [decision], repo),
+      commitDecisions([txn], [decision], repo),
+    ])
+
+    expect(a.added + b.added).toBe(1)
+    expect(await repo.listEntries()).toHaveLength(1)
+  })
+})
+
+// ============================================================
+// P1-5 原子写失败不静默降级
+// ============================================================
+
+describe('P1-5 rename 失败不静默覆盖', () => {
+  it('rename 抛错时 updateEntry 不静默覆盖，错误应当抛出', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bz-bill-rename-'))
+    try {
+      const base = new NodeFilePort()
+      const failingPort: FilePort = {
+        readText: (p) => base.readText(p),
+        writeText: (p, c) => base.writeText(p, c),
+        writeBinary: (p, b) => base.writeBinary(p, b),
+        readBinary: (p) => base.readBinary(p),
+        appendText: (p, c) => base.appendText(p, c),
+        exists: (p) => base.exists(p),
+        remove: (p) => base.remove(p),
+        listDir: (p) => base.listDir(p),
+        mkdirp: (p) => base.mkdirp(p),
+        rename: async () => { throw new Error('rename 失败') },
+      }
+      const repo = new JsonlRepo(root, failingPort)
+      const entry: Entry = {
+        id: 'e1', batchId: 'b1', txnId: 't1',
+        sourceRef: { source: 'generic', batchId: 'b1', rowNo: 1 },
+        occurredAt: '2026-03-10T09:00:00+08:00', date: '2026-03-10',
+        amountCents: 100, direction: 'out', flowType: 'expense',
+        merchant: '测试', merchantKey: '测试', tags: [],
+        externalId: null, fingerprint: 'fp1', dedupKey: '',
+        fromAccountId: 'acct_external', accountOrigin: 'fallback',
+        createdAt: '2026-03-10T09:00:00+08:00', updatedAt: '2026-03-10T09:00:00+08:00',
+      }
+
+      await repo.appendEntries([entry]) // appendEntries 走 appendText，不走 writeShard
+      await expect(repo.updateEntry('e1', { note: '改一下' })).rejects.toThrow(/rename 失败/)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

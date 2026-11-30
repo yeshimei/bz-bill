@@ -334,6 +334,16 @@ function serializeBatchId<T>(task: () => Promise<T>): Promise<T> {
  *
  * 必须每次导入都不同——Txn 的 id 是 `${batchId}:${rowNo}`，两批同 id 会撞车。
  */
+/**
+ * 本进程已分配但还没落库的批次 id。
+ *
+ * 并发导入时，第一个 id 分配完到 `putBatch` 落库之间有个窗口，第二个
+ * `nextBatchId` 读 `listBatches()` 仍看不到它，会拿到同一个 id。串行化
+ * `nextBatchId` 本身不够——它查的是仓储快照，不是「已分配」状态。这里
+ * 把已分配的 id 记下来，作为 listBatches 之外的第二个占用来源。
+ */
+const reservedBatchIds = new Set<string>()
+
 async function nextBatchId(
   repo: Repo,
   source: SourceId,
@@ -342,12 +352,15 @@ async function nextBatchId(
 ): Promise<string> {
   const stamp = createdAt.replace(/\D/g, '').slice(0, 14)
   const base = `batch_${source}_${fileHash.slice(0, 8)}_${stamp}`
-  const taken = new Set((await repo.listBatches()).map((batch) => batch.id))
-  if (!taken.has(base)) return base
-
+  const taken = new Set([
+    ...(await repo.listBatches()).map((batch) => batch.id),
+    ...reservedBatchIds,
+  ])
+  let candidate = base
   let seq = 2
-  while (taken.has(`${base}-${seq}`)) seq += 1
-  return `${base}-${seq}`
+  while (taken.has(candidate)) candidate = `${base}-${seq++}`
+  reservedBatchIds.add(candidate)
+  return candidate
 }
 
 /** 批次覆盖的记账日期范围（来自成功归一化的 txn） */
@@ -646,7 +659,10 @@ export async function importBytes(
 
   const createdAt = (opts.now ?? defaultNow)()
   const fileHash = fileHashHex(input.bytes)
-  const batchId = await nextBatchId(repo, parser.id, fileHash, createdAt)
+  // 与 importRecords 的同类路径一样串行化：两个同文件、同时间戳的并发导入
+  // 若同时读到 listBatches() 的同一份快照，会拿到同一个 batchId， Txnc id
+  // `${batchId}:${rowNo}` 随之撞车、两批数据混进一个批次。
+  const batchId = await serializeBatchId(() => nextBatchId(repo, parser.id, fileHash, createdAt))
 
   const parsed = await parser.parse(input, batchId)
 
