@@ -246,15 +246,17 @@ describe('P2-1 收入退款仍遵守状态优先级', () => {
 // P2-2 dedupKey 单号归一化
 // ============================================================
 
-describe('P2-2 dedupKey 单号全角与大小写归一化', () => {
-  it('全角单号与半角单号得到同一个 dedupKey', () => {
+describe('P2-2 dedupKey 与历史索引兼容', () => {
+  it('全角与大小写按契约原样保留，不归一化（否则历史 key 失配）', () => {
     const half = buildDedupKey('alipay', '2026010112345678901')
     const full = buildDedupKey('alipay', '２０２６０１０１１２３４５６７８９０１')
-    expect(full).toBe(half)
+    expect(full).not.toBe(half)
+    expect(buildDedupKey('wechat', 'ABCDEF123456')).not.toBe(buildDedupKey('wechat', 'abcdef123456'))
   })
 
-  it('大小写按设计契约保留，不被折叠（避免老数据 dedupKey 失配）', () => {
-    expect(buildDedupKey('wechat', 'ABCDEF123456')).not.toBe(buildDedupKey('wechat', 'abcdef123456'))
+  it('占位单号仍然识别（全角、大小写混写）', () => {
+    expect(buildDedupKey('alipay', 'Ｎ／Ａ')).toBeNull()
+    expect(buildDedupKey('alipay', 'NuLl')).toBeNull()
   })
 })
 

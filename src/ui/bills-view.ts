@@ -98,6 +98,7 @@ function weekNameOf(date: string): string {
 export class BillsPane extends Pane {
   /** 重绘/卸载前要注销的 document click 监听（弹层关闭器） */
   private pendingClose: (() => void) | null = null
+  private pendingCloseTimer: number | null = null
   /** 当前页容器与期间数据：搜索/筛选变化时只重绘列表部分，保住输入框焦点 */
   private page: HTMLElement | null = null
   private periodEntries: Entry[] = []
@@ -197,36 +198,53 @@ export class BillsPane extends Pane {
    */
   /** 挂弹层的 click-away 监听；重绘前先注销上一个，避免孤儿监听累积 */
   private bindClickAway(close: (event: MouseEvent) => void): void {
-    this.pendingClose?.()
+    this.cancelClickAway()
     const wrapped = (event: MouseEvent): void => {
       close(event)
       if (this.pendingClose === unbind) this.pendingClose = null
     }
-    const unbind = (): void => document.removeEventListener('click', wrapped)
+    const unbind = (): void => {
+      if (this.pendingCloseTimer !== null) {
+        window.clearTimeout(this.pendingCloseTimer)
+        this.pendingCloseTimer = null
+      }
+      document.removeEventListener('click', wrapped)
+    }
     this.pendingClose = unbind
     // 延迟一帧绑定，避免打开弹层的那次点击立刻把它关掉
-    window.setTimeout(() => document.addEventListener('click', wrapped), 0)
+    this.pendingCloseTimer = window.setTimeout(() => {
+      this.pendingCloseTimer = null
+      document.addEventListener('click', wrapped)
+    }, 0)
+  }
+
+  private cancelClickAway(): void {
+    this.pendingClose?.()
+    this.pendingClose = null
   }
 
   override onunload(): void {
-    this.pendingClose?.()
-    this.pendingClose = null
+    this.cancelClickAway()
     super.onunload()
   }
 
   private refreshFiltered(): void {
     const page = this.page
     if (page === null) return
-    this.pendingClose?.()
-    this.pendingClose = null
+    this.cancelClickAway()
+    // 批量操作栏必须留在最后：新建节点默认追加到末尾会把它顶到列表上面。
+    const batchOps = page.querySelector('.bz-batch-ops')
     for (const cls of ['bz-cat-strip', 'bz-filter-bar', 'bz-bills-body']) {
       page.querySelector(`.${cls}`)?.remove()
     }
     // 顺序必须与 render() 一致，列表要在筛选条之后
     this.renderChips(page, this.periodEntries)
+    if (batchOps !== null) page.insertBefore(page.lastElementChild ?? page, batchOps)
     this.renderFilterBar(page, this.periodEntries)
+    if (batchOps !== null) page.insertBefore(page.lastElementChild ?? page, batchOps)
     const list = page.createDiv({ cls: 'bz-bills-body' })
     this.renderList(list, this.periodEntries)
+    if (batchOps !== null) page.insertBefore(list, batchOps)
   }
 
   private renderHead(page: HTMLElement, periodEntries: Entry[] | null, total = 0): void {
@@ -371,8 +389,7 @@ export class BillsPane extends Pane {
       event.stopPropagation()
       if (menu.hasClass('is-open')) {
         menu.removeClass('is-open')
-        this.pendingClose?.()
-        this.pendingClose = null
+        this.cancelClickAway()
         return
       }
       menu.addClass('is-open')

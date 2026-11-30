@@ -342,7 +342,16 @@ function serializeBatchId<T>(task: () => Promise<T>): Promise<T> {
  * `nextBatchId` 本身不够——它查的是仓储快照，不是「已分配」状态。这里
  * 把已分配的 id 记下来，作为 listBatches 之外的第二个占用来源。
  */
-const reservedBatchIds = new Set<string>()
+const reservedBatchIds = new WeakMap<Repo, Set<string>>()
+
+function reservedFor(repo: Repo): Set<string> {
+  let set = reservedBatchIds.get(repo)
+  if (set === undefined) {
+    set = new Set()
+    reservedBatchIds.set(repo, set)
+  }
+  return set
+}
 
 async function nextBatchId(
   repo: Repo,
@@ -354,13 +363,18 @@ async function nextBatchId(
   const base = `batch_${source}_${fileHash.slice(0, 8)}_${stamp}`
   const taken = new Set([
     ...(await repo.listBatches()).map((batch) => batch.id),
-    ...reservedBatchIds,
+    ...reservedFor(repo),
   ])
   let candidate = base
   let seq = 2
   while (taken.has(candidate)) candidate = `${base}-${seq++}`
-  reservedBatchIds.add(candidate)
+  reservedFor(repo).add(candidate)
   return candidate
+}
+
+/** 批次落库后释放预留 id：它已经在 listBatches 里，不必再占位 */
+function releaseBatchId(repo: Repo, batchId: string): void {
+  reservedFor(repo).delete(batchId)
 }
 
 /** 批次覆盖的记账日期范围（来自成功归一化的 txn） */
@@ -619,6 +633,7 @@ export async function importRecords(
   // changes 必须最后写：先写变更再写批次的话，导入中途失败会留下一批
   // 指向不存在批次的孤儿变更记录，审核页永远显示「平台侧变了」却点不动。
   await repo.putBatch(batch)
+  releaseBatchId(repo, batchId)
   // 原始行全部保留（含归一化失败的行），映射修好后可以重放
   if (records.length > 0) await repo.putRawRecords(records)
   if (txns.length > 0) await repo.putTxns(txns)

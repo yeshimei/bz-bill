@@ -18,6 +18,7 @@ import type { ManualEntryInput, ManualFlow } from '../core/manual/record'
 import { validateManualEntry } from '../core/manual/record'
 import type BzBillPlugin from '../main'
 import { t, type MsgKey } from '../i18n/strings'
+import { can } from '../license/entitlement'
 import { categoryIcon } from './category-icons'
 import { confirmAction } from './confirm-modal'
 import { button, combobox, icon, type ComboHandle, type ComboOption } from './kit'
@@ -202,6 +203,7 @@ export class EntryModal extends Modal {
 
   private switchTab(tab: Tab): void {
     if (this.tab === tab) return
+    if (tab === 'screenshot' && !can('screenshot')) return
     this.tab = tab
     this.render()
   }
@@ -212,14 +214,19 @@ export class EntryModal extends Modal {
 
     root.createDiv({ cls: 'bz-entry-title', text: t('entry.title') })
 
-    // 截图在前：这是更常用、更省事的入口，手动输入不该抢第一屏
+    // 截图是高级版能力：从手动入口进来的基础版用户连 tab 都不显示，
+    // 否则点一下就能绕过 main.ts 的入口检查用上 AI 识别。
+    const screenshotAllowed = can('screenshot')
+    const showTabs = this.tab === 'screenshot' || screenshotAllowed
     const tabs = root.createDiv({ cls: 'bz-entry-tabs' })
-    const shot = tabs.createEl('button', {
-      cls: `bz-entry-tab${this.tab === 'screenshot' ? ' is-active' : ''}`,
-      text: t('entry.tab.screenshot'),
-    })
-    shot.type = 'button'
-    shot.addEventListener('click', () => this.switchTab('screenshot'))
+    if (showTabs) {
+      const shot = tabs.createEl('button', {
+        cls: `bz-entry-tab${this.tab === 'screenshot' ? ' is-active' : ''}`,
+        text: t('entry.tab.screenshot'),
+      })
+      shot.type = 'button'
+      shot.addEventListener('click', () => this.switchTab('screenshot'))
+    }
     const manual = tabs.createEl('button', {
       cls: `bz-entry-tab${this.tab === 'manual' ? ' is-active' : ''}`,
       text: t('entry.tab.manual'),

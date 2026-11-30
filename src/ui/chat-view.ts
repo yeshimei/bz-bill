@@ -740,7 +740,12 @@ export class ChatPane extends Pane {
   private async finishStream(record: ChatMessageRecord, question: string): Promise<void> {
     const el = this.streamEl
     this.streamEl = null
-    if (el === null) return
+    if (el === null) {
+      // 请求在途时界面被重绘过（导入/切页），流节点已作废。回答内容此时
+      // 已写进 record 并存盘，重绘一次才能让用户看到，否则那条永远空白。
+      await this.render()
+      return
+    }
 
     el.removeClass('is-streaming')
     el.parentElement?.parentElement?.removeClass('is-streaming')

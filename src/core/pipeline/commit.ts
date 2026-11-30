@@ -36,7 +36,8 @@ function fingerprintWarning(error: unknown): string {
  * 窗口，两次并发提交都能通过复核再各写一条，双击提交会双写。串行化后
  * 第二次提交看到第一次已落库，复核阶段就会跳过。
  */
-let commitChain: Promise<unknown> = Promise.resolve()
+/** 按 repo 分链：不同账本互不阻塞，同一账本内的双击提交才需要串行 */
+const commitChains = new WeakMap<Repo, Promise<unknown>>()
 
 export function commitDecisions(
   txns: Txn[],
@@ -44,14 +45,15 @@ export function commitDecisions(
   repo: Repo,
   now: () => string = () => new Date().toISOString(),
 ): Promise<CommitResult> {
-  const run = commitChain.then(
+  const chain = commitChains.get(repo) ?? Promise.resolve()
+  const run = chain.then(
     () => commitDecisionsImpl(txns, decisions, repo, now),
     () => commitDecisionsImpl(txns, decisions, repo, now),
   )
-  commitChain = run.then(
+  commitChains.set(repo, run.then(
     () => undefined,
     () => undefined,
-  )
+  ))
   return run
 }
 

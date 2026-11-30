@@ -48,15 +48,17 @@ function normalizeExternalId(externalId: string): string {
  * - `null` / 空串 / 纯空白
  * - 占位单号：`-`、`/`、`0`、`N/A`、`null`（忽略大小写与首尾空白，全角同样生效）
  *
- * 返回值保留原始大小写，只去掉首尾空白并做 NFKC（全角→半角）。
- * 宽度归一是必要的：同一平台单号一次导出成半角、一次成全角时，若 key
- * 保留宽度差异，L1 强 ID 去重会失效、同一笔重复入账。大小写不折叠，避免
- * 与历史 dedupKey 失配——那会让老账对新导入完全失去去重能力。
+ * 返回值保留原始大小写与宽度，只去掉首尾空白。
+ *
+ * 不做 NFKC / 大小写折叠：dedupKey 会作为索引写进账本，归一会把历史
+ * 全角/大写单号的 key 全部改掉，老账对新导入直接失去去重能力——那比
+ * 偶发的宽度不一致严重得多。宽度不一致的场景交给 L2 指纹与 L3 候选，
+ * 审核页仍能看到并让用户决定。
  */
 export function buildDedupKey(source: SourceId, externalId: string | null): string | null {
   if (externalId === null || externalId === undefined) return null
 
-  const id = externalId.normalize('NFKC').trim()
+  const id = externalId.trim()
   if (id === '') return null
   if (PLACEHOLDER_EXTERNAL_IDS.has(normalizeExternalId(externalId))) return null
 
