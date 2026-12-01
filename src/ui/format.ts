@@ -1,4 +1,5 @@
-import type { DropReason, FlowType, SourceId } from '../core/model/types'
+import { customSourceName } from '../core/ingest/source-names'
+import type { BuiltinSourceId, DropReason, FlowType, SourceId } from '../core/model/types'
 import { localeTag, t, type MsgKey } from '../i18n/strings'
 
 /** 分 → "1,234.56"；negative 为 true 时加负号 */
@@ -30,7 +31,7 @@ export function formatDay(iso: string): string {
   return iso.slice(0, 10)
 }
 
-const SOURCE_KEYS: Record<SourceId, MsgKey> = {
+const SOURCE_KEYS: Record<BuiltinSourceId, MsgKey> = {
   alipay: 'source.alipay',
   wechat: 'source.wechat',
   meituan: 'source.meituan',
@@ -45,9 +46,12 @@ const SOURCE_KEYS: Record<SourceId, MsgKey> = {
   generic: 'source.generic',
 }
 
+/** 来源显示名：自建来源用用户起的名字，内置走语言包，认不出原样返回 */
 export function sourceName(id: SourceId): string {
-  const key = SOURCE_KEYS[id]
-  return key ? t(key) : id
+  const custom = customSourceName(id)
+  if (custom !== null) return custom
+  const key = (SOURCE_KEYS as Record<string, MsgKey | undefined>)[id]
+  return key === undefined ? id : t(key)
 }
 
 /**

@@ -5,10 +5,11 @@
  * 全程整数运算，不经过浮点数乘法。
  */
 
+import { customSourceName } from '../ingest/source-names'
 import { t, type MsgKey } from '../../i18n/strings'
-import type { Entry, FlowType, SourceId } from '../model/types'
+import type { BuiltinSourceId, Entry, FlowType, SourceId } from '../model/types'
 
-const SOURCE_KEYS: Record<SourceId, MsgKey> = {
+const SOURCE_KEYS: Record<BuiltinSourceId, MsgKey> = {
   alipay: 'source.alipay',
   wechat: 'source.wechat',
   meituan: 'source.meituan',
@@ -83,7 +84,9 @@ export function entryMonth(entry: Entry): string {
 }
 
 export function sourceLabel(source: SourceId): string {
-  const key = SOURCE_KEYS[source]
+  const custom = customSourceName(source)
+  if (custom !== null) return custom
+  const key = (SOURCE_KEYS as Record<string, MsgKey | undefined>)[source]
   return key === undefined ? source : t(key)
 }
 

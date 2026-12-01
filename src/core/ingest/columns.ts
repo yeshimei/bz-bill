@@ -9,6 +9,9 @@
  *    也保证「金额(元)」不会因为先匹配到「金额」而错位
  *
  * 输出统一字段名与 `to-txn.ts` 里通用来源的 FIELD_MAPS 一致。
+ *
+ * 英文导出（Chase / Amex / YNAB / PayPal / Monzo …）的列名走同一张别名表；
+ * 方向不靠列名猜，靠 `direction-words.ts` 的词表与 `amount-shape.ts` 的形态。
  */
 
 /** 列名规范化：只用于比较，不用于输出 */
@@ -140,7 +143,7 @@ export function cellAt(cells: string[], index: number | undefined): string {
 // ============================================================
 
 /**
- * 美团 / 京东 / 淘宝 / 拼多多 / 抖音 等导出的通用列名。
+ * 美团 / 京东 / 淘宝 / 拼多多 / 抖音 / YNAB / PayPal / Monzo 等导出的通用列名。
  *
  * 目标字段名与 `to-txn.ts` 的 `CANONICAL_FIELDS` 一致。
  */
@@ -158,6 +161,16 @@ export const APP_ALIASES: AliasMap = {
     '记账日期',
     '日期',
     '时间',
+    // 英文导出：交易日优先于入账日（对账看交易日）
+    'Transaction Date',
+    'Started Date',
+    'Completed Date',
+    'Posting Date',
+    'Posted Date',
+    'Post Date',
+    'Booking Date',
+    'Value Date',
+    'Date',
   ],
   '金额(元)': [
     '金额(元)',
@@ -170,8 +183,30 @@ export const APP_ALIASES: AliasMap = {
     '交易金额',
     '发生额',
     '总金额',
+    // 英文导出：Gross 是交易额，Net 扣完手续费，优先 Gross
+    'Amount',
+    'Transaction Amount',
+    'Gross',
+    'Net',
+    'Value',
   ],
-  '收/支': ['收/支', '收支', '收支类型', '收支方向', '交易方向', '资金方向', '方向', '借贷标志', '借贷'],
+  '收/支': [
+    '收/支',
+    '收支',
+    '收支类型',
+    '收支方向',
+    '交易方向',
+    '资金方向',
+    '方向',
+    '借贷标志',
+    '借贷',
+    // 英文导出：Chase 支票的 Details 直接写 DEBIT/CREDIT；
+    // 卡组织的 Type 写 Sale/Payment/Return，由中英词表归一
+    'Details',
+    'Debit/Credit',
+    'Direction',
+    'Type',
+  ],
   交易对方: [
     '交易对方',
     '对方户名',
@@ -185,13 +220,73 @@ export const APP_ALIASES: AliasMap = {
     '付款方',
     '交易对象',
     '对方',
+    // 英文导出
+    'Description',
+    'Payee',
+    'Merchant',
+    'Counterparty',
+    'Name',
   ],
-  商品: ['商品名称', '商品说明', '商品', '摘要', '交易摘要', '用途', '订单描述', '订单标题', '标题'],
-  交易状态: ['交易状态', '当前状态', '订单状态', '状态'],
-  交易号: ['交易号', '交易单号', '订单号', '商户单号', '交易流水号', '流水号', '交易ID'],
-  备注: ['备注', '附言', '说明'],
-  支付方式: ['支付方式', '付款方式', '收/付款方式', '支付渠道'],
-  交易类型: ['交易类型', '业务类型', '类型', '交易场景'],
+  商品: [
+    '商品名称',
+    '商品说明',
+    '商品',
+    '摘要',
+    '交易摘要',
+    '用途',
+    '订单描述',
+    '订单标题',
+    '标题',
+    'Item',
+    'Item Title',
+    'Product',
+  ],
+  交易状态: ['交易状态', '当前状态', '订单状态', '状态', 'Status', 'State', 'Cleared'],
+  交易号: [
+    '交易号',
+    '交易单号',
+    '订单号',
+    '商户单号',
+    '交易流水号',
+    '流水号',
+    '交易ID',
+    // 英文导出
+    'Transaction ID',
+    'Transaction Id',
+    'FITID',
+    'Reference Number',
+    'Reference',
+    'Check or Slip #',
+    'Check Number',
+    'No.',
+    'Id',
+    'ID',
+  ],
+  备注: [
+    '备注',
+    '附言',
+    '说明',
+    'Memo',
+    'Notes',
+    'Note',
+    'Original Description',
+    'Original Statement',
+    'Payment Reference',
+    'Tag',
+    'Tags',
+  ],
+  支付方式: [
+    '支付方式',
+    '付款方式',
+    '收/付款方式',
+    '支付渠道',
+    'Account',
+    'Account Name',
+    'Account #',
+    'Card No.',
+    'Payment Method',
+  ],
+  交易类型: ['交易类型', '业务类型', '类型', '交易场景', 'Transaction Type'],
 }
 
 /**
@@ -201,13 +296,58 @@ export const APP_ALIASES: AliasMap = {
  * 只取日期会让同一天的多笔账全部挤在 00:00，指纹大面积碰撞。
  */
 export const BANK_ALIASES: AliasMap = {
-  交易日期: ['交易日期', '记账日期', '入账日期', '交易日', '日期', '交易时间'],
-  时刻: ['交易时间', '交易时刻', '时间'],
-  收入: ['收入金额', '收入', '贷方发生额', '贷方金额', '贷方', '存入', '转入'],
-  支出: ['支出金额', '支出', '借方发生额', '借方金额', '借方', '支取', '转出'],
-  '金额(元)': ['发生额', '交易金额', '金额'],
+  交易日期: [
+    '交易日期',
+    '记账日期',
+    '入账日期',
+    '交易日',
+    '日期',
+    '交易时间',
+    // 英文导出
+    'Transaction Date',
+    'Posting Date',
+    'Posted Date',
+    'Post Date',
+    'Booking Date',
+    'Value Date',
+    'Date',
+  ],
+  时刻: ['交易时间', '交易时刻', '时间', 'Time'],
+  收入: [
+    '收入金额',
+    '收入',
+    '贷方发生额',
+    '贷方金额',
+    '贷方',
+    '存入',
+    '转入',
+    // 英文导出（Citi / Capital One / Xero / YNAB）
+    'Credit',
+    'Credit Amount',
+    'Deposit',
+    'Money In',
+    'Paid In',
+    'Inflow',
+  ],
+  支出: [
+    '支出金额',
+    '支出',
+    '借方发生额',
+    '借方金额',
+    '借方',
+    '支取',
+    '转出',
+    // 英文导出
+    'Debit',
+    'Debit Amount',
+    'Withdrawal',
+    'Money Out',
+    'Paid Out',
+    'Outflow',
+  ],
+  '金额(元)': ['发生额', '交易金额', '金额', 'Amount', 'Transaction Amount', 'Value'],
   // 不能收「收/支」：那是电商账单的列，银行用它当形态判据会把普通 csv 抢走
-  借贷标志: ['借贷标志', '收支标志', '借贷'],
+  借贷标志: ['借贷标志', '收支标志', '借贷', 'Debit/Credit', 'Dr/Cr'],
   交易对方: [
     '对方户名',
     '对方名称',
@@ -217,15 +357,42 @@ export const BANK_ALIASES: AliasMap = {
     '付款方',
     '商户名称',
     '商户',
+    // 英文导出
+    'Description',
+    'Payee',
+    'Merchant',
+    'Counterparty',
+    'Name',
   ],
-  商品: ['交易摘要', '摘要', '用途', '交易用途'],
-  交易号: ['交易流水号', '流水号', '交易号', '凭证号', '业务流水号'],
-  备注: ['备注', '附言', '说明'],
-  交易状态: ['交易状态', '状态'],
+  商品: ['交易摘要', '摘要', '用途', '交易用途', 'Memo', 'Reference'],
+  交易号: [
+    '交易流水号',
+    '流水号',
+    '交易号',
+    '凭证号',
+    '业务流水号',
+    // 英文导出
+    'Transaction ID',
+    'Reference Number',
+    'Reference',
+    'Check Number',
+    'Check or Slip #',
+    'FITID',
+  ],
+  备注: ['备注', '附言', '说明', 'Notes', 'Note'],
+  交易状态: ['交易状态', '状态', 'Status', 'State', 'Cleared'],
 }
 
 /**
  * 银行流水嗅探需要的最强特征列：只有银行导出才会同时出现「余额」和
  * 收入/支出分列。电商账单不会有余额列。
  */
-export const BANK_BALANCE_ALIASES: readonly string[] = ['余额', '账户余额', '可用余额']
+export const BANK_BALANCE_ALIASES: readonly string[] = [
+  '余额',
+  '账户余额',
+  '可用余额',
+  'Balance',
+  'Running Bal.',
+  'Running Balance',
+  'Available Balance',
+]

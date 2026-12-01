@@ -14,6 +14,7 @@
  */
 
 import { foldAmount } from './amount-shape'
+import { normalizeDateText, looksLatin, resolveDayOrder } from './dates'
 import { normalizeFlowWord } from './direction-words'
 import { BANK_ALIASES, BANK_BALANCE_ALIASES, canonHeader, cellAt, findHeader } from './columns'
 import { excelSerialToText, readRowSet } from './rows'
@@ -148,6 +149,23 @@ export class BankParser implements Parser {
     const { columns } = header
     let skippedNoAmount = 0
 
+    // 日期顺序按整列判一次：英文银行对账单是 03/04/2026 这种年在外写法
+    const dateSamples: string[] = []
+    const dateColumn = columns.get('交易日期')
+    if (dateColumn !== undefined) {
+      const last = Math.min(rows.length, header.headerIndex + 201)
+      for (let index = header.headerIndex + 1; index < last; index += 1) {
+        const value = (rows[index] ?? [])[dateColumn]
+        if (value !== undefined && value.trim() !== '') dateSamples.push(value.trim())
+      }
+    }
+    const dayOrder = resolveDayOrder(
+      dateSamples,
+      input.options?.dayOrder ??
+        (looksLatin(rows[header.headerIndex] ?? []) ? 'mdy' : undefined),
+    )
+    const decimalComma = input.options?.decimalComma === true
+
     for (let index = header.headerIndex + 1; index < rows.length; index += 1) {
       const cells = rows[index] ?? []
       const rowNo = index + 1
@@ -197,6 +215,7 @@ export class BankParser implements Parser {
         sign: 'negative-out',
         debit: rawExpense,
         credit: rawIncome,
+        options: { decimalComma },
       })
       let amountCents = columnsFold.cents
       let flow: string = columnsFold.flow
@@ -207,9 +226,10 @@ export class BankParser implements Parser {
       if (amountCents === null) {
         const singleFold = foldAmount({
           shape: 'single',
-          sign: 'negative-out',
+          sign: input.options?.amountSign ?? 'negative-out',
           amount: rawAmount,
           flag: rawFlag,
+          options: { decimalComma },
         })
         if (singleFold.cents !== null) {
           amountCents = singleFold.cents
@@ -227,8 +247,10 @@ export class BankParser implements Parser {
         continue
       }
 
+      const composedTime = composeTime(dateText, timeText)
+      const normalizedTime = normalizeDateText(composedTime, dayOrder)
       const fields: Record<string, string> = {
-        交易时间: composeTime(dateText, timeText),
+        交易时间: normalizedTime ?? composedTime,
         '金额(元)': centsToYuanText(amountCents),
       }
       if (flow !== '') fields['收/支'] = flow

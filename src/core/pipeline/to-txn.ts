@@ -261,8 +261,8 @@ const PARTIAL_REFUND_TAG = '部分退款'
  * - `sourceStatus` 必须带上：变更检测（成功 → 已退款）靠它
  */
 export function rawToTxn(raw: RawRecord, source: SourceId, ctx: ToTxnContext): Txn | null {
-  const map = FIELD_MAPS[source]
-  if (map === undefined) return null
+  // 自建来源（custom:*）没有专属映射表，统一走通用字段名
+  const map = FIELD_MAPS[source] ?? CANONICAL_FIELDS
 
   const index = indexFields(raw.fields ?? {})
 

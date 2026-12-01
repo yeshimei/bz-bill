@@ -9,7 +9,13 @@
 // 来源
 // ============================================================
 
-export type SourceId =
+/**
+ * 内置来源。顺序即嗅探同分时的优先级。
+ *
+ * 自建来源用 `custom:` 前缀（见 `CustomSourceId`）：id 创建后不可变，
+ * 因为 `dedupKey = source|externalId` 依赖它。
+ */
+export type BuiltinSourceId =
   | 'alipay'
   | 'wechat'
   | 'meituan'
@@ -23,6 +29,11 @@ export type SourceId =
   | 'manual'
   | 'screenshot'
   | 'generic'
+
+/** 用户在设置里自建的来源：`custom:` + 8 位 id */
+export type CustomSourceId = `custom:${string}`
+
+export type SourceId = BuiltinSourceId | CustomSourceId
 
 // ============================================================
 // 账户
@@ -420,6 +431,27 @@ export interface Rule {
 // 解析器
 // ============================================================
 
+/** 年在外时的月日顺序。`auto` 只在能唯一判定时生效 */
+export type DayOrder = 'auto' | 'mdy' | 'dmy' | 'ymd'
+
+/** 符号约定：负数=支出（Chase）或 正数=支出（Amex / Discover） */
+export type AmountSign = 'negative-out' | 'positive-out'
+
+/**
+ * 文件级解析选项。
+ *
+ * 由来源档案给默认值，用户在导入预览里可覆盖；优先级高于档案。
+ * 日期顺序与符号约定都是「一份文件一个答案」——按行猜会把同月多笔读错，
+ * 符号读反则整批方向相反且不会报错。
+ */
+export interface ParseOptions {
+  dayOrder?: DayOrder
+  amountSign?: AmountSign
+  /** true：逗号是小数点（1.234,56） */
+  decimalComma?: boolean
+  delimiter?: 'auto' | ',' | ';' | '\t'
+}
+
 export interface ParseInput {
   fileName: string
   bytes: Uint8Array
@@ -430,6 +462,8 @@ export interface ParseInput {
    * 支付宝/微信的表头是平台固定的，不走覆盖。空值表示「没有这一列」。
    */
   columnOverrides?: Record<string, string>
+  /** 文件级解析选项（日期顺序 / 符号约定 / 小数分隔 / 分隔符） */
+  options?: ParseOptions
 }
 
 export interface ParseResult {

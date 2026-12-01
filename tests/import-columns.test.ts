@@ -34,7 +34,8 @@ describe('GenericParser 列覆盖', () => {
       'b1',
     )
     expect(result.records).toHaveLength(2)
-    expect(result.records[0]?.fields['交易时间']).toBe('2026-11-01 12:00')
+    // 解析器统一把时间归一成带秒的写法，下游不再判歧义
+    expect(result.records[0]?.fields['交易时间']).toBe('2026-11-01 12:00:00')
     expect(result.records[0]?.fields['金额(元)']).toBe('18.00')
     expect(result.records[0]?.fields['交易对方']).toBe('瑞幸咖啡')
   })

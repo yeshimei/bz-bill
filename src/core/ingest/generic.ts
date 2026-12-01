@@ -15,8 +15,10 @@
  */
 
 import { findHeader, APP_ALIASES } from './columns'
+import { normalizeDateText, looksLatin, resolveDayOrder } from './dates'
 import { normalizeFlowWord } from './direction-words'
 import { excelSerialToText, readRowSet } from './rows'
+import { centsToYuan, parseAmountToCents } from '../normalize/money'
 import { t } from '../../i18n/strings'
 
 import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
@@ -102,12 +104,21 @@ function confidenceOf(rows: string[][], overrides?: Record<string, string>): num
   return Math.min(MAX_CONFIDENCE, 0.5 + matched * 0.02)
 }
 
-/** 金额文本可能带负号：负号代表支出，不能交给 `to-txn`（它会当坏行丢掉） */
-function splitSign(amountText: string): { text: string; negative: boolean } {
-  const trimmed = amountText.trim()
-  if (trimmed.startsWith('-')) return { text: trimmed.slice(1), negative: true }
-  if (trimmed.startsWith('－')) return { text: trimmed.slice(1), negative: true }
-  return { text: trimmed, negative: false }
+/** 取时间列前若干行做整列判定（日期顺序只判一次，不逐行猜） */
+function sampleTimes(
+  rows: string[][],
+  headerIndex: number,
+  column: number | undefined,
+  limit = 200,
+): string[] {
+  if (column === undefined) return []
+  const values: string[] = []
+  const last = Math.min(rows.length, headerIndex + 1 + limit)
+  for (let index = headerIndex + 1; index < last; index += 1) {
+    const value = (rows[index] ?? [])[column]
+    if (value !== undefined && value.trim() !== '') values.push(value.trim())
+  }
+  return values
 }
 
 export class GenericParser implements Parser {
@@ -149,6 +160,12 @@ export class GenericParser implements Parser {
     const timeColumn = columns.get('交易时间')
     /** 整份文件有没有收/支列：没有的话每一行都要自己推断方向 */
     const hasFlowColumn = columns.has('收/支')
+    /** 日期顺序按整列判一次（年在外才需要）；英文表头默认月在前 */
+    const dayOrder = resolveDayOrder(
+      sampleTimes(rows, headerIndex, timeColumn),
+      input.options?.dayOrder ?? (looksLatin(headers) ? 'mdy' : undefined),
+    )
+    const decimalComma = input.options?.decimalComma === true
 
     let serialProblems = 0
     let amountProblems = 0
@@ -209,22 +226,31 @@ export class GenericParser implements Parser {
         failRow(rowNo, cells)
         continue
       }
+
+      // 归一成无歧义写法（03/04/2026 → 2026-03-04 00:00:00）：
+      // 下游 to-txn 没有「这份文件哪一位是月」的上下文
+      const normalizedTime = normalizeDateText(fields['交易时间'] ?? '', dayOrder)
+      if (normalizedTime !== null) fields['交易时间'] = normalizedTime
+
       if (fields['金额(元)'] === undefined || fields['金额(元)'] === '') {
         failRow(rowNo, cells)
         continue
       }
 
-      const signed = splitSign(fields['金额(元)'] ?? '')
-      fields['金额(元)'] = signed.text
-      if (signed.text === '') {
+      // 金额走统一解析：支持 $ / 尾部负号 / CR·DR / 德式小数，
+      // 负号一律在解析器里消掉，不交给 to-txn（它会当坏行丢掉）
+      const parsedAmount = parseAmountToCents(fields['金额(元)'] ?? '', { decimalComma })
+      if (parsedAmount === null) {
         failRow(rowNo, cells)
         amountProblems += 1
         if (amountProblems <= 5) warnings.push(t('warn.row.emptyAmount', { line: rowNo }))
         continue
       }
+      const negative = parsedAmount < 0
+      fields['金额(元)'] = centsToYuan(Math.abs(parsedAmount))
 
       const flow = normalizeFlowWord(fields['收/支'] ?? '')
-      const mergedFlow = flow !== '' ? flow : signed.negative ? '支出' : ''
+      const mergedFlow = flow !== '' ? flow : negative ? '支出' : ''
       if (mergedFlow !== '') {
         fields['收/支'] = mergedFlow
       } else if (!hasFlowColumn) {

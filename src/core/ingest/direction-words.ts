@@ -37,7 +37,6 @@ const EN_EXACT: ReadonlyMap<string, FlowWord> = new Map<string, FlowWord>([
   ['dr', '支出'],
   ['withdrawal', '支出'],
   ['expense', '支出'],
-  ['payment', '支出'],
   ['purchase', '支出'],
   ['sale', '支出'],
   ['charge', '支出'],
@@ -51,16 +50,18 @@ const EN_EXACT: ReadonlyMap<string, FlowWord> = new Map<string, FlowWord>([
  *
  * 顺序有讲究：`Credit Card Payment` 是还卡（支出），而 `Payment Received`
  * 是收款（收入），两者都同时出现 `payment` / `credit`，只能靠更具体的规则先接住。
+ *
+ * 单独一个 `Payment` **不判方向**：在卡账单里它是还款（内部转移），
+ * 在支票账户里它可能是收款，猜成支出会把还款算成消费。
  */
 const EN_PHRASES: readonly { flow: FlowWord; pattern: RegExp }[] = [
-  { flow: '支出', pattern: /\bcredit\s+card\s+payment\b/ },
+  { flow: '支出', pattern: /\b(?:credit\s+card|debit\s+card|card)\s+payment\b/ },
   { flow: '收入', pattern: /\brefund(?:s|ed)?\b|\breturn(?:s|ed)?\b|\brevers(?:al|ed)\b|\brevert(?:ed)?\b/ },
   { flow: '收入', pattern: /\bdeposit(?:s|ed)?\b|\bincoming\b|\breceived\b|\bcredit\b/ },
   {
     flow: '支出',
     pattern: /\bwithdrawal(?:s)?\b|\bpurchase(?:s)?\b|\bsale(?:s)?\b|\bcharge(?:s|d)?\b|\bdebit(?:s|ed)?\b/,
   },
-  { flow: '支出', pattern: /\bpayment(?:s)?\b/ },
 ]
 
 /** 按词表归一化收支；认不出返回空串 */
@@ -77,7 +78,7 @@ export function normalizeFlowWord(raw: string): string {
     if (rule.words.some((word) => word.length >= 2 && text.includes(word))) return rule.flow
   }
 
-  const lower = text.toLowerCase().replace(/[\s.]+$/g, '')
+  const lower = text.toLowerCase().replace(/[_-]+/g, ' ').replace(/[\s.]+$/g, '')
   if (lower === '') return ''
 
   const exact = EN_EXACT.get(lower)

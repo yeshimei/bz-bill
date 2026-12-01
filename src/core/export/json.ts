@@ -95,7 +95,7 @@ const DIRECTIONS: ReadonlySet<string> = new Set<Direction>(['out', 'in'])
 
 const ACCOUNT_ORIGINS: ReadonlySet<string> = new Set(['rule', 'user', 'fallback'])
 
-const SOURCE_IDS: ReadonlySet<string> = new Set<SourceId>([
+const SOURCE_IDS: ReadonlySet<string> = new Set<string>([
   'alipay',
   'wechat',
   'meituan',
@@ -165,13 +165,7 @@ function parseEntry(value: unknown, index: number): Entry {
   if (!isRecord(sourceRef)) {
     throw new Error(t('err.json.sourceRef', { path }))
   }
-  const source = requireEnum<SourceId>(
-    sourceRef,
-    'source',
-    `${path}.sourceRef`,
-    SOURCE_IDS,
-    t('err.json.validSource'),
-  )
+  const source = requireSource(sourceRef, 'source', `${path}.sourceRef`)
   const sourceBatchId = requireString(sourceRef, 'batchId', `${path}.sourceRef`)
   const rowNo = requireInteger(sourceRef, 'rowNo', `${path}.sourceRef`)
   if (rowNo < 0) {
@@ -319,6 +313,22 @@ function requireInteger(
     throw new Error(t('err.json.integer', { path, field }))
   }
   return value
+}
+
+/**
+ * 来源校验：内置枚举，或用户自建来源的 `custom:<id>`。
+ *
+ * 备份是在另一台设备上恢复的，那台机器不一定还留着同一条来源配置；
+ * 这里只校验形状，不要求 `custom:` 在设置里存在，否则备份直接导不回来。
+ */
+function requireSource(record: Record<string, unknown>, field: string, path: string): SourceId {
+  const value = record[field]
+  if (typeof value !== 'string' || (!SOURCE_IDS.has(value) && !value.startsWith('custom:'))) {
+    throw new Error(
+      t('err.json.oneOf', { path, field, list: t('err.json.validSource') }),
+    )
+  }
+  return value as SourceId
 }
 
 function requireEnum<T extends string>(
