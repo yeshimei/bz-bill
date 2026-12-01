@@ -157,3 +157,38 @@ describe('版本划分的字段不被归一化丢掉', () => {
     expect(normalizeSettings(full)).toEqual(full)
   })
 })
+
+// ============================================================
+// 分批审核的每批条数（2026-12-01）
+// 设置页给的是 50–200 的范围，但用户手改 data.json 能塞进任何数字；
+// 夹边界而不是回默认，免得「我填了 30 怎么变回 100 了」。
+// ============================================================
+
+describe('每批审核条数', () => {
+  it('默认 100', () => {
+    expect(DEFAULT_SETTINGS.reviewBatchSize).toBe(100)
+    expect(normalizeSettings({}).reviewBatchSize).toBe(100)
+  })
+
+  it('50–200 原样保留', () => {
+    expect(normalizeSettings({ reviewBatchSize: 50 }).reviewBatchSize).toBe(50)
+    expect(normalizeSettings({ reviewBatchSize: 137 }).reviewBatchSize).toBe(137)
+    expect(normalizeSettings({ reviewBatchSize: 200 }).reviewBatchSize).toBe(200)
+  })
+
+  it('越界夹到边界，不静默回默认', () => {
+    expect(normalizeSettings({ reviewBatchSize: 10 }).reviewBatchSize).toBe(50)
+    expect(normalizeSettings({ reviewBatchSize: 300 }).reviewBatchSize).toBe(200)
+  })
+
+  it('非整数 / 字符串 / null 回默认', () => {
+    for (const bad of [1.5, '120', null, Number.NaN]) {
+      expect(normalizeSettings({ reviewBatchSize: bad }).reviewBatchSize).toBe(100)
+    }
+  })
+
+  it('字段在 good 里，合法设置仍逐字段相等', () => {
+    const full = { ...good, reviewBatchSize: 80 }
+    expect(normalizeSettings(full)).toEqual(full)
+  })
+})

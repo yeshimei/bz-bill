@@ -186,6 +186,26 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         })
     })
 
+  new Setting(general)
+    .setName(t('settings.reviewBatch.name'))
+    .setDesc(t('settings.reviewBatch.desc'))
+    .addText((text) => {
+      text.inputEl.type = 'number'
+      text.inputEl.min = '50'
+      text.inputEl.max = '200'
+      text.inputEl.step = '10'
+      text
+        .setPlaceholder('100')
+        .setValue(String(plugin.settings.reviewBatchSize))
+        .onChange(async (value) => {
+          const size = Number(value)
+          // 留空或非法回默认；填了就越界夹到 50–200（后端 schema 同口径）
+          plugin.settings.reviewBatchSize =
+            Number.isInteger(size) && size > 0 ? Math.min(200, Math.max(50, size)) : 100
+          await plugin.saveSettings()
+        })
+    })
+
   // ── 账单信箱 ──
   const inbox = settingsGroup(left, t('settings.section.inbox'), 'INBOX', 3)
   new Setting(inbox)

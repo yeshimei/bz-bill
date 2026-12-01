@@ -37,6 +37,12 @@ export async function clearLedger(repo: Repo): Promise<ClearLedgerResult> {
     await repo.removeEntries(rest.map((entry) => entry.id))
   }
 
+  // 已忽略记录虽然没进账本，也是「这份账本的一部分」：清空时不能只留它
+  const dropped = await repo.listDropped()
+  if (dropped.length > 0) {
+    await repo.removeDropped(dropped.map((record) => record.id))
+  }
+
   // 批次早就不在、却还挂着的变更记录：没有删除接口，标成已忽略，
   // 否则下次导入时审核页会把它们当新的「待处理变更」再列出来
   for (const change of await repo.listChanges()) {

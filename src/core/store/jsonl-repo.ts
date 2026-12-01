@@ -3,6 +3,7 @@ import type {
   Budget,
   Category,
   ChangeRecord,
+  DroppedRecord,
   Entry,
   EntryFilter,
   ImportBatch,
@@ -45,6 +46,7 @@ import { t } from '../../i18n/strings'
 const TXNS_DIR = 'txns'
 const RAW_DIR = 'raw'
 const PENDING_DIR = 'pending'
+const DROPPED_DIR = 'dropped'
 const INDEX_DIR = 'index'
 const BATCHES_FILE = 'batches.jsonl'
 const RULES_FILE = 'rules.jsonl'
@@ -187,6 +189,14 @@ export class JsonlRepo implements Repo {
 
   private pendingPath(batchId: string): string {
     return joinPath(this.root, PENDING_DIR, `${batchId}.jsonl`)
+  }
+
+  private droppedDir(): string {
+    return joinPath(this.root, DROPPED_DIR)
+  }
+
+  private droppedPath(batchId: string): string {
+    return joinPath(this.droppedDir(), `${batchId}.jsonl`)
   }
 
   private rulesPath(): string {
@@ -479,6 +489,7 @@ export class JsonlRepo implements Repo {
 
     await this.port.remove(this.rawPath(batchId))
     await this.port.remove(this.pendingPath(batchId))
+    await this.port.remove(this.droppedPath(batchId))
 
     await this.rewriteJsonLines(
       this.batchesPath(),
@@ -521,6 +532,70 @@ export class JsonlRepo implements Repo {
 
   async getRawRecords(batchId: string): Promise<RawRecord[]> {
     return parseJsonLines<RawRecord>(await this.port.readText(this.rawPath(batchId)))
+  }
+
+  // -------- 已忽略 --------
+
+  /**
+   * 写入已忽略记录。
+   *
+   * 按批次分文件，同 id 覆盖而不是追加：用户改完决策再提交、同一批重写时，
+   * 文件里不该堆出两条一模一样的已忽略账。
+   */
+  async putDropped(records: DroppedRecord[]): Promise<void> {
+    if (records.length === 0) return
+    await this.ensureManifest()
+
+    const byBatch = new Map<string, DroppedRecord[]>()
+    for (const record of records) {
+      const list = byBatch.get(record.batchId)
+      if (list) list.push(record)
+      else byBatch.set(record.batchId, [record])
+    }
+
+    await this.port.mkdirp(this.droppedDir())
+    for (const [batchId, list] of byBatch) {
+      const path = this.droppedPath(batchId)
+      const byId = new Map<string, DroppedRecord>()
+      for (const old of parseJsonLines<DroppedRecord>(await this.port.readText(path))) {
+        byId.set(old.id, old)
+      }
+      for (const record of list) byId.set(record.id, record)
+      await this.writeAtomicText(
+        path,
+        [...byId.values()].map((record) => toJsonLine(record)).join(''),
+      )
+    }
+  }
+
+  async listDropped(batchId?: string): Promise<DroppedRecord[]> {
+    if (batchId !== undefined) {
+      return parseJsonLines<DroppedRecord>(await this.port.readText(this.droppedPath(batchId)))
+    }
+
+    const byId = new Map<string, DroppedRecord>()
+    for (const name of await this.port.listDir(this.droppedDir())) {
+      if (!name.endsWith('.jsonl')) continue
+      const path = joinPath(this.droppedDir(), name)
+      for (const record of parseJsonLines<DroppedRecord>(await this.port.readText(path))) {
+        byId.set(record.id, record)
+      }
+    }
+    return [...byId.values()]
+  }
+
+  async removeDropped(ids: string[]): Promise<void> {
+    if (ids.length === 0) return
+    const drop = new Set(ids)
+    for (const name of await this.port.listDir(this.droppedDir())) {
+      if (!name.endsWith('.jsonl')) continue
+      const path = joinPath(this.droppedDir(), name)
+      const items = parseJsonLines<DroppedRecord>(await this.port.readText(path))
+      const left = items.filter((record) => !drop.has(record.id))
+      // 一条都没命中就不用重写这个文件
+      if (left.length === items.length) continue
+      await this.rewriteJsonLines(path, left)
+    }
   }
 
   // -------- 待审核交易 --------

@@ -10447,3 +10447,155 @@ button.bz-year-month-enter {
 .modal-container:has(.bz-rw-modal) .modal-header-button {
   display: none;
 }
+
+/* ============================================================
+ * 审核分批条（design §26.1）
+ * ============================================================ */
+
+.bz-review-batches {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 12px;
+  background: var(--background-secondary);
+}
+
+.bz-review-batch-text {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex: 1;
+  min-width: 180px;
+}
+
+.bz-review-batch-index {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-review-batch-meta {
+  color: var(--text-muted);
+  font-size: 0.9em;
+}
+
+.bz-review-batch-nav {
+  display: flex;
+  gap: 6px;
+}
+
+/* ============================================================
+ * 账单页「已忽略」（design §26.2）
+ * ============================================================ */
+
+.bz-ignored-group {
+  margin-bottom: 18px;
+}
+
+.bz-ignored-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.bz-ignored-reason {
+  font-weight: 600;
+}
+
+.bz-ignored-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-ignored-total {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-ignored-card {
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.bz-ignored-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px;
+  cursor: pointer;
+}
+
+.bz-ignored-card-head:hover {
+  background: var(--background-modifier-hover);
+}
+
+.bz-ignored-card-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.bz-ignored-card-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bz-ignored-card-meta {
+  color: var(--text-muted);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-ignored-card-ops {
+  display: flex;
+  gap: 6px;
+}
+
+.bz-ignored-detail {
+  padding: 0 0 8px 12px;
+}
+
+.bz-ignored-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 0.9em;
+}
+
+.bz-ignored-row-when {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 84px;
+}
+
+.bz-ignored-row-merchant {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bz-ignored-row-amount {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  .bz-ignored-card-head {
+    flex-wrap: wrap;
+  }
+
+  .bz-ignored-card-ops {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

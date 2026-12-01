@@ -19,6 +19,11 @@ export interface BzBillSettings {
   keepRawDays: number
   /** 发薪日（1-31）；0 = 不设，让分析页自己从收入记录里猜 */
   payday: number
+  /**
+   * 审核页每批显示多少笔（50–200）。只是目标值：同商户不拆，
+   * 实际每批会在这个数附近浮动。导入/提交仍按整批走。
+   */
+  reviewBatchSize: number
   /** 已经放行过规则配额的批次（空串 = 从没放行过）；见 core/classify/quota */
   ruleOverflowBatchId: string
   /** 当前 AI 服务商（注册表 id；空串 = 用户主动关掉） */
@@ -69,6 +74,7 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   defaultExportFormat: 'markdown',
   keepRawDays: 90,
   payday: 0,
+  reviewBatchSize: 100,
   ruleOverflowBatchId: '',
   aiProvider: 'deepseek',
   aiApiKeys: {},
@@ -121,6 +127,19 @@ function keepDays(value: unknown): number {
 function paydayOf(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value)) return 0
   return value >= 1 && value <= 31 ? value : 0
+}
+
+/** 每批审核条数：只收整数，越界夹到 50 / 200；非整数（含字符串）回默认。 */
+const MIN_REVIEW_BATCH = 50
+const MAX_REVIEW_BATCH = 200
+
+function reviewBatchSizeOf(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    return DEFAULT_SETTINGS.reviewBatchSize
+  }
+  if (value < MIN_REVIEW_BATCH) return MIN_REVIEW_BATCH
+  if (value > MAX_REVIEW_BATCH) return MAX_REVIEW_BATCH
+  return value
 }
 
 /**
@@ -189,6 +208,7 @@ export function normalizeSettings(raw: unknown): BzBillSettings {
     ),
     keepRawDays: keepDays(d.keepRawDays),
     payday: paydayOf(d.payday),
+    reviewBatchSize: reviewBatchSizeOf(d.reviewBatchSize),
     ruleOverflowBatchId: str(d.ruleOverflowBatchId, ''),
     /* provider 允许空串（用户主动关掉 AI），非字符串才回默认 */
     aiProvider: typeof d.aiProvider === 'string' ? d.aiProvider.trim() : DEFAULT_SETTINGS.aiProvider,

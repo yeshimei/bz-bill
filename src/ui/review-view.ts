@@ -12,6 +12,8 @@ import type { ImportResult } from '../core/pipeline/index'
 import { applyChanges } from '../core/change/apply'
 import { canSubmit, groupByMerchant, tierOf } from '../core/review/index'
 import type { MerchantGroup } from '../core/review/index'
+import { buildDroppedRecords } from '../core/review/dropped'
+import { planReviewBatches, type ReviewBatchPlan } from '../core/review/batch-plan'
 import { sha1Hex } from '../core/util/sha1'
 import { isChineseUI, locale, t, type MsgKey } from '../i18n/strings'
 import { isPaid } from '../license/entitlement'
@@ -127,6 +129,13 @@ export class ReviewPane extends Pane {
   private aiSummary: string | null = null
   /** 规则快照：配额判定的条数从这里读，渲染是同步的不能在 render 里现查 */
   private rules: Rule[] = []
+  /**
+   * 审核分批计划。每批只渲染一段决策，提交/撤销仍是整批。
+   * 计划按「当前 ImportResult + 当时的决策」缓存，切批或改分类时不重排。
+   */
+  private batchPlan: ReviewBatchPlan | null = null
+  private planFor: ImportResult | null = null
+  private planIndex = 0
 
   constructor(plugin: BzBillPlugin, host: ShellHost, contentEl: HTMLElement) {
     super(plugin, host, contentEl)
@@ -187,11 +196,20 @@ export class ReviewPane extends Pane {
       this.txns = new Map(result.txns.map((txn) => [txn.id, txn]))
     }
 
+    const plan =
+      this.planFor === result && this.batchPlan !== null
+        ? this.batchPlan
+        : planReviewBatches(this.decisions, this.txns, this.plugin.settings.reviewBatchSize)
+    if (this.planFor !== result) this.planIndex = 0
+    this.planFor = result
+    this.batchPlan = plan
+
     const page = createPage(root)
     this.renderHeader(page, result)
     this.renderQuotaBar(page)
     this.renderChanges(page, result)
     this.renderBatchBar(page, result)
+    this.renderBatchStrip(page, plan)
     this.renderAiReview(page)
 
     // 整批都没有要新增的账目时，不要装作有 995 笔待审核；
@@ -204,7 +222,7 @@ export class ReviewPane extends Pane {
       return
     }
 
-    this.renderSections(page)
+    this.renderSections(page, plan.batches[this.planIndex] ?? [])
     this.renderFooter(page)
   }
 
@@ -589,14 +607,68 @@ export class ReviewPane extends Pane {
     stat(stats, t('revi.stat.unknown'), counts.unknown, 'unknown')
   }
 
-  private renderSections(page: HTMLElement): void {
+  /**
+   * 分批审核条：一次只铺一批，同商户不拆。
+   *
+   * 不是「分批提交」——提交仍按整批走，这里只控制屏幕上画多少行。
+   * 一年 682 笔一次全建 DOM，手机端会直接卡住。
+   */
+  private renderBatchStrip(page: HTMLElement, plan: ReviewBatchPlan): void {
+    if (plan.batches.length <= 1) return
+
+    const indexes = plan.batches[this.planIndex] ?? []
+    const merchants = new Set(
+      indexes
+        .map((index) => this.txns.get(this.decisions[index]!.txnId)?.merchantKey ?? '')
+        .filter((key) => key !== ''),
+    )
+
+    const strip = page.createDiv({ cls: 'bz-review-batches' })
+    const text = strip.createDiv({ cls: 'bz-review-batch-text' })
+    text.createSpan({
+      cls: 'bz-review-batch-index',
+      text: t('revi.batches.index', { i: this.planIndex + 1, n: plan.batches.length }),
+    })
+    text.createSpan({
+      cls: 'bz-review-batch-meta',
+      text: t('revi.batches.meta', { count: indexes.length, merchants: merchants.size }),
+    })
+
+    const nav = strip.createDiv({ cls: 'bz-review-batch-nav' })
+    button(nav, {
+      label: t('revi.batches.prev'),
+      size: 'sm',
+      variant: 'quiet',
+      disabled: this.planIndex === 0,
+      onClick: () => {
+        if (this.planIndex === 0) return
+        this.planIndex -= 1
+        this.render()
+      },
+    })
+    button(nav, {
+      label: t('revi.batches.next'),
+      size: 'sm',
+      variant: 'quiet',
+      disabled: this.planIndex >= plan.batches.length - 1,
+      onClick: () => {
+        if (this.planIndex >= plan.batches.length - 1) return
+        this.planIndex += 1
+        this.render()
+      },
+    })
+  }
+
+  private renderSections(page: HTMLElement, indexes: readonly number[]): void {
     const buckets = new Map<ReviewTier, Decision[]>([
       ['red', []],
       ['yellow', []],
       ['orange', []],
       ['green', []],
     ])
-    for (const decision of this.decisions) {
+    for (const index of indexes) {
+      const decision = this.decisions[index]
+      if (decision === undefined) continue
       buckets.get(tierOf(decision))?.push(decision)
     }
 
@@ -1275,6 +1347,9 @@ export class ReviewPane extends Pane {
     try {
       const committed = await commitDecisions(result.txns, decisions, this.plugin.repo)
       if (committed.added > 0) await this.plugin.pairRefundsNow()
+      // 没入库的账单独留档：账单页「已忽略」靠它搜索与恢复，判错能改回来
+      const dropped = buildDroppedRecords(result.txns, decisions, new Date().toISOString())
+      if (dropped.length > 0) await this.plugin.repo.putDropped(dropped)
       new Notice(t('revi.notice.committed', { n: committed.added }))
       await this.finishBatch(result, 'bills')
       // 账单页/分析页可能正开着，数据变了必须重算

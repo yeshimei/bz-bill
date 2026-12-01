@@ -19,7 +19,10 @@ import {
   yearsOf,
 } from '../core/ledger/stats'
 import type { MonthBucket } from '../core/ledger/stats'
-import type { Entry, FlowType } from '../core/model/types'
+import type { DroppedRecord, Entry, FlowType } from '../core/model/types'
+import { commitDecisions } from '../core/pipeline/commit'
+import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
+import { renderIgnoredList } from './ignored-list'
 import type BzBillPlugin from '../main'
 import { BillDetailModal, fillCategoryOptions } from './bill-detail-modal'
 import { bindClickAway, type ClickAway } from './click-away'
@@ -38,7 +41,7 @@ import { button, createPage, emptyState, icon, pageHead } from './kit'
 import type { IconName } from './kit'
 import { Pane, type ShellHost } from './pane'
 
-type FlowFilter = 'all' | 'expense' | 'income' | 'other' | 'reimburse'
+type FlowFilter = 'all' | 'expense' | 'income' | 'other' | 'reimburse' | 'ignored'
 
 const FILTERS: readonly { value: FlowFilter; labelKey: MsgKey }[] = [
   { value: 'all', labelKey: 'bills.filter.all' },
@@ -46,6 +49,7 @@ const FILTERS: readonly { value: FlowFilter; labelKey: MsgKey }[] = [
   { value: 'income', labelKey: 'settings.categories.kind.income' },
   { value: 'other', labelKey: 'bills.filter.other' },
   { value: 'reimburse', labelKey: 'detail.reimb.pending' },
+  { value: 'ignored', labelKey: 'bills.filter.ignored' },
 ]
 
 const DIMS: readonly { value: PeriodDim; labelKey: MsgKey }[] = [
@@ -102,6 +106,8 @@ export class BillsPane extends Pane {
   /** 当前页容器与期间数据：搜索/筛选变化时只重绘列表部分，保住输入框焦点 */
   private page: HTMLElement | null = null
   private periodEntries: Entry[] = []
+  /** 当前期间里的已忽略记录（「已忽略」栏用，搜索时局部重绘靠它） */
+  private droppedInRange: DroppedRecord[] = []
   private keyword = ''
   private filter: FlowFilter = 'all'
   /** 当前时间维度：日 / 月 / 年 */
@@ -121,6 +127,8 @@ export class BillsPane extends Pane {
   private selected = new Set<string>()
   /** 渲染序号，挡住 refresh() 与 onOpen() 的并发重绘 */
   private renderToken = 0
+  /** 首次进入账单页是否已经做过「自动落到最近有账月份」，只做一次，不跟用户抢翻页 */
+  private anchoredOnce = false
 
   /** 年视图里收起了哪些月，key 形如 `2026-11` */
   private foldedMonths = new Set<string>()
@@ -150,11 +158,15 @@ export class BillsPane extends Pane {
 
     const entries = await this.plugin.repo.listEntries()
     if (token !== this.renderToken) return
+    // 「已忽略」要读另一份数据；只有切到这一栏时才读，平时不多一次 IO
+    const dropped = this.filter === 'ignored' ? await this.plugin.repo.listDropped() : []
+    if (token !== this.renderToken) return
 
     this.contentEl.addClass('bz-bills')
     const page = createPage(this.contentEl, 'bz-bills-page')
+    this.page = page
 
-    if (entries.length === 0) {
+    if (entries.length === 0 && dropped.length === 0) {
       this.renderHead(page, null)
       emptyState(page, {
         icon: 'wallet',
@@ -169,6 +181,27 @@ export class BillsPane extends Pane {
         },
       })
       return
+    }
+
+    if (this.filter === 'ignored') {
+      this.renderIgnored(page, dropped)
+      return
+    }
+
+    // 导入完进账单页时默认锚在「今天」；一年的账都在过去月份，用户会以为
+    // 「什么都没导进来」。第一次进来且当前期间为空时，自动落到最近一笔账的
+    // 月份；之后用户手动翻页就不再拽走。
+    if (!this.anchoredOnce) {
+      this.anchoredOnce = true
+      const current = rangeOf(this.dim, this.anchor)
+      const hasRows = entries.some(
+        (entry) => entry.date >= current.from && entry.date <= current.to,
+      )
+      if (!hasRows) {
+        const latest = entries[entries.length - 1]!
+        this.anchor = anchorOf(new Date(`${latest.date}T12:00:00`))
+        this.dim = 'month'
+      }
     }
 
     const range = rangeOf(this.dim, this.anchor)
@@ -190,6 +223,127 @@ export class BillsPane extends Pane {
     this.renderList(list, periodEntries)
 
     this.renderBatchOps(page, periodEntries)
+  }
+
+  // ============================================================
+  // 已忽略：洗掉但留着、可搜索、可恢复的账
+  // ============================================================
+
+  private renderIgnored(page: HTMLElement, dropped: DroppedRecord[]): void {
+    const range = rangeOf(this.dim, this.anchor)
+    this.droppedInRange = dropped.filter(
+      (record) => record.txn.date >= range.from && record.txn.date <= range.to,
+    )
+
+    pageHead(page, {
+      eyebrow: t('bills.ignored.eyebrow', { period: periodLabel(this.dim, this.anchor) }),
+      title: t('bills.ignored.title', { n: this.droppedInRange.length }),
+      lede: t('bills.ignored.lede'),
+    })
+
+    this.renderPeriodBar(page, [])
+    this.renderToolbar(page)
+    this.renderIgnoredBody(page, this.droppedInRange)
+  }
+
+  private renderIgnoredBody(page: HTMLElement, records: readonly DroppedRecord[]): void {
+    page.querySelector('.bz-ignored-body')?.remove()
+    const body = page.createDiv({ cls: 'bz-ignored-body' })
+    const rows = filterDropped(records, { keyword: this.keyword })
+
+    if (rows.length === 0) {
+      emptyState(body, {
+        icon: 'search',
+        title: t('bills.ignored.empty.title'),
+        desc: t('bills.ignored.empty.desc'),
+      })
+      return
+    }
+
+    renderIgnoredList(body, groupDroppedByReason(rows), {
+      restore: (items) => void this.restoreDropped(items),
+    })
+  }
+
+  /**
+   * 恢复已忽略的账。
+   *
+   * 先逐条查重再批量写：`commitDecisions` 只返回总数，事后拿不到「哪条被拦」，
+   * 而去重命中的记录必须留在已忽略里（它确实还在库里）。查完再批量提交，
+   * 成功入库的才从已忽略删掉。
+   */
+  private async restoreDropped(records: DroppedRecord[]): Promise<void> {
+    const toRestore: DroppedRecord[] = []
+    let skipped = 0
+
+    for (const record of records) {
+      const dedupKey = typeof record.txn.dedupKey === 'string' ? record.txn.dedupKey.trim() : ''
+      const fingerprint =
+        typeof record.txn.fingerprint === 'string' ? record.txn.fingerprint.trim() : ''
+      const exists =
+        dedupKey !== ''
+          ? (await this.plugin.repo.findByDedupKey(dedupKey)) !== null
+          : fingerprint !== ''
+            ? (await this.plugin.repo.findByFingerprint(fingerprint)) !== null
+            : false
+      if (exists) {
+        skipped += 1
+        continue
+      }
+      toRestore.push(record)
+    }
+
+    if (toRestore.length === 0) {
+      new Notice(t('bills.ignored.restoreSkipped', { added: 0, skipped }))
+      return
+    }
+
+    try {
+      const txns = toRestore.map((record) => ({ ...record.txn }))
+      const decisions = toRestore.map((record) => ({
+        txnId: record.txn.id,
+        action: 'accept' as const,
+        confidence: 1,
+        origin: 'user' as const,
+        locked: true,
+        state: 'confirmed' as const,
+      }))
+      await commitDecisions(txns, decisions, this.plugin.repo)
+
+      // 提交后逐条确认真的进了账本，再删已忽略记录；被批内去重拦下的继续留着
+      let added = 0
+      for (const record of toRestore) {
+        const dedupKey = typeof record.txn.dedupKey === 'string' ? record.txn.dedupKey.trim() : ''
+        const fingerprint =
+          typeof record.txn.fingerprint === 'string' ? record.txn.fingerprint.trim() : ''
+        const landed =
+          dedupKey !== ''
+            ? (await this.plugin.repo.findByDedupKey(dedupKey)) !== null
+            : fingerprint !== ''
+              ? (await this.plugin.repo.findByFingerprint(fingerprint)) !== null
+              : false
+        if (!landed) {
+          skipped += 1
+          continue
+        }
+        added += 1
+        await this.plugin.repo.removeDropped([record.id])
+      }
+
+      new Notice(
+        skipped > 0
+          ? t('bills.ignored.restoreSkipped', { added, skipped })
+          : t('bills.ignored.restored', { n: added }),
+      )
+      void this.plugin.refreshViews()
+      await this.render()
+    } catch (error) {
+      new Notice(
+        t('bills.ignored.restoreAll', {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      )
+    }
   }
 
   /**
@@ -215,6 +369,13 @@ export class BillsPane extends Pane {
   private refreshFiltered(): void {
     const page = this.page
     if (page === null) return
+
+    // 「已忽略」只有列表随关键词变，期间条和工具栏不用动
+    if (this.filter === 'ignored') {
+      this.renderIgnoredBody(page, this.droppedInRange)
+      return
+    }
+
     this.cancelClickAway()
     // 批量操作栏必须留在最后：新建节点默认追加到末尾会把它顶到列表上面。
     const batchOps = page.querySelector('.bz-batch-ops')
@@ -652,16 +813,19 @@ export class BillsPane extends Pane {
       })
     }
 
-    button(toolbar, {
-      label: this.selectMode ? t('bills.batch.exit') : t('bills.batch.enter'),
-      size: 'sm',
-      variant: 'quiet',
-      onClick: () => {
-        this.selectMode = !this.selectMode
-        this.selected.clear()
-        void this.render()
-      },
-    })
+    // 「已忽略」没有可批量改的分类：这些账还没进账本
+    if (this.filter !== 'ignored') {
+      button(toolbar, {
+        label: this.selectMode ? t('bills.batch.exit') : t('bills.batch.enter'),
+        size: 'sm',
+        variant: 'quiet',
+        onClick: () => {
+          this.selectMode = !this.selectMode
+          this.selected.clear()
+          void this.render()
+        },
+      })
+    }
   }
 
   // ============================================================

@@ -3,6 +3,7 @@ import type {
   Budget,
   Category,
   ChangeRecord,
+  DroppedRecord,
   Entry,
   EntryFilter,
   ImportBatch,
@@ -83,6 +84,7 @@ export function sortEntries(entries: Entry[]): Entry[] {
 export class MemoryRepo implements Repo {
   private readonly batches = new Map<string, ImportBatch>()
   private readonly rawRecords = new Map<string, RawRecord[]>()
+  private readonly dropped = new Map<string, DroppedRecord>()
   private readonly txns = new Map<string, Txn[]>()
   private readonly entries = new Map<string, Entry>()
   private readonly dedupIndex = new Map<string, string>()
@@ -122,6 +124,23 @@ export class MemoryRepo implements Repo {
 
   async getRawRecords(batchId: string): Promise<RawRecord[]> {
     return (this.rawRecords.get(batchId) ?? []).map((record) => clone(record))
+  }
+
+  // -------- 已忽略 --------
+
+  async putDropped(records: DroppedRecord[]): Promise<void> {
+    for (const record of records) this.dropped.set(record.id, clone(record))
+  }
+
+  async listDropped(batchId?: string): Promise<DroppedRecord[]> {
+    const all = [...this.dropped.values()]
+    return (batchId === undefined ? all : all.filter((record) => record.batchId === batchId)).map(
+      (record) => clone(record),
+    )
+  }
+
+  async removeDropped(ids: string[]): Promise<void> {
+    for (const id of ids) this.dropped.delete(id)
   }
 
   // -------- 待审核交易 --------
@@ -215,6 +234,9 @@ export class MemoryRepo implements Repo {
     this.batches.delete(batchId)
     this.rawRecords.delete(batchId)
     this.txns.delete(batchId)
+    for (const [id, record] of this.dropped) {
+      if (record.batchId === batchId) this.dropped.delete(id)
+    }
     for (const [id, change] of this.changes) {
       if (change.batchId === batchId) this.changes.delete(id)
     }

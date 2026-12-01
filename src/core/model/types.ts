@@ -310,6 +310,24 @@ export interface Entry extends TransactionCore {
   updatedAt: string
 }
 
+/**
+ * 清洗掉、没写进账本的账（转账 / 重复 / 已关闭 / 疑似重复 / 用户改成删除）。
+ *
+ * 单独落盘而不是并进 entries：它不参与收支统计、不占去重索引，
+ * 但必须能查、能恢复——判错了要改得回来。txn / decision 存快照，
+ * 恢复时不用重算，也不受库后来变化影响。
+ */
+export interface DroppedRecord {
+  /** `d_<txnId>`，与 Entry.id 区分 */
+  id: string
+  batchId: string
+  /** 当时的交易快照（金额、日期、商户、来源都在） */
+  txn: Txn
+  /** 当时的判定（dropReason / reasonText / candidates 是「为什么被洗掉」） */
+  decision: Decision
+  droppedAt: string
+}
+
 // ============================================================
 // 变更与消失（M1 实现，M0 只预留类型）
 // ============================================================
@@ -473,6 +491,12 @@ export interface Repo {
   // 原始记录
   putRawRecords(records: RawRecord[]): Promise<void>
   getRawRecords(batchId: string): Promise<RawRecord[]>
+
+  // 已忽略（清洗掉、没入库的账；见 design §26.2）
+  putDropped(records: DroppedRecord[]): Promise<void>
+  /** 不传 batchId 返回全部批次，按批次查用于「撤销本批」后的核对 */
+  listDropped(batchId?: string): Promise<DroppedRecord[]>
+  removeDropped(ids: string[]): Promise<void>
 
   // 交易（待审核）
   putTxns(txns: Txn[]): Promise<void>
