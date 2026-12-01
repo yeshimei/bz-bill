@@ -63,6 +63,7 @@ export interface CustomSourceProfile {
   amountSign: AmountSign
   dayOrder: DayOrder
   decimalComma: boolean
+  delimiter: 'auto' | ',' | ';' | '\t'
   /** null = 跟账本本位币（多币种落地前先忽略） */
   currency: string | null
   /** 统一字段 → 表头原文 */
@@ -153,9 +154,17 @@ export class ProfileParser implements Parser {
     this.id = profile.id
   }
 
+  /** 档案指定的分隔符在用户没显式选时生效 */
+  private withDelimiter(input: ParseInput): ParseInput {
+    if (this.profile.delimiter === 'auto') return input
+    const chosen = input.options?.delimiter
+    if (chosen !== undefined && chosen !== 'auto') return input
+    return { ...input, options: { ...input.options, delimiter: this.profile.delimiter } }
+  }
+
   sniff(input: ParseInput): number {
     try {
-      const rows = readRowSet(input).rows
+      const rows = readRowSet(this.withDelimiter(input)).rows
       const headerIndex = findProfileHeader(rows, this.profile)
       const header = headerIndex !== null
       const keyword = keywordHit(input, rows, this.profile)
@@ -170,7 +179,8 @@ export class ProfileParser implements Parser {
   }
 
   async parse(input: ParseInput, batchId: string): Promise<ParseResult> {
-    const { rows, warnings: rowWarnings } = readRowSet(input)
+    const effective = this.withDelimiter(input)
+    const { rows, warnings: rowWarnings } = readRowSet(effective)
     const warnings = [...rowWarnings]
     const confidence = this.sniff(input)
     const records: RawRecord[] = []
@@ -201,10 +211,10 @@ export class ProfileParser implements Parser {
 
     const dayOrder = resolveDayOrder(
       sampleColumn(rows, headerIndex, dateIndex),
-      input.options?.dayOrder ?? this.profile.dayOrder,
+      effective.options?.dayOrder ?? this.profile.dayOrder,
     )
-    const decimalComma = input.options?.decimalComma ?? this.profile.decimalComma
-    const amountSign = input.options?.amountSign ?? this.profile.amountSign
+    const decimalComma = effective.options?.decimalComma ?? this.profile.decimalComma
+    const amountSign = effective.options?.amountSign ?? this.profile.amountSign
 
     let skippedNoAmount = 0
     let skippedNoDate = 0

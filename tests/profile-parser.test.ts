@@ -32,6 +32,7 @@ function amexProfile(overrides: Partial<CustomSourceProfile> = {}): CustomSource
     amountSign: 'positive-out',
     dayOrder: 'mdy',
     decimalComma: false,
+    delimiter: 'auto',
     currency: 'USD',
     columns: { occurredAt: 'Date', merchant: 'Description', amount: 'Amount' },
     ...overrides,

@@ -8,7 +8,7 @@
 import { createDefaultParsers } from '../core/ingest/index'
 import { readRowSet } from '../core/ingest/rows'
 import { sniffSource } from '../core/ingest/sniff'
-import type { SourceId } from '../core/model/types'
+import type { ParseOptions, Parser, SourceId } from '../core/model/types'
 import { t } from '../i18n/strings'
 
 export interface PreviewFile {
@@ -39,9 +39,16 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
-export async function previewOf(file: PreviewFile): Promise<PreviewInfo> {
-  const parsers = createDefaultParsers()
-  const input = { fileName: file.name, bytes: file.bytes }
+export async function previewOf(
+  file: PreviewFile,
+  parsers: Parser[] = createDefaultParsers(),
+  options?: ParseOptions,
+): Promise<PreviewInfo> {
+  const input = {
+    fileName: file.name,
+    bytes: file.bytes,
+    ...(options === undefined ? {} : { options }),
+  }
   const sniffed = sniffSource(input, parsers)
   const parser = sniffed.parser
   const headers = guessHeaders(input)

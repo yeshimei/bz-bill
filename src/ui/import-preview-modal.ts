@@ -11,6 +11,10 @@
 
 import { Modal, type App } from 'obsidian'
 
+import type { CustomSourceProfile } from '../core/ingest/profile'
+import type { ParseOptions, Parser } from '../core/model/types'
+import { SourceEditorModal, type SourceSeed } from './source-editor-modal'
+
 import { createDefaultParsers } from '../core/ingest/index'
 import type { SourceId } from '../core/model/types'
 import { t, type MsgKey } from '../i18n/strings'
@@ -32,6 +36,8 @@ export interface ImportChoice {
   source?: SourceId
   /** 统一字段名 → 表头原文 */
   columns?: Record<string, string>
+  /** 文件级解析选项：日期序 / 符号约定 / 小数 / 分隔符 */
+  options?: ParseOptions
 }
 
 /** 允许手选的四个关键列；其余列走别名表 */
@@ -48,6 +54,8 @@ const FIXED_PARSERS: ReadonlySet<string> = new Set(['alipay', 'wechat'])
 export class ImportPreviewModal extends Modal {
   private readonly files: PreviewFile[]
   private readonly onConfirm: (choices: Map<string, ImportChoice>) => void
+  private readonly parsers: Parser[]
+  private readonly onSaveSource: ((profile: CustomSourceProfile) => void) | null
   private infos: PreviewInfo[] = []
   private choices = new Map<string, ImportChoice>()
 
@@ -55,10 +63,14 @@ export class ImportPreviewModal extends Modal {
     app: App,
     files: PreviewFile[],
     onConfirm: (choices: Map<string, ImportChoice>) => void,
+    parsers: Parser[] = createDefaultParsers(),
+    onSaveSource: ((profile: CustomSourceProfile) => void) | null = null,
   ) {
     super(app)
     this.files = files
     this.onConfirm = onConfirm
+    this.parsers = parsers
+    this.onSaveSource = onSaveSource
   }
 
   /** 卸载登记（见 ui/modal-registry）：插件禁用 / 重载时统一关掉 */
@@ -73,7 +85,9 @@ export class ImportPreviewModal extends Modal {
     this.renderLoading()
 
     this.closed = false
-    this.infos = await Promise.all(this.files.map((file) => previewOf(file)))
+    this.infos = await Promise.all(
+      this.files.map((file) => previewOf(file, this.parsers, this.optionsOf(file.name))),
+    )
     if (this.closed) return
     this.render()
   }
@@ -145,6 +159,7 @@ export class ImportPreviewModal extends Modal {
     })
 
     this.renderSource(item, info, index)
+    this.renderOptions(item, info)
     if (info.guessed === 'generic') {
       this.renderWarnNote(item, t('preview.genericNote'))
     }
@@ -175,18 +190,25 @@ export class ImportPreviewModal extends Modal {
           : t('preview.autoGuessed', { source: previewSourceName(info.guessed) }),
     })
     auto.value = ''
-    for (const parser of createDefaultParsers()) {
+    for (const parser of this.parsers) {
       const option = select.createEl('option', { text: previewSourceName(parser.id) })
       option.value = parser.id
     }
+    const add = select.createEl('option', { text: t('src.add') })
+    add.value = '__new'
     select.value = this.choices.get(info.fileName)?.source ?? ''
 
     const conf = row.createDiv({ cls: 'bz-preview-conf' })
     this.renderConfidence(conf, info)
 
     select.addEventListener('change', () => {
-      const value = select.value as SourceId | ''
-      this.setChoice(info.fileName, { source: value === '' ? undefined : value })
+      const value = select.value
+      if (value === '__new') {
+        select.value = this.choices.get(info.fileName)?.source ?? ''
+        this.openEditor(info)
+        return
+      }
+      this.setChoice(info.fileName, { source: value === '' ? undefined : (value as SourceId) })
       this.renderConfidence(conf, info)
     })
   }
@@ -306,6 +328,77 @@ export class ImportPreviewModal extends Modal {
       fragment.appendChild(tr)
     }
     tbody.appendChild(fragment)
+  }
+
+  /** 解析选项：日期顺序 / 金额符号（判错就是整批反向，必须在主流程里） */
+  private renderOptions(parent: HTMLElement, info: PreviewInfo): void {
+    if (info.headers.length <= 1) return
+
+    const wrap = parent.createDiv({ cls: 'bz-preview-options' })
+    const head = wrap.createDiv({ cls: 'bz-preview-map-head' })
+    head.createSpan({ cls: 'bz-preview-map-title', text: t('preview.opt.title') })
+    head.createSpan({ cls: 'bz-preview-map-hint', text: t('preview.opt.hint') })
+
+    const grid = wrap.createDiv({ cls: 'bz-preview-map-grid' })
+
+    const dayWrap = grid.createDiv({ cls: 'bz-preview-col' })
+    dayWrap.createSpan({ cls: 'bz-preview-col-label', text: t('preview.opt.dayOrder') })
+    const day = dayWrap.createEl('select', { cls: 'bz-preview-col-select' })
+    for (const value of ['auto', 'mdy', 'dmy', 'ymd'] as const) {
+      const option = day.createEl('option', { text: t(`src.dayOrder.${value}`) })
+      option.value = value
+    }
+    day.value = this.optionsOf(info.fileName)?.dayOrder ?? 'auto'
+    day.addEventListener('change', () => {
+      this.setOption(info.fileName, 'dayOrder', day.value as ParseOptions['dayOrder'])
+    })
+
+    const signWrap = grid.createDiv({ cls: 'bz-preview-col' })
+    signWrap.createSpan({ cls: 'bz-preview-col-label', text: t('preview.opt.sign') })
+    const sign = signWrap.createEl('select', { cls: 'bz-preview-col-select' })
+    for (const value of ['negative-out', 'positive-out'] as const) {
+      const option = sign.createEl('option', { text: t(`src.sign.${value}`) })
+      option.value = value
+    }
+    sign.value = this.optionsOf(info.fileName)?.amountSign ?? 'negative-out'
+    sign.addEventListener('change', () => {
+      this.setOption(info.fileName, 'amountSign', sign.value as ParseOptions['amountSign'])
+    })
+  }
+
+  private optionsOf(fileName: string): ParseOptions | undefined {
+    return this.choices.get(fileName)?.options
+  }
+
+  private setOption(fileName: string, key: keyof ParseOptions, value: ParseOptions[keyof ParseOptions]): void {
+    const options: ParseOptions = { ...(this.optionsOf(fileName) ?? {}) }
+    if (value === undefined || value === 'auto') delete options[key]
+    else (options as Record<string, unknown>)[key] = value
+    this.setChoice(fileName, { options: Object.keys(options).length > 0 ? options : undefined })
+    void this.reload()
+  }
+
+  /** 选项变了要重新解析：预览里看到的行必须和确认导入后一致 */
+  private async reload(): Promise<void> {
+    this.infos = await Promise.all(
+      this.files.map((file) => previewOf(file, this.parsers, this.optionsOf(file.name))),
+    )
+    if (!this.closed) this.render()
+  }
+
+  private openEditor(info: PreviewInfo): void {
+    const seed: SourceSeed = {
+      name: info.fileName.replace(/\.[^.]+$/, ''),
+      headers: info.headers,
+      ...(this.optionsOf(info.fileName) === undefined ? {} : { options: this.optionsOf(info.fileName) }),
+      ...(this.choices.get(info.fileName)?.columns === undefined
+        ? {}
+        : { columns: this.choices.get(info.fileName)?.columns }),
+    }
+    new SourceEditorModal(this.app, null, seed, (profile) => {
+      this.onSaveSource?.(profile)
+      void this.reload()
+    }).open()
   }
 
   private renderFoot(root: HTMLElement): void {

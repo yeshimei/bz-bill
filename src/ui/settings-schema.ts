@@ -7,6 +7,7 @@
 
 import type { LanguagePref } from '../i18n/strings'
 import { isCurrencyCode } from '../core/ledger/currency'
+import type { CustomSourceProfile } from '../core/ingest/profile'
 import {
   DEFAULT_DATA_ROOT,
   isScatteredLegacyDir,
@@ -18,6 +19,8 @@ export interface BzBillSettings {
   language: LanguagePref
   /** 账本本位币（ISO 4217；只收两位小数货币，见 core/ledger/currency） */
   currency: string
+  /** 用户自建的导入来源（识别 + 解析规则），不进账本 */
+  customSources: CustomSourceProfile[]
   defaultExportFormat: 'markdown' | 'json' | 'csv'
   keepRawDays: number
   /** 发薪日（1-31）；0 = 不设，让分析页自己从收入记录里猜 */
@@ -75,6 +78,7 @@ export interface BzBillSettings {
 export const DEFAULT_SETTINGS: BzBillSettings = {
   language: 'auto',
   currency: 'CNY',
+  customSources: [],
   defaultExportFormat: 'markdown',
   keepRawDays: 90,
   payday: 0,
@@ -201,11 +205,89 @@ function countMap(value: unknown): Record<string, number> {
  * `s.aiCustomProtocol.toUpperCase()` 会整页白屏；类型错了（数字存成字符串）
  * 不会白屏，但会让「保留 90 天」变成 NaN 天，静默删数据。
  */
+/** 字符串数组：去空、去重、保序；非数组回空 */
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const out: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const text = item.trim()
+    if (text === '' || out.includes(text)) continue
+    out.push(text)
+  }
+  return out
+}
+
+/** 统一字段名白名单：手改 data.json 塞进来的怪键直接丢掉 */
+const PROFILE_FIELDS = [
+  'occurredAt',
+  'amount',
+  'debit',
+  'credit',
+  'outflow',
+  'inflow',
+  'merchant',
+  'description',
+  'flow',
+  'status',
+  'externalId',
+  'note',
+  'account',
+  'payMethod',
+  'tradeType',
+] as const
+
+/**
+ * 自建来源：整条坏掉就跳过这一条，不让一条脏数据把设置页打白。
+ *
+ * id 必须是 `custom:` 开头且唯一——它参与 `dedupKey`，重复会让两套规则
+ * 抢同一批账。
+ */
+function customSourcesOf(value: unknown): CustomSourceProfile[] {
+  if (!Array.isArray(value)) return []
+  const out: CustomSourceProfile[] = []
+  const seen = new Set<string>()
+
+  for (const item of value) {
+    if (!isObject(item)) continue
+    const id = typeof item.id === 'string' ? item.id.trim() : ''
+    if (!id.startsWith('custom:') || seen.has(id)) continue
+
+    const columns: CustomSourceProfile['columns'] = {}
+    if (isObject(item.columns)) {
+      for (const field of PROFILE_FIELDS) {
+        const name = item.columns[field]
+        if (typeof name === 'string' && name.trim() !== '') columns[field] = name.trim()
+      }
+    }
+
+    const currency = typeof item.currency === 'string' && isCurrencyCode(item.currency) ? item.currency : null
+
+    out.push({
+      id: id as CustomSourceProfile['id'],
+      name: typeof item.name === 'string' && item.name.trim() !== '' ? item.name.trim() : id,
+      enabled: bool(item.enabled, true),
+      keywords: stringList(item.keywords),
+      headers: stringList(item.headers),
+      amountShape: oneOf(item.amountShape, ['single', 'debit-credit', 'outflow-inflow'] as const, 'single'),
+      amountSign: oneOf(item.amountSign, ['negative-out', 'positive-out'] as const, 'negative-out'),
+      dayOrder: oneOf(item.dayOrder, ['auto', 'mdy', 'dmy', 'ymd'] as const, 'auto'),
+      decimalComma: bool(item.decimalComma, false),
+      delimiter: oneOf(item.delimiter, ['auto', ',', ';', '\t'] as const, 'auto'),
+      currency,
+      columns,
+    })
+    seen.add(id)
+  }
+  return out
+}
+
 export function normalizeSettings(raw: unknown): BzBillSettings {
   const d = isObject(raw) ? raw : {}
   return {
     language: oneOf(d.language, ['auto', 'zh', 'en'] as const, DEFAULT_SETTINGS.language),
     currency: isCurrencyCode(d.currency) ? d.currency : DEFAULT_SETTINGS.currency,
+    customSources: customSourcesOf(d.customSources),
     defaultExportFormat: oneOf(
       d.defaultExportFormat,
       ['markdown', 'json', 'csv'] as const,

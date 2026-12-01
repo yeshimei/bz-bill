@@ -21,7 +21,7 @@ import {
 import { migrateLegacyAi } from './core/ai/migrate'
 import { parseChatSessions, serializeChatSessions, type ChatSession } from './core/chat/session'
 import { BUILTIN_CATEGORIES } from './core/classify/index'
-import { createDefaultParsers } from './core/ingest/index'
+import { createParsers } from './core/ingest/index'
 import { sniffSource } from './core/ingest/sniff'
 import { askLedger } from './core/insight'
 import type { AskLedgerResult, LedgerTurn } from './core/insight'
@@ -75,6 +75,8 @@ import { ImportPreviewModal, type ImportChoice } from './ui/import-preview-modal
 import type { PaneId } from './ui/pane'
 import { DEFAULT_SETTINGS, normalizeSettings, type BzBillSettings } from './ui/settings-tab'
 import { setCurrency } from './core/ledger/currency'
+import { registerSourceNames } from './core/ingest/source-names'
+import type { CustomSourceProfile } from './core/ingest/profile'
 import { shouldAutoOpenChangelog } from './ui/update-bar'
 import { ChangelogModal } from './ui/changelog-modal'
 import { closeTrackedModals } from './ui/modal-registry'
@@ -492,7 +494,7 @@ export default class BzBillPlugin extends Plugin {
    */
   async importFromBytes(fileName: string, bytes: Uint8Array): Promise<ImportResult> {
     const result = await importBytes({ fileName, bytes }, this.repo, {
-      parsers: createDefaultParsers(),
+      parsers: createParsers(this.settings.customSources),
     })
     this.lastImport = result
     await this.persistImport()
@@ -518,7 +520,7 @@ export default class BzBillPlugin extends Plugin {
       return this.importFromBytes(first.name, first.bytes)
     }
 
-    const parsers = createDefaultParsers()
+    const parsers = createParsers(this.settings.customSources)
     const records: RawRecord[] = []
     const sourceOf = new Map<RawRecord, SourceId>()
     const warnings: string[] = []
@@ -531,6 +533,7 @@ export default class BzBillPlugin extends Plugin {
         fileName: file.name,
         bytes: file.bytes,
         ...(choice?.columns === undefined ? {} : { columnOverrides: choice.columns }),
+        ...(choice?.options === undefined ? {} : { options: choice.options }),
       }
       const sniffed = sniffSource(input, parsers)
       // 用户在预览里手选了来源，就以他选的为准：通用解析器认错时这是唯一出口
@@ -670,18 +673,26 @@ export default class BzBillPlugin extends Plugin {
           }
 
           // 先预览再导：来源认错时用户能在这一步改，而不是等几百行失败
-          new ImportPreviewModal(this.app, payload, (choices) => {
-            void (async () => {
-              try {
-                const result = await this.importFiles(payload, choices)
-                new Notice(t('main.notice.parsedPending', { n: result.stats.parsed }))
-                await this.openReview()
-              } catch (error) {
-                const message = error instanceof Error ? error.message : String(error)
-                new Notice(t('main.notice.importFail', { reason: message }))
-              }
-            })()
-          }).open()
+          new ImportPreviewModal(
+            this.app,
+            payload,
+            (choices) => {
+              void (async () => {
+                try {
+                  const result = await this.importFiles(payload, choices)
+                  new Notice(t('main.notice.parsedPending', { n: result.stats.parsed }))
+                  await this.openReview()
+                } catch (error) {
+                  const message = error instanceof Error ? error.message : String(error)
+                  new Notice(t('main.notice.importFail', { reason: message }))
+                }
+              })()
+            },
+            createParsers(this.settings.customSources),
+            (profile) => {
+              void this.saveSourceProfile(profile)
+            },
+          ).open()
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           new Notice(t('main.notice.importFail', { reason: message }))
@@ -899,12 +910,21 @@ export default class BzBillPlugin extends Plugin {
     const migrated = stored === null ? {} : migrateLegacyAi(stored)
     this.settings = normalizeSettings(migrated)
     setCurrency(this.settings.currency)
+    registerSourceNames(this.settings.customSources)
     // 旧版「地址 + 密钥 + 模型」只迁一次：迁完立刻落盘，下次启动不再重复判断
     if (stored !== null && migrated !== stored) await this.saveSettings()
   }
   async saveSettings(): Promise<void> {
     setCurrency(this.settings.currency)
+    registerSourceNames(this.settings.customSources)
     await this.saveData(this.settings)
+  }
+
+  /** 从导入预览「保存为我的来源」：同 id 覆盖，否则追加 */
+  async saveSourceProfile(profile: CustomSourceProfile): Promise<void> {
+    const rest = this.settings.customSources.filter((item) => item.id !== profile.id)
+    this.settings.customSources = [...rest, profile]
+    await this.saveSettings()
   }
 
   // ============================================================

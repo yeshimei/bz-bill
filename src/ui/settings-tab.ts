@@ -28,6 +28,7 @@ import { fetchProviderModels, testAiConnection } from '../platform/ai-service'
 import { resetReaderAiCache } from '../platform/reader-ai-share'
 import { computeAccountBalance } from '../core/account/balance'
 import { clearLedger } from '../core/store/clear-ledger'
+import { renderSourceList } from './settings-sources'
 import { sha1Hex } from '../core/util/sha1'
 import type { Category, Rule } from '../core/model/types'
 import {
@@ -407,6 +408,11 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
   categories.addClass('wide')
   categories.createDiv({ cls: 'bz-set-note', text: t('settings.categories.note') })
   void renderCategories(categories, container, plugin)
+
+  // ── 我的来源（通栏）──
+  const sources = settingsGroup(grid, t('src.listTitle'), 'SOURCES', 8)
+  sources.addClass('wide')
+  renderSourceList(sources, plugin, () => renderSettings(container, plugin))
 }
 
 /* ============================================================

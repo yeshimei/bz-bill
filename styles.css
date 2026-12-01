@@ -10599,3 +10599,30 @@ button.bz-year-month-enter {
     justify-content: flex-end;
   }
 }
+
+/* ============================================================
+   自建来源（2026-12）
+   ============================================================ */
+
+/* 解析选项：与列映射同一套盒子，减少一个“新样式” */
+.bz-preview-options {
+  margin-top: 10px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--bz-line);
+  border-radius: 12px;
+  background: var(--bz-surface-soft);
+}
+
+/* 来源编辑器：设置行本来就窄，给个下限免得在桌面端挤成一列 */
+.bz-source-editor {
+  min-width: min(560px, 92vw);
+}
+
+.bz-source-editor .setting-item {
+  padding: 8px 0;
+  border-top: 0;
+}
+
+.bz-source-cols {
+  margin-top: 6px;
+}
