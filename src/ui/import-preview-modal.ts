@@ -54,7 +54,8 @@ const FIXED_PARSERS: ReadonlySet<string> = new Set(['alipay', 'wechat'])
 export class ImportPreviewModal extends Modal {
   private readonly files: PreviewFile[]
   private readonly onConfirm: (choices: Map<string, ImportChoice>) => void
-  private readonly parsers: Parser[]
+  /** 用函数取而不是快照：用户刚在弹层里存了一条来源，要立刻能选 */
+  private readonly parsersOf: () => Parser[]
   private readonly onSaveSource: ((profile: CustomSourceProfile) => void) | null
   private infos: PreviewInfo[] = []
   private choices = new Map<string, ImportChoice>()
@@ -63,13 +64,13 @@ export class ImportPreviewModal extends Modal {
     app: App,
     files: PreviewFile[],
     onConfirm: (choices: Map<string, ImportChoice>) => void,
-    parsers: Parser[] = createDefaultParsers(),
+    parsersOf: () => Parser[] = () => createDefaultParsers(),
     onSaveSource: ((profile: CustomSourceProfile) => void) | null = null,
   ) {
     super(app)
     this.files = files
     this.onConfirm = onConfirm
-    this.parsers = parsers
+    this.parsersOf = parsersOf
     this.onSaveSource = onSaveSource
   }
 
@@ -86,7 +87,7 @@ export class ImportPreviewModal extends Modal {
 
     this.closed = false
     this.infos = await Promise.all(
-      this.files.map((file) => previewOf(file, this.parsers, this.optionsOf(file.name))),
+      this.files.map((file) => previewOf(file, this.parsersOf(), this.optionsOf(file.name))),
     )
     if (this.closed) return
     this.render()
@@ -190,7 +191,7 @@ export class ImportPreviewModal extends Modal {
           : t('preview.autoGuessed', { source: previewSourceName(info.guessed) }),
     })
     auto.value = ''
-    for (const parser of this.parsers) {
+    for (const parser of this.parsersOf()) {
       const option = select.createEl('option', { text: previewSourceName(parser.id) })
       option.value = parser.id
     }
@@ -381,7 +382,7 @@ export class ImportPreviewModal extends Modal {
   /** 选项变了要重新解析：预览里看到的行必须和确认导入后一致 */
   private async reload(): Promise<void> {
     this.infos = await Promise.all(
-      this.files.map((file) => previewOf(file, this.parsers, this.optionsOf(file.name))),
+      this.files.map((file) => previewOf(file, this.parsersOf(), this.optionsOf(file.name))),
     )
     if (!this.closed) this.render()
   }

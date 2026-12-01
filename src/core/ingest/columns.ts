@@ -188,7 +188,6 @@ export const APP_ALIASES: AliasMap = {
     'Transaction Amount',
     'Gross',
     'Net',
-    'Value',
   ],
   '收/支': [
     '收/支',
@@ -345,7 +344,7 @@ export const BANK_ALIASES: AliasMap = {
     'Paid Out',
     'Outflow',
   ],
-  '金额(元)': ['发生额', '交易金额', '金额', 'Amount', 'Transaction Amount', 'Value'],
+  '金额(元)': ['发生额', '交易金额', '金额', 'Amount', 'Transaction Amount'],
   // 不能收「收/支」：那是电商账单的列，银行用它当形态判据会把普通 csv 抢走
   借贷标志: ['借贷标志', '收支标志', '借贷', 'Debit/Credit', 'Dr/Cr'],
   交易对方: [

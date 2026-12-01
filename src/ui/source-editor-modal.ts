@@ -55,7 +55,7 @@ function newId(): CustomSourceId {
   const random = Math.floor(Math.random() * 0xffffffff)
     .toString(16)
     .padStart(8, '0')
-  return `custom:${random}` as CustomSourceId
+  return `custom:${random}`
 }
 
 function splitList(text: string): string[] {
@@ -68,6 +68,7 @@ function splitList(text: string): string[] {
 export class SourceEditorModal extends Modal {
   private draft: CustomSourceProfile
   private readonly headers: string[]
+  private colsHost: HTMLElement | null = null
 
   constructor(
     app: App,
@@ -145,7 +146,7 @@ export class SourceEditorModal extends Modal {
       dropdown.setValue(this.draft.amountShape)
       dropdown.onChange((value) => {
         this.draft.amountShape = value as CustomSourceProfile['amountShape']
-        this.render()
+        if (this.colsHost !== null) this.render(this.colsHost)
       })
     })
 
@@ -188,7 +189,9 @@ export class SourceEditorModal extends Modal {
       })
     })
 
-    this.render()
+    const colsHost = this.contentEl.createDiv({ cls: 'bz-source-cols-host' })
+    this.colsHost = colsHost
+    this.render(colsHost)
 
     const foot = this.contentEl.createDiv({ cls: 'bz-preview-actions' })
     const cancel = foot.createEl('button', { cls: 'bz-btn', text: t('common.cancel') })
@@ -201,10 +204,10 @@ export class SourceEditorModal extends Modal {
   }
 
   /** 列映射：形态变了要重画（单列 vs 借贷两列） */
-  private render(): void {
-    this.contentEl.querySelector('.bz-source-cols')?.remove()
+  private render(host: HTMLElement): void {
+    host.empty()
 
-    const wrap = this.contentEl.createDiv({ cls: 'bz-source-cols' })
+    const wrap = host.createDiv({ cls: 'bz-source-cols' })
     const head = wrap.createDiv({ cls: 'bz-preview-map-head' })
     head.createSpan({ cls: 'bz-preview-map-title', text: t('src.columns') })
 

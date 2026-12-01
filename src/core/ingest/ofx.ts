@@ -22,9 +22,6 @@ const SOURCE: SourceId = 'bank'
 /** OFX 内部结构稳定，认出来就给高分；仍低于支付宝的逐字段强匹配 */
 const CONFIDENCE_OFX = 0.92
 
-/** 一笔交易的标签 */
-const TRN_FIELDS = ['TRNTYPE', 'DTPOSTED', 'TRNAMT', 'FITID', 'NAME', 'MEMO', 'CHECKNUM'] as const
-
 interface OfxTxn {
   type: string
   posted: string
@@ -141,6 +138,3 @@ export class OfxParser implements Parser {
     return { source: SOURCE, confidence, records, warnings, failedRows }
   }
 }
-
-/** 测试与调用方共用的标签列表（导出只为说明结构，避免外部重复抄） */
-export const OFX_TAGS: readonly string[] = TRN_FIELDS

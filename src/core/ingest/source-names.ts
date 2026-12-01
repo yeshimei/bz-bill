@@ -8,8 +8,6 @@
  * 纯内存、无 IO：测试直接调用 `registerSourceNames` / `clearSourceNames`。
  */
 
-import type { SourceId } from '../model/types'
-
 const names = new Map<string, string>()
 
 /** 整表替换（插件启动、设置变更时调用） */
@@ -22,7 +20,7 @@ export function registerSourceNames(entries: readonly { id: string; name: string
 }
 
 /** 自建来源的名字；不是自建来源返回 null */
-export function customSourceName(id: SourceId | string): string | null {
+export function customSourceName(id: string): string | null {
   return names.get(id) ?? null
 }
 

@@ -688,7 +688,7 @@ export default class BzBillPlugin extends Plugin {
                 }
               })()
             },
-            createParsers(this.settings.customSources),
+            () => createParsers(this.settings.customSources),
             (profile) => {
               void this.saveSourceProfile(profile)
             },
