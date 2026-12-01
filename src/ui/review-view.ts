@@ -1210,9 +1210,16 @@ export class ReviewPane extends Pane {
     }
     select.addEventListener('change', () => {
       const value = select.value as Decision['action']
+      const previous = decision.action
       decision.action = value
+      // 用户亲手改的动作：已忽略列表靠 origin 区分「手动删除」与「规则判掉」，
+      // 不置 user 的话，用户把一笔改成删除，到了已忽略里会归进「其他」
+      decision.origin = 'user'
       decision.state = 'reviewing'
       decision.locked = true
+      // 从别的动作改成删除：原来没有删除理由，清掉后归到「手动删除」；
+      // 本来就是删除的保留原理由（转账 / 重复），用户只改动作不改原因
+      if (value === 'drop' && previous !== 'drop') delete decision.dropReason
       // 改了动作就把旧理由清掉，否则「录入」的行还挂着「商户未识别」之类的删除理由
       if (value !== 'drop') {
         delete decision.dropReason

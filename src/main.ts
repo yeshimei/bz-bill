@@ -453,8 +453,9 @@ export default class BzBillPlugin extends Plugin {
   /**
    * 清理超过 `keepRawDays` 的原始行。
    *
-   * 只删 `raw/<batchId>.jsonl`：已入库账目、去重指纹、审核队列都不动。
-   * 待审批次哪怕很旧也保留，否则用户还没审就补不回来了。
+   * 删 `raw/<batchId>.jsonl`，同批的已忽略记录一起清：已忽略里的商户、金额、
+   * 单号是同一份账单原文，只删 raw 等于把隐私留在 `dropped/` 里。
+   * 已入库账目、去重指纹、审核队列都不动；待审批次哪怕很旧也保留。
    */
   async pruneRawRecords(): Promise<void> {
     const days = this.settings.keepRawDays
@@ -471,6 +472,10 @@ export default class BzBillPlugin extends Plugin {
         if (Number.isNaN(created) || created >= cutoff) continue
         const path = `${this.storeDir()}/raw/${batch.id}.jsonl`
         if (await adapter.exists(path)) await adapter.remove(path)
+        const dropped = await this.repo.listDropped(batch.id)
+        if (dropped.length > 0) {
+          await this.repo.removeDropped(dropped.map((record) => record.id))
+        }
       }
     } catch {
       /* 清理失败不影响启动 */

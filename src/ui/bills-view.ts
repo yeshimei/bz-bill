@@ -20,12 +20,13 @@ import {
 } from '../core/ledger/stats'
 import type { MonthBucket } from '../core/ledger/stats'
 import type { DroppedRecord, Entry, FlowType } from '../core/model/types'
-import { commitDecisions } from '../core/pipeline/commit'
 import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
+import { restoreDroppedRecords } from '../core/review/restore'
 import { renderIgnoredList } from './ignored-list'
 import type BzBillPlugin from '../main'
 import { BillDetailModal, fillCategoryOptions } from './bill-detail-modal'
 import { bindClickAway, type ClickAway } from './click-away'
+import { confirmAction } from './confirm-modal'
 import {
   allCollapsed,
   allExpanded,
@@ -106,8 +107,8 @@ export class BillsPane extends Pane {
   /** 当前页容器与期间数据：搜索/筛选变化时只重绘列表部分，保住输入框焦点 */
   private page: HTMLElement | null = null
   private periodEntries: Entry[] = []
-  /** 当前期间里的已忽略记录（「已忽略」栏用，搜索时局部重绘靠它） */
-  private droppedInRange: DroppedRecord[] = []
+  /** 已忽略记录（「已忽略」栏用，搜索时局部重绘靠它；不按期间裁剪） */
+  private allDropped: DroppedRecord[] = []
   private keyword = ''
   private filter: FlowFilter = 'all'
   /** 当前时间维度：日 / 月 / 年 */
@@ -230,20 +231,17 @@ export class BillsPane extends Pane {
   // ============================================================
 
   private renderIgnored(page: HTMLElement, dropped: DroppedRecord[]): void {
-    const range = rangeOf(this.dim, this.anchor)
-    this.droppedInRange = dropped.filter(
-      (record) => record.txn.date >= range.from && record.txn.date <= range.to,
-    )
+    // 不跟期间走：一年的洗掉记录要能一次搜完，逼用户逐月翻等于找不到
+    this.allDropped = dropped
 
     pageHead(page, {
-      eyebrow: t('bills.ignored.eyebrow', { period: periodLabel(this.dim, this.anchor) }),
-      title: t('bills.ignored.title', { n: this.droppedInRange.length }),
+      eyebrow: t('bills.ignored.eyebrowAll'),
+      title: t('bills.ignored.title', { n: dropped.length }),
       lede: t('bills.ignored.lede'),
     })
 
-    this.renderPeriodBar(page, [])
     this.renderToolbar(page)
-    this.renderIgnoredBody(page, this.droppedInRange)
+    this.renderIgnoredBody(page, dropped)
   }
 
   private renderIgnoredBody(page: HTMLElement, records: readonly DroppedRecord[]): void {
@@ -266,76 +264,43 @@ export class BillsPane extends Pane {
   }
 
   /**
-   * 恢复已忽略的账。
-   *
-   * 先逐条查重再批量写：`commitDecisions` 只返回总数，事后拿不到「哪条被拦」，
-   * 而去重命中的记录必须留在已忽略里（它确实还在库里）。查完再批量提交，
-   * 成功入库的才从已忽略删掉。
+   * 恢复已忽略的账。查重、批量写库、精确删已忽略都在 core 里（有测试），
+   * 这里只管两件 UI 的事：恢复后配对退款、刷新账单页。
    */
   private async restoreDropped(records: DroppedRecord[]): Promise<void> {
-    const toRestore: DroppedRecord[] = []
-    let skipped = 0
-
-    for (const record of records) {
-      const dedupKey = typeof record.txn.dedupKey === 'string' ? record.txn.dedupKey.trim() : ''
-      const fingerprint =
-        typeof record.txn.fingerprint === 'string' ? record.txn.fingerprint.trim() : ''
-      const exists =
-        dedupKey !== ''
-          ? (await this.plugin.repo.findByDedupKey(dedupKey)) !== null
-          : fingerprint !== ''
-            ? (await this.plugin.repo.findByFingerprint(fingerprint)) !== null
-            : false
-      if (exists) {
-        skipped += 1
-        continue
-      }
-      toRestore.push(record)
-    }
-
-    if (toRestore.length === 0) {
-      new Notice(t('bills.ignored.restoreSkipped', { added: 0, skipped }))
-      return
-    }
-
     try {
-      const txns = toRestore.map((record) => ({ ...record.txn }))
-      const decisions = toRestore.map((record) => ({
-        txnId: record.txn.id,
-        action: 'accept' as const,
-        confidence: 1,
-        origin: 'user' as const,
-        locked: true,
-        state: 'confirmed' as const,
-      }))
-      await commitDecisions(txns, decisions, this.plugin.repo)
+      let result = await restoreDroppedRecords(records, this.plugin.repo)
 
-      // 提交后逐条确认真的进了账本，再删已忽略记录；被批内去重拦下的继续留着
-      let added = 0
-      for (const record of toRestore) {
-        const dedupKey = typeof record.txn.dedupKey === 'string' ? record.txn.dedupKey.trim() : ''
-        const fingerprint =
-          typeof record.txn.fingerprint === 'string' ? record.txn.fingerprint.trim() : ''
-        const landed =
-          dedupKey !== ''
-            ? (await this.plugin.repo.findByDedupKey(dedupKey)) !== null
-            : fingerprint !== ''
-              ? (await this.plugin.repo.findByFingerprint(fingerprint)) !== null
-              : false
-        if (!landed) {
-          skipped += 1
-          continue
+      // 库里已有同单号/同指纹：默认拦下，但用户明确说「这条判错了」时可以强制写回
+      if (result.skippedIds.length > 0) {
+        const ok = await confirmAction(this.app, {
+          title: t('bills.ignored.forceTitle'),
+          body: t('bills.ignored.forceBody', { n: result.skippedIds.length }),
+          confirmLabel: t('bills.ignored.forceOk'),
+          danger: true,
+          icon: 'alert',
+        })
+        if (ok) {
+          const targets = records.filter((record) => result.skippedIds.includes(record.id))
+          const forced = await restoreDroppedRecords(targets, this.plugin.repo, { force: true })
+          result = {
+            added: result.added + forced.added,
+            skipped: 0,
+            skippedIds: [],
+          }
         }
-        added += 1
-        await this.plugin.repo.removeDropped([record.id])
       }
 
+      if (result.added > 0) {
+        // 恢复的两行正好凑成一对退款时，支出那行要留住，跟提交路径同口径
+        await this.plugin.pairRefundsNow()
+        void this.plugin.refreshViews()
+      }
       new Notice(
-        skipped > 0
-          ? t('bills.ignored.restoreSkipped', { added, skipped })
-          : t('bills.ignored.restored', { n: added }),
+        result.skipped > 0
+          ? t('bills.ignored.restoreSkipped', { added: result.added, skipped: result.skipped })
+          : t('bills.ignored.restored', { n: result.added }),
       )
-      void this.plugin.refreshViews()
       await this.render()
     } catch (error) {
       new Notice(
@@ -370,9 +335,9 @@ export class BillsPane extends Pane {
     const page = this.page
     if (page === null) return
 
-    // 「已忽略」只有列表随关键词变，期间条和工具栏不用动
+    // 「已忽略」只有列表随关键词变，工具栏不用动
     if (this.filter === 'ignored') {
-      this.renderIgnoredBody(page, this.droppedInRange)
+      this.renderIgnoredBody(page, this.allDropped)
       return
     }
 
