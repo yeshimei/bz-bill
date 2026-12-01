@@ -10613,14 +10613,31 @@ button.bz-year-month-enter {
   background: var(--bz-surface-soft);
 }
 
-/* 来源编辑器：设置行本来就窄，给个下限免得在桌面端挤成一列 */
-.bz-source-editor {
-  min-width: min(560px, 92vw);
+/* 来源编辑器：弹层宽度加在 .modal 上；加在内容层会让控件撑出弹窗 */
+.modal.bz-source-editor-modal {
+  width: min(640px, 92vw);
 }
 
 .bz-source-editor .setting-item {
   padding: 8px 0;
   border-top: 0;
+}
+
+/* 表单有十来行，不让内容滚动就会把底部按钮顶出视口 */
+.bz-source-editor {
+  max-height: 64vh;
+  overflow-y: auto;
+}
+
+/* 设置控件的默认宽度是「内容宽」，输入框与下拉会溢出到弹窗外面 */
+.bz-source-editor .setting-item-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bz-source-editor .setting-item-control input,
+.bz-source-editor .setting-item-control select {
+  width: 100%;
 }
 
 .bz-source-cols {
