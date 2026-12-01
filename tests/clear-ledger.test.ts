@@ -119,6 +119,20 @@ describe('clearLedger', () => {
     expect(await repo.hasFingerprint('fp-e1')).toBe(false)
   })
 
+  it('批次还在、账目为 0 时（解析失败或未提交审核）也要能清', async () => {
+    const repo = new MemoryRepo()
+    await repo.putBatch(makeBatch('b1'))
+    await repo.putRawRecords([makeRaw('b1')])
+    await repo.putTxns([makeTxn('b1')])
+
+    const result = await clearLedger(repo)
+
+    expect(result).toEqual({ entries: 0, batches: 1 })
+    expect(await repo.listBatches()).toEqual([])
+    expect(await repo.getRawRecords('b1')).toEqual([])
+    expect(await repo.listTxns('b1')).toEqual([])
+  })
+
   it('批次已不存在的孤儿变更记录清空后不再算「待处理」', async () => {
     const repo = new MemoryRepo()
     await repo.putChanges([makeChange('c-orphan', 'batch-gone', 'entry-gone')])

@@ -14,6 +14,14 @@ export interface ClearLedgerResult {
  * `pending/` 的待审数据、变更记录都会留下来，设置页的「最近导入」照样
  * 列着旧文件、审核页还能看到没人认领的待审项。这里按批次整批删，
  * 再补删不属于任何批次的手动/截图条目。
+ *
+ * 已知残留：Repo 没有删除 change 的接口，批次早就不存在的孤儿变更只能
+ * 把 state 标成 ignored（审核页不再列出），`changes.jsonl` 里 before/after
+ * 的金额与商户仍留在磁盘上。等 Repo 补删除接口再一并清掉。
+ *
+ * 代价：逐批 `removeBatch` 会让每批都全量扫一遍 entries，批次数很多时是
+ * O(批次 × 账目)。正常用户一次就 8 批以内，清空本身又是低频操作，可接受；
+ * Repo 若将来加一等 `clearAll()`，这个函数直接换实现。
  */
 export async function clearLedger(repo: Repo): Promise<ClearLedgerResult> {
   const entries = await repo.listEntries()

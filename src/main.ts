@@ -576,20 +576,28 @@ export default class BzBillPlugin extends Plugin {
     return `${this.storeDir()}/last-import.json`
   }
 
-  async persistImport(): Promise<void> {
+  /**
+   * 写待审核缓存。返回 false 表示落盘失败（例如库里文件被占用）。
+   *
+   * 清空账本要据此告诉用户「缓存没删掉」：只改内存不删文件的话，
+   * 重开插件会把已经清掉的批次又读回来。
+   */
+  async persistImport(): Promise<boolean> {
     const path = this.pendingPath()
     try {
       if (this.pendingImports.length === 0) {
         if (await this.app.vault.adapter.exists(path)) await this.app.vault.adapter.remove(path)
-        return
+        return true
       }
       // v2：数组，多批共存；旧版本是单个 ImportResult，restore 里兼容
       await this.app.vault.adapter.write(
         path,
         JSON.stringify({ version: 2, batches: this.pendingImports }),
       )
+      return true
     } catch {
-      /* 落盘失败不影响当前会话 */
+      // 落盘失败不影响当前会话，由调用方决定要不要提示
+      return false
     }
   }
 

@@ -183,6 +183,7 @@ export class ChatPane extends Pane {
     this.historyBtn = null
     this.historyCountEl = null
     this.moreMenuEl = null
+    this.moreBtnEl = null
     // 流式回答的落点也在 root 里：重绘后旧节点已脱离文档，必须一起作废，
     // 否则在途 delta 会写进游离节点，界面上那条消息永远停在空白。
     this.logEl = null
@@ -501,6 +502,12 @@ export class ChatPane extends Pane {
         this.toggleHistory(false)
       }
       if (this.moreOpen) this.toggleMore(false)
+    })
+
+    // 旋转屏幕 / 拖窗口后按钮位置变了，开着的浮层要跟着重新贴一次
+    this.registerDomEvent(window, 'resize', () => {
+      if (this.historyOpen) this.positionPanel(this.historyEl, this.historyBtn)
+      if (this.moreOpen) this.positionPanel(this.moreMenuEl, this.moreBtnEl)
     })
   }
 

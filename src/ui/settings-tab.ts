@@ -335,10 +335,13 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         .setButtonText(t('settings.data.clear.btn'))
         .onClick(async () => {
           const entries = await plugin.repo.listEntries()
-          if (entries.length === 0) return
+          const batches = await plugin.repo.listBatches()
+          // 批次还在、账目为 0（整批解析失败或导入后没提交审核）也要允许清，
+          // 否则「最近导入」里那几条永远删不掉
+          if (entries.length === 0 && batches.length === 0) return
           const ok = await confirmAction(plugin.app, {
             title: t('confirm.clear.title'),
-            body: t('settings.data.clear.confirm', { n: entries.length }),
+            body: t('settings.data.clear.confirm', { n: entries.length, b: batches.length }),
             confirmLabel: t('confirm.clear.ok'),
             danger: true,
             icon: 'trash',
@@ -349,7 +352,8 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
           // 整批清：只删 entries 会留下导入历史、原始账单与待审数据
           const cleared = await clearLedger(plugin.repo)
           plugin.pendingImports = []
-          await plugin.persistImport()
+          const cached = await plugin.persistImport()
+          if (!cached) new Notice(t('settings.data.clear.pendingWarn'))
           new Notice(t('settings.data.clear.done', { n: cleared.entries }))
           renderSettings(container, plugin)
         })

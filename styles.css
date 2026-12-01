@@ -1975,9 +1975,13 @@ button.bz-btn:active {
 }
 
 /* 手打词没对上之前，「确定」保持不可点 */
-.bz-confirm .bz-btn:disabled {
+.bz-confirm .bz-btn:disabled,
+.bz-confirm .bz-btn:disabled:hover {
   opacity: 0.45;
   cursor: not-allowed;
+  pointer-events: none;
+  transform: none;
+  box-shadow: none;
 }
 
 .bz-confirm-foot {
@@ -3355,7 +3359,7 @@ button.bz-combo-custom:hover {
 .bz-chat-more {
   position: absolute;
   right: 12px;
-  top: calc(100% - 2px);
+  /* top 由 chat-view 的 positionPanel 按「…」按钮下沿写进来 */
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -3386,7 +3390,7 @@ button.bz-combo-custom:hover {
 .bz-chat-history {
   position: absolute;
   right: 10px;
-  top: calc(100% + 4px);
+  /* top 由 chat-view 的 positionPanel 按「历史」按钮下沿写进来 */
   z-index: 45;
   display: flex;
   flex-direction: column;
@@ -3811,8 +3815,8 @@ button.bz-combo-custom:hover {
 }
 
 .bz-chat-box {
-  /* 左右多留 2px：textarea 的圆角容器会把首行字贴到边线上，看起来像被切掉 */
-  padding: 10px 14px;
+  /* 左右留 14px：圆角半径也是 14，字贴边时首字会被弧线切掉一截 */
+  padding: 8px 14px;
   border: 1px solid var(--bz-line);
   border-radius: 14px;
   background: var(--bz-surface);

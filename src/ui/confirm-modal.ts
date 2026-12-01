@@ -10,15 +10,19 @@
  * 这样每个调用点都能按原来的方式 catch 失败、弹 Notice，不会把异常吞进弹窗。
  *
  * 交互约定：
- * - 默认焦点落在「取消」上，误按回车不会删数据；
+ * - 不给 `requireText` 时，默认焦点落在「取消」上，误按回车不会删数据；
  * - Enter 永远等于取消，Esc / 点遮罩也等于取消；
- * - 给了 `requireText` 时，必须手打这个词，确认按钮才亮。
+ * - 给了 `requireText` 时，必须手打这个词，确认按钮才亮；焦点给输入框，
+ *   打对了按 Enter 等于确认（打错仍是取消）。
  */
 
 import { Modal, type App } from 'obsidian'
 
 import { t } from '../i18n/strings'
+import { matchesConfirmWord } from '../core/util/confirm'
 import { button, icon, type IconName } from './kit'
+
+export { matchesConfirmWord }
 
 export interface ConfirmSpec {
   title: string
@@ -82,16 +86,12 @@ export class ConfirmModal extends Modal {
       input.setAttribute('spellcheck', 'false')
       input.addClass('bz-confirm-input')
       const sync = (): void => {
-        typedOk = input.value.trim() === this.spec.requireText
+        typedOk =
+          this.spec.requireText !== undefined &&
+          matchesConfirmWord(input.value, this.spec.requireText)
         if (confirmButton !== null) confirmButton.disabled = !typedOk
       }
       input.addEventListener('input', sync)
-      input.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') {
-          event.stopPropagation()
-          this.finish(false)
-        }
-      })
       sync()
     }
 
@@ -112,10 +112,11 @@ export class ConfirmModal extends Modal {
     confirmButton = confirm
     if (!typedOk) confirm.disabled = true
 
-    // 危险操作不给回车捷径：焦点在取消上，手快按回车也不会误删
+    // 危险操作默认不给回车捷径：焦点在取消上，手快按回车也不会误删。
+    // 要手打词时打对了回车就是确认，打错了仍是取消。
     this.scope.register([], 'Enter', (event) => {
       event.preventDefault()
-      this.finish(false)
+      this.finish(this.spec.requireText !== undefined && typedOk)
       return false
     })
 

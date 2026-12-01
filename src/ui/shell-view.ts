@@ -1,8 +1,9 @@
 /**
  * 单页外壳：整插件只有这一个视图。
  *
- * 布局照 bz Reader：左边品牌，中间一排页面切换，右边图标动作（导入 / 记一笔 / 设置），
- * 手机上切换收进右上角三个点。以前那种「一个功能一个标签页」的做法会把
+ * 布局照 bz Reader：左边品牌，中间一排页面切换，右边图标动作（导入 / 记一笔 / 设置）。
+ * 手机上标签仍然横向常显（标签是主导航，收进菜单等于每次切页多点一层），
+ * 顶栏右侧那三个图标动作收进「⋯」菜单。以前那种「一个功能一个标签页」的做法会把
  * Obsidian 的标签栏塞满，而且用户得自己记住哪个功能在哪个标签里。
  */
 
@@ -28,7 +29,7 @@ interface PaneSpec {
   labelKey: MsgKey
 }
 
-/** 顶栏里的顺序，也是手机端「⋯」菜单里的顺序 */
+/** 顶栏里的顺序；手机端标签栏按这个顺序横向排 */
 const PANES: readonly PaneSpec[] = [
   { id: 'home', labelKey: 'nav.home' },
   { id: 'bills', labelKey: 'nav.bills' },
@@ -62,6 +63,7 @@ export class ShellView extends ItemView implements ShellHost {
   private reviewPill: HTMLButtonElement | null = null
   private pillLabel: HTMLSpanElement | null = null
   private moreMenu: HTMLElement | null = null
+  private moreBtn: HTMLElement | null = null
   /** document 的 click-away 监听只注册一次，切语言重建外壳不重复挂 */
   private clickAwayBound = false
   /** 数据自上次绘制后变过：切回来时补一次重绘 */
@@ -254,6 +256,7 @@ export class ShellView extends ItemView implements ShellHost {
       event.stopPropagation()
       this.toggleMoreMenu()
     })
+    this.moreBtn = moreButton
 
     const moreMenu = root.createDiv({ cls: 'bz-more-menu' })
     moreMenu.hide()
@@ -299,6 +302,10 @@ export class ShellView extends ItemView implements ShellHost {
         if (target !== null && this.moreMenu.contains(target)) return
         this.moreMenu.hide()
       })
+      // 旋转屏幕 / 拖窗口后按钮位置变了，开着的菜单要跟着重新贴一次
+      this.registerDomEvent(window, 'resize', () => {
+        if (this.moreMenu?.isShown() === true) this.positionMoreMenu()
+      })
     }
 
     this.updateBadge()
@@ -306,8 +313,26 @@ export class ShellView extends ItemView implements ShellHost {
 
   private toggleMoreMenu(): void {
     if (this.moreMenu === null) return
-    if (this.moreMenu.isShown()) this.moreMenu.hide()
-    else this.moreMenu.show()
+    if (this.moreMenu.isShown()) {
+      this.moreMenu.hide()
+      return
+    }
+    this.positionMoreMenu()
+    this.moreMenu.show()
+  }
+
+  /** 菜单贴住 ⋯ 按钮下沿：顶栏高度会随字号/安全区变，不能写死 top */
+  private positionMoreMenu(): void {
+    const menu = this.moreMenu
+    const anchor = this.moreBtn
+    if (menu === null || anchor === null) return
+    const base =
+      (menu.offsetParent as HTMLElement | null)?.getBoundingClientRect() ??
+      this.contentEl.getBoundingClientRect()
+    const button = anchor.getBoundingClientRect()
+    menu.style.top = `${Math.round(button.bottom - base.top + 6)}px`
+    menu.style.right = `${Math.round(base.right - button.right)}px`
+    menu.style.left = 'auto'
   }
 
   /**
