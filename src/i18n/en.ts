@@ -1160,7 +1160,7 @@ export const EN: Record<MsgKey, string> = {
   'preview.opt.hint': 'Get these wrong and the whole file flips: check the first row before importing.',
   'preview.opt.dayOrder': 'Date order',
   'preview.opt.sign': 'Amount sign',
-  'warn.header.at': 'Header is on line {line}',
+  'warn.currency.foreign': '{n} foreign-currency row(s) are left out of totals until an exchange rate is set.',  'warn.ofx.noRows': 'No transactions found in this OFX file',  'warn.header.at': 'Header is on line {line}',
   'warn.profile.noHeader': 'The columns configured for "{name}" are not in the header; nothing was read',
   'warn.profile.noDate': '{n} more row(s) have a date that could not be read; skipped',
   'warn.profile.noAmount': '{n} more row(s) have no readable amount; skipped',

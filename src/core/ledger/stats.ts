@@ -6,6 +6,7 @@
  * 纯函数，不碰 IO。
  */
 
+import { baseCentsOf } from '../ledger/currency'
 import type { Entry } from '../model/types'
 
 export interface Totals {
@@ -53,14 +54,17 @@ export function totalsOf(entries: Entry[]): Totals {
   const active = new Set<string>()
 
   for (const entry of entries) {
+    // 外币且未折算的账不进本位币汇总（按 1:1 混进来会把总额拉高几倍）
+    const cents = baseCentsOf(entry)
+    if (cents === null) continue
     if (entry.flowType === 'expense') {
-      expenseCents += entry.amountCents
+      expenseCents += cents
       active.add(entry.date)
     } else if (entry.flowType === 'refund') {
-      refundCents += entry.amountCents
+      refundCents += cents
       active.add(entry.date)
     } else if (entry.flowType === 'income') {
-      incomeCents += entry.amountCents
+      incomeCents += cents
     }
   }
 
@@ -81,8 +85,10 @@ export function categoryBuckets(entries: Entry[]): CategoryBuckets {
   let incomeCents = 0
 
   for (const entry of entries) {
+    const cents = baseCentsOf(entry)
+    if (cents === null) continue
     if (entry.flowType === 'income') {
-      incomeCents += entry.amountCents
+      incomeCents += cents
       continue
     }
     // 转账不参与收支统计，和总额的口径保持一致
@@ -96,10 +102,10 @@ export function categoryBuckets(entries: Entry[]): CategoryBuckets {
     }
 
     if (entry.flowType === 'expense') {
-      bucket.amountCents += entry.amountCents
+      bucket.amountCents += cents
       bucket.count += 1
     } else {
-      bucket.amountCents -= entry.amountCents
+      bucket.amountCents -= cents
     }
   }
 
@@ -125,10 +131,13 @@ export function monthBuckets(entries: Entry[], year: number): MonthBucket[] {
     const bucket = buckets[month - 1]
     if (bucket === undefined) continue
 
+    const cents = baseCentsOf(entry)
+    if (cents === null) continue
+
     bucket.count += 1
-    if (entry.flowType === 'expense') bucket.expenseCents += entry.amountCents
-    else if (entry.flowType === 'refund') bucket.expenseCents -= entry.amountCents
-    else if (entry.flowType === 'income') bucket.incomeCents += entry.amountCents
+    if (entry.flowType === 'expense') bucket.expenseCents += cents
+    else if (entry.flowType === 'refund') bucket.expenseCents -= cents
+    else if (entry.flowType === 'income') bucket.incomeCents += cents
   }
 
   return buckets

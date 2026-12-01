@@ -553,6 +553,10 @@ export async function importRecords(
     warnings.push(t('err.import.unnormalized', { row: listed, more }))
   }
 
+  // 外币且没有汇率：入库但要告诉用户它不会进合计
+  const foreign = txns.filter((txn) => txn.currency !== undefined).length
+  if (foreign > 0) warnings.push(t('warn.currency.foreign', { n: foreign }))
+
   // 支付方式归档成账户，供筛选、统计与详情页显示。重复写入无妨，读取按 id 去重。
   const accounts = new Map<string, Account>()
   for (const txn of txns) {

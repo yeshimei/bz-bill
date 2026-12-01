@@ -12,6 +12,7 @@
 import { t } from '../../i18n/strings'
 import { centsToYuan } from '../normalize/money'
 
+import { baseCentsOf } from '../ledger/currency'
 import type { Entry } from '../model/types'
 
 export interface InsightRange {
@@ -189,6 +190,10 @@ export function summarizeEntries(entries: Entry[], opts: InsightOptions = {}): I
   const refunds: Entry[] = []
 
   for (const entry of filtered) {
+    // 外币且未折算的账不进汇总（与 ledger/stats 的口径一致）
+    const baseCents = baseCentsOf(entry)
+    if (baseCents === null) continue
+
     const month = monthOf(entry.date)
     let monthStat = monthMap.get(month)
     if (monthStat === undefined) {
@@ -213,7 +218,7 @@ export function summarizeEntries(entries: Entry[], opts: InsightOptions = {}): I
     if (entry.flowType !== 'expense' && entry.flowType !== 'refund') continue
 
     activeDates.add(dateOf(entry.date))
-    const delta = entry.flowType === 'refund' ? -entry.amountCents : entry.amountCents
+    const delta = entry.flowType === 'refund' ? -baseCents : baseCents
 
     if (entry.flowType === 'expense') {
       expenseCents += entry.amountCents

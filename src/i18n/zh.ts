@@ -1156,7 +1156,7 @@ export const ZH = {
   'preview.opt.hint': '这俩读错就是整批反向：先看清首行对不对，再确认导入。',
   'preview.opt.dayOrder': '日期顺序',
   'preview.opt.sign': '金额符号',
-  'warn.header.at': '表头位于第 {line} 行',
+  'warn.currency.foreign': '有 {n} 笔是外币且没有汇率，先不计入合计；填了汇率才会进统计。',  'warn.ofx.noRows': '这份 OFX 里没有找到交易记录',  'warn.header.at': '表头位于第 {line} 行',
   'warn.profile.noHeader': '没在「{name}」的表头里找到档案配置的那几列，未识别到任何数据行',
   'warn.profile.noDate': '另有 {n} 行日期读不出，已跳过',
   'warn.profile.noAmount': '另有 {n} 行没有金额或金额读不出，已跳过',

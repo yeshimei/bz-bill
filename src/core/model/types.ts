@@ -174,6 +174,17 @@ export interface TransactionCore {
    * 不能用支付方式代替——支付方式「零钱通」不代表这笔是理财申赎。
    */
   tradeType?: string
+  /**
+   * 这笔账的原币（ISO 4217）。缺省表示与账本本位币一致。
+   *
+   * 多币种：`amountCents` 仍然只放本位币分。外币且没有汇率时
+   * 原样放在这里，汇总时跳过（见 `baseCentsOf`），绝不按 1:1 混进总额。
+   */
+  currency?: string
+  /** 原币金额（分）；仅当 `currency` 非空且与账本不同时有意义 */
+  originalAmountCents?: number
+  /** 折算汇率：1 原币 = fxRate 本位币；缺省表示还没折算 */
+  fxRate?: number
 }
 
 export interface Txn extends TransactionCore {

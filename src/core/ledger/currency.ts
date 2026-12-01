@@ -76,3 +76,14 @@ export function currencyUnit(code?: string): string {
   if (info.code === 'CNY' && locale() === 'zh') return '元'
   return info.code
 }
+
+/**
+ * 参与本位币汇总的金额。
+ *
+ * 外币且没有折算汇率的账返回 null——调用方跳过它，而不是按 1:1 混进总额。
+ * 这条口径让「导入了一笔美元」不会悄悄把人民币总额拉高 7 倍。
+ */
+export function baseCentsOf(entry: { amountCents: number; currency?: string }): number | null {
+  if (entry.currency === undefined || entry.currency === '') return entry.amountCents
+  return entry.currency === current ? entry.amountCents : null
+}

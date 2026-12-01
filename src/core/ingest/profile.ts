@@ -285,6 +285,8 @@ export class ProfileParser implements Parser {
       const tradeType = cellOf('tradeType')
       if (tradeType !== '') fields['交易类型'] = tradeType
 
+      if (this.profile.currency !== null) fields['币种'] = this.profile.currency
+
       records.push({
         batchId,
         rowNo,

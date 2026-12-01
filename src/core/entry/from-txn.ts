@@ -44,6 +44,9 @@ export function entryFromTxn(txn: Txn, timestamp: string): Entry {
   }
   if (txn.sourceStatus) entry.sourceStatus = txn.sourceStatus
   if (txn.tradeType) entry.tradeType = txn.tradeType
+  if (txn.currency) entry.currency = txn.currency
+  if (txn.originalAmountCents !== undefined) entry.originalAmountCents = txn.originalAmountCents
+  if (txn.fxRate !== undefined) entry.fxRate = txn.fxRate
 
   return entry
 }

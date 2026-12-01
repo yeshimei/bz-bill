@@ -10,6 +10,7 @@ import type { Parser } from '../model/types'
 import { AlipayParser } from './alipay'
 import { BankParser } from './bank'
 import { GenericParser } from './generic'
+import { OfxParser } from './ofx'
 import { ProfileParser, type CustomSourceProfile } from './profile'
 import { WechatParser } from './wechat'
 
@@ -23,7 +24,7 @@ import { WechatParser } from './wechat'
  * 拖进插件配置的依赖里。
  */
 export function createDefaultParsers(): Parser[] {
-  return [new AlipayParser(), new WechatParser(), new BankParser(), new GenericParser()]
+  return [new AlipayParser(), new WechatParser(), new OfxParser(), new BankParser(), new GenericParser()]
 }
 
 /**

@@ -18,6 +18,7 @@ import {
 } from '../normalize'
 import { resolveAccount } from '../account/resolve'
 import { toHalfWidth } from '../normalize/text'
+import { currentCurrency } from '../ledger/currency'
 import { locale, t } from '../../i18n/strings'
 
 import type { Direction, RawRecord, SourceId, Txn } from '../model/types'
@@ -50,6 +51,8 @@ type FieldKey =
   | 'tradeType'
   /** 成功退款金额（元）：支付宝有这一列，用于识别全额 / 部分退款 */
   | 'refundAmount'
+  /** 原币（ISO 4217）：外币账不折算就不进汇总 */
+  | 'currency'
 
 /** 每个目标字段对应的候选列名，按优先级排列（取第一个存在且非空的） */
 type FieldMap = Record<FieldKey, readonly string[]>
@@ -76,6 +79,7 @@ const ALIPAY_FIELDS: FieldMap = {
    */
   tradeType: ['交易分类'],
   refundAmount: ['成功退款（元）', '成功退款(元)', '成功退款'],
+  currency: [],
 }
 
 /** 微信账单（见 docs/design.md 5.3） */
@@ -92,6 +96,7 @@ const WECHAT_FIELDS: FieldMap = {
   tradeType: ['交易类型'],
   // 微信没有「成功退款」列，退款体现在「当前状态」上
   refundAmount: [],
+  currency: [],
 }
 
 /**
@@ -113,6 +118,7 @@ const CANONICAL_FIELDS: FieldMap = {
   note: ['备注', '附言'],
   tradeType: ['交易类型', '业务类型', '类型'],
   refundAmount: ['成功退款(元)', '退款金额'],
+  currency: ['币种', 'Currency', 'Currency Code'],
 }
 
 /**
@@ -358,6 +364,13 @@ export function rawToTxn(raw: RawRecord, source: SourceId, ctx: ToTxnContext): T
 
   const tradeType = pick(index, map.tradeType)
   if (tradeType !== '') txn.tradeType = tradeType
+
+  // 原币：与账本本位币不同就先标出来，不折算——汇总会跳过它
+  const currency = pick(index, map.currency).toUpperCase()
+  if (currency !== '' && currency !== currentCurrency()) {
+    txn.currency = currency
+    txn.originalAmountCents = amountCents
+  }
 
   return txn
 }
