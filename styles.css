@@ -10643,3 +10643,51 @@ button.bz-year-month-enter {
 .bz-source-cols {
   margin-top: 6px;
 }
+
+/* 预设来源库：折叠块 + 两列分组 */
+.bz-presets {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--bz-line);
+}
+
+.bz-presets-summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--bz-ink-2);
+}
+
+.bz-preset-group {
+  margin-top: 10px;
+}
+
+.bz-preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.bz-preset-title {
+  color: var(--bz-muted);
+  font-size: 11.5px;
+}
+
+.bz-preset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.bz-preset-name {
+  color: var(--bz-ink-2);
+  font-size: 12.5px;
+}
+
+.bz-preset-row .bz-btn {
+  flex: none;
+}

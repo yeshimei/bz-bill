@@ -8,6 +8,7 @@
 import { Setting } from 'obsidian'
 
 import type { CustomSourceProfile } from '../core/ingest/profile'
+import { SOURCE_PRESETS, profileFromPreset } from '../core/ingest/presets'
 import type { MsgKey } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 import { confirmAction } from './confirm-modal'
@@ -84,9 +85,74 @@ export function renderSourceList(
       })
   }
 
+  renderPresets(container, plugin, save)
+
   new Setting(container).addButton((button) => {
     button.setButtonText(t('src.add'))
     button.setCta()
     button.onClick(() => openEditor(null))
   })
+}
+
+/**
+ * 预设库：默认收在 `<details>` 里。
+ *
+ * 36 条预设平铺会把设置页拉得很长；用户真正要找的是自己那一家，
+ * 分组 + 折叠比搜索框更快。已添加的显示成「已添加」且不可重复点。
+ */
+function renderPresets(
+  container: HTMLElement,
+  plugin: BzBillPlugin,
+  save: (next: CustomSourceProfile[]) => Promise<void>,
+): void {
+  if (SOURCE_PRESETS.length === 0) return
+
+  const details = container.createEl('details', { cls: 'bz-presets' })
+  details.createEl('summary', {
+    cls: 'bz-presets-summary',
+    text: `${t('src.preset.title')} · ${SOURCE_PRESETS.length}`,
+  })
+  const note = details.createDiv({ cls: 'bz-preview-note' })
+  note.createSpan({ cls: 'bz-preview-note-text', text: t('src.preset.desc') })
+
+  const addRegion = (region: 'cn' | 'intl'): void => {
+    const presets = SOURCE_PRESETS.filter((preset) => preset.region === region)
+    const group = details.createDiv({ cls: 'bz-preset-group' })
+
+    const head = group.createDiv({ cls: 'bz-preset-head' })
+    head.createSpan({
+      cls: 'bz-preset-title',
+      text: `${region === 'cn' ? t('src.preset.cn') : t('src.preset.intl')} · ${presets.length}`,
+    })
+    const addAll = head.createEl('button', { cls: 'bz-btn bz-btn-sm', text: t('src.preset.addAll') })
+    addAll.addEventListener('click', () => {
+      const have = new Set(plugin.settings.customSources.map((item) => item.id))
+      const missing = presets.filter((preset) => !have.has(profileFromPreset(preset).id))
+      if (missing.length === 0) return
+      void save([...plugin.settings.customSources, ...missing.map(profileFromPreset)])
+    })
+
+    for (const preset of presets) {
+      const row = group.createDiv({ cls: 'bz-preset-row' })
+      row.createSpan({ cls: 'bz-preset-name', text: preset.name })
+
+      const id = profileFromPreset(preset).id
+      const added = plugin.settings.customSources.some((item) => item.id === id)
+      const button = row.createEl('button', {
+        cls: 'bz-btn bz-btn-sm',
+        text: added ? t('src.preset.added') : t('src.preset.add'),
+      })
+      if (added) {
+        button.disabled = true
+        continue
+      }
+      button.addEventListener('click', () => {
+        if (plugin.settings.customSources.some((item) => item.id === id)) return
+        void save([...plugin.settings.customSources, profileFromPreset(preset)])
+      })
+    }
+  }
+
+  addRegion('cn')
+  addRegion('intl')
 }
