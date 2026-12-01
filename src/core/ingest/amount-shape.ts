@@ -93,6 +93,9 @@ export function foldAmount(input: FoldInput): FoldResult {
   if (input.flag !== undefined && input.flag.trim() !== '') {
     const flagged = normalizeFlowWord(input.flag)
     if (flagged === '收入' || flagged === '支出') return { cents, flow: flagged }
+    // 写了标志但词表不认识（如 Chase 的 `Payment`）：不要拿符号去猜方向，
+    // 交回上游按「方向未知 → 转账」处理，避免把卡还款记成收入
+    return { cents, flow: '' }
   }
 
   return { cents, flow: sign === 'negative-out' ? '收入' : '支出' }

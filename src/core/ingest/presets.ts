@@ -17,6 +17,16 @@ import type { CustomSourceId, DayOrder } from '../model/types'
 
 export type PresetRegion = 'cn' | 'intl'
 
+/**
+ * 证据等级：
+ * - `sample`：拿真实导出（含公开仓库里的示例导出）跑过，表头与列映射核对无误
+ * - `docs`：只按官方文档 / 公开列名配置，还没见过真实文件
+ *
+ * 界面必须把 `docs` 标出来：列名错一个字，预设就永远认不出文件，
+ * 或者只剩关键词命中把别的文件抢走。
+ */
+export type PresetEvidence = 'sample' | 'docs'
+
 export interface SourcePreset {
   /** 稳定 key，用作 id 后缀，重复添加同一条不会产生两份 */
   key: string
@@ -26,6 +36,7 @@ export interface SourcePreset {
   keywords: string[]
   /** 识别：表头必须出现的列名 */
   headers: string[]
+  evidence: PresetEvidence
   amountShape: AmountShape
   amountSign: AmountSign
   dayOrder: DayOrder
@@ -39,6 +50,7 @@ export interface SourcePreset {
 const CN_PRESETS: SourcePreset[] = [
   {
     key: 'cn-cmb',
+    evidence: 'docs',
     name: '招商银行',
     region: 'cn',
     keywords: ['招商银行', 'cmb', '一卡通'],
@@ -60,6 +72,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-icbc',
+    evidence: 'docs',
     name: '工商银行',
     region: 'cn',
     keywords: ['工商银行', 'icbc', '工行'],
@@ -80,6 +93,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-ccb',
+    evidence: 'docs',
     name: '建设银行',
     region: 'cn',
     keywords: ['建设银行', 'ccb', '建行'],
@@ -100,6 +114,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-boc',
+    evidence: 'docs',
     name: '中国银行',
     region: 'cn',
     keywords: ['中国银行', 'boc', '中行'],
@@ -114,6 +129,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-abc',
+    evidence: 'docs',
     name: '农业银行',
     region: 'cn',
     keywords: ['农业银行', 'abc', '农行'],
@@ -128,6 +144,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-bocom',
+    evidence: 'docs',
     name: '交通银行',
     region: 'cn',
     keywords: ['交通银行', 'bocom', '交行'],
@@ -147,6 +164,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-spdb',
+    evidence: 'docs',
     name: '浦发银行',
     region: 'cn',
     keywords: ['浦发银行', 'spdb', '浦发'],
@@ -161,6 +179,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-citic',
+    evidence: 'docs',
     name: '中信银行',
     region: 'cn',
     keywords: ['中信银行', 'citic', '中信'],
@@ -180,6 +199,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-cmbc',
+    evidence: 'docs',
     name: '民生银行',
     region: 'cn',
     keywords: ['民生银行', 'cmbc', '民生'],
@@ -194,6 +214,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-cib',
+    evidence: 'docs',
     name: '兴业银行',
     region: 'cn',
     keywords: ['兴业银行', 'cib', '兴业'],
@@ -208,6 +229,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-pab',
+    evidence: 'docs',
     name: '平安银行',
     region: 'cn',
     keywords: ['平安银行', 'pab', '平安'],
@@ -222,6 +244,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-unionpay',
+    evidence: 'docs',
     name: '云闪付',
     region: 'cn',
     keywords: ['云闪付', 'unionpay', '银联'],
@@ -242,6 +265,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-meituan',
+    evidence: 'docs',
     name: '美团',
     region: 'cn',
     keywords: ['美团', 'meituan', '外卖'],
@@ -256,6 +280,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-jd',
+    evidence: 'docs',
     name: '京东',
     region: 'cn',
     keywords: ['京东', 'jd', '京东金融'],
@@ -270,6 +295,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-taobao',
+    evidence: 'docs',
     name: '淘宝 / 天猫',
     region: 'cn',
     keywords: ['淘宝', '天猫', 'taobao', 'tmall'],
@@ -284,6 +310,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-pdd',
+    evidence: 'docs',
     name: '拼多多',
     region: 'cn',
     keywords: ['拼多多', 'pinduoduo', 'pdd'],
@@ -298,6 +325,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-douyin',
+    evidence: 'docs',
     name: '抖音',
     region: 'cn',
     keywords: ['抖音', 'douyin', '抖店'],
@@ -312,6 +340,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-eleme',
+    evidence: 'docs',
     name: '饿了么',
     region: 'cn',
     keywords: ['饿了么', 'eleme'],
@@ -326,6 +355,7 @@ const CN_PRESETS: SourcePreset[] = [
   },
   {
     key: 'cn-didi',
+    evidence: 'docs',
     name: '滴滴出行',
     region: 'cn',
     keywords: ['滴滴', 'didi', '行程单'],
@@ -344,6 +374,7 @@ const CN_PRESETS: SourcePreset[] = [
 const INTL_PRESETS: SourcePreset[] = [
   {
     key: 'intl-chase-card',
+    evidence: 'sample',
     name: 'Chase 信用卡',
     region: 'intl',
     keywords: ['chase'],
@@ -364,6 +395,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-chase-checking',
+    evidence: 'docs',
     name: 'Chase 支票账户',
     region: 'intl',
     keywords: ['chase'],
@@ -385,6 +417,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-amex',
+    evidence: 'sample',
     name: 'American Express',
     region: 'intl',
     keywords: ['amex', 'american express'],
@@ -399,6 +432,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-boa',
+    evidence: 'docs',
     name: 'Bank of America',
     region: 'intl',
     keywords: ['bank of america', 'bofa'],
@@ -413,6 +447,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-citi',
+    evidence: 'docs',
     name: 'Citi 信用卡',
     region: 'intl',
     keywords: ['citi', 'citibank'],
@@ -433,6 +468,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-capitalone',
+    evidence: 'docs',
     name: 'Capital One',
     region: 'intl',
     keywords: ['capital one', 'capitalone'],
@@ -453,6 +489,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-discover',
+    evidence: 'docs',
     name: 'Discover',
     region: 'intl',
     keywords: ['discover'],
@@ -467,6 +504,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-ynab',
+    evidence: 'sample',
     name: 'YNAB',
     region: 'intl',
     keywords: ['ynab', 'register'],
@@ -488,6 +526,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-monarch',
+    evidence: 'docs',
     name: 'Monarch Money',
     region: 'intl',
     keywords: ['monarch'],
@@ -508,6 +547,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-mint',
+    evidence: 'docs',
     name: 'Mint（存档导出）',
     region: 'intl',
     keywords: ['mint', 'transactions'],
@@ -529,6 +569,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-actual',
+    evidence: 'docs',
     name: 'Actual Budget',
     region: 'intl',
     keywords: ['actual'],
@@ -549,6 +590,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-quicken',
+    evidence: 'docs',
     name: 'Quicken',
     region: 'intl',
     keywords: ['quicken'],
@@ -569,6 +611,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-simplifi',
+    evidence: 'docs',
     name: 'Quicken Simplifi',
     region: 'intl',
     keywords: ['simplifi'],
@@ -590,6 +633,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-paypal',
+    evidence: 'docs',
     name: 'PayPal',
     region: 'intl',
     keywords: ['paypal'],
@@ -611,6 +655,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-monzo',
+    evidence: 'docs',
     name: 'Monzo',
     region: 'intl',
     keywords: ['monzo'],
@@ -632,6 +677,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-revolut',
+    evidence: 'docs',
     name: 'Revolut',
     region: 'intl',
     keywords: ['revolut'],
@@ -653,6 +699,7 @@ const INTL_PRESETS: SourcePreset[] = [
   },
   {
     key: 'intl-wise',
+    evidence: 'docs',
     name: 'Wise',
     region: 'intl',
     keywords: ['wise', 'transferwise'],

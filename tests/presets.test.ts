@@ -110,3 +110,53 @@ describe('预设解析冒烟', () => {
     expect(flows).toEqual(['支出', '收入'])
   })
 })
+
+// ============================================================
+// 真实导出回归：内容来自公开仓库的测试样本，逐字照抄
+// - Chase: rlan/beancount-multitool → tests/data/chase_sp_card/test.csv
+// - YNAB:  Pyronix/ynab-csv-ruby   → test/fixtures/register.csv
+// ============================================================
+
+const REAL_CHASE = [
+  'Transaction Date,Post Date,Description,Category,Type,Amount,Memo',
+  '04/26/2024,04/26/2024,AUTOMATIC PAYMENT - THANK,,Payment,0.99,',
+  '04/17/2024,04/17/2024,APPLE.COM/BILL,Shopping,Sale,-0.99,',
+].join('\n')
+
+const REAL_YNAB = [
+  '"Account","Flag","Date","Payee","Category Group/Category","Category Group","Category","Memo","Outflow","Inflow","Cleared"',
+  '"Checking","","08/01/2017","Groceries, Inc.","Mandatory Expenses: Groceries","Mandatory Expenses","Groceries","Chicken a la king ingredients",$21.05,$0.00,"Cleared"',
+  '"Savings","","08/01/2017","Uncle Herb","Inflow: To be Budgeted","Inflow","To be Budgeted","Birthday Present from Uncle Herb",$0.00,$75.00,"Cleared"',
+].join('\n')
+
+describe('预设 · 真实导出回归', () => {
+  it('Chase 卡：Payment 方向未知（不猜成收入），Sale 记支出', async () => {
+    const preset = SOURCE_PRESETS.find((item) => item.key === 'intl-chase-card')!
+    const result = await new ProfileParser(profileFromPreset(preset)).parse(
+      { fileName: 'chase_sp_card.csv', bytes: bytes(REAL_CHASE) },
+      'b1',
+    )
+    expect(result.failedRows).toEqual([])
+    expect(result.records.map((record) => record.fields['收/支'] ?? '')).toEqual(['', '支出'])
+    expect(result.records.map((record) => record.fields['金额(元)'])).toEqual(['0.99', '0.99'])
+    expect(result.records[1]?.fields['交易时间']).toBe('2024-04-17 00:00:00')
+  })
+
+  it('YNAB：真实 Register.csv 的出/入两列', async () => {
+    const preset = SOURCE_PRESETS.find((item) => item.key === 'intl-ynab')!
+    const result = await new ProfileParser(profileFromPreset(preset)).parse(
+      { fileName: 'register.csv', bytes: bytes(REAL_YNAB) },
+      'b1',
+    )
+    expect(result.failedRows).toEqual([])
+    expect(result.records.map((record) => record.fields['收/支'])).toEqual(['支出', '收入'])
+    expect(result.records.map((record) => record.fields['金额(元)'])).toEqual(['21.05', '75.00'])
+  })
+
+  it('有真实样本的三条预设，证据等级必须是 sample', () => {
+    const keys = SOURCE_PRESETS.filter((preset) => preset.evidence === 'sample').map(
+      (preset) => preset.key,
+    )
+    expect(keys.sort()).toEqual(['intl-amex', 'intl-chase-card', 'intl-ynab'])
+  })
+})

@@ -10691,3 +10691,36 @@ button.bz-year-month-enter {
 .bz-preset-row .bz-btn {
   flex: none;
 }
+
+/* 预设证据徽标：没核过真实文件的必须一眼看出来 */
+.bz-preset-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bz-preset-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.bz-preset-badge.is-sample {
+  color: var(--bz-ok, #2f7d4f);
+  background: color-mix(in srgb, var(--bz-ok, #2f7d4f) 12%, transparent);
+}
+
+.bz-preset-badge.is-docs {
+  color: var(--bz-muted);
+  background: var(--bz-surface-soft);
+}
+
+.bz-preset-verified-note {
+  margin: 2px 0 8px;
+  color: var(--bz-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}

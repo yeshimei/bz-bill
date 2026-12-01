@@ -115,6 +115,10 @@ function renderPresets(
   const note = details.createDiv({ cls: 'bz-preview-note' })
   note.createSpan({ cls: 'bz-preview-note-text', text: t('src.preset.desc') })
 
+  const sampleCount = SOURCE_PRESETS.filter((preset) => preset.evidence === 'sample').length
+  const verifiedNote = details.createDiv({ cls: 'bz-preset-verified-note' })
+  verifiedNote.setText(t('src.preset.verifiedOnly', { n: sampleCount }))
+
   const addRegion = (region: 'cn' | 'intl'): void => {
     const presets = SOURCE_PRESETS.filter((preset) => preset.region === region)
     const group = details.createDiv({ cls: 'bz-preset-group' })
@@ -127,14 +131,25 @@ function renderPresets(
     const addAll = head.createEl('button', { cls: 'bz-btn bz-btn-sm', text: t('src.preset.addAll') })
     addAll.addEventListener('click', () => {
       const have = new Set(plugin.settings.customSources.map((item) => item.id))
-      const missing = presets.filter((preset) => !have.has(profileFromPreset(preset).id))
+      // 只批量加「有真实样本核对」的：没核过的列名批量加进去只会互相抢文件
+      const missing = presets.filter(
+        (preset) => preset.evidence === 'sample' && !have.has(profileFromPreset(preset).id),
+      )
       if (missing.length === 0) return
       void save([...plugin.settings.customSources, ...missing.map(profileFromPreset)])
     })
 
     for (const preset of presets) {
       const row = group.createDiv({ cls: 'bz-preset-row' })
-      row.createSpan({ cls: 'bz-preset-name', text: preset.name })
+      const label = row.createDiv({ cls: 'bz-preset-label' })
+      label.createSpan({ cls: 'bz-preset-name', text: preset.name })
+      label.createSpan({
+        cls: `bz-preset-badge is-${preset.evidence}`,
+        text:
+          preset.evidence === 'sample'
+            ? t('src.preset.evidence.sample')
+            : t('src.preset.evidence.docs'),
+      })
 
       const id = profileFromPreset(preset).id
       const added = plugin.settings.customSources.some((item) => item.id === id)
