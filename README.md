@@ -2,7 +2,7 @@
   <img src="docs/images/mark.svg" width="76" height="76" alt="">
   <h1>bz bill</h1>
   <p><b>AI 记账本，更快、更准，更懂你。</b><br>
-  <sub>认商户、标注分歧、给建议、截图速记，收支、分类、订阅与异常全掌握。</sub></p>
+  <sub>多平台流水，自动查重、审核与归类、认商户、标注分歧、截图速记，多维统计，AI 建议。</sub></p>
 
   <p>
     <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.8.7-8a6a3a?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.8.7+"></a>
@@ -235,7 +235,7 @@ node esbuild.config.mjs production
 </p>
 
 <p align="center"><b>An AI ledger — faster, sharper, more in tune with you.</b><br>
-<sub>Merchants recognized, disagreements flagged, advice on hand, screenshots captured in seconds; spending, categories, subscriptions and anomalies all in view.</sub></p>
+<sub>Multi-platform transaction feeds: automatic duplicate checks, review and categorisation, merchant recognition, disagreement flags, screenshot capture, multi-dimensional stats and AI advice.</sub></p>
 
 <p align="center">
   <img src="docs/images/en/home-desktop-light.webp" alt="Overview: this month's spend, four entry points and recent entries">
