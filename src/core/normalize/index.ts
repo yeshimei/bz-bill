@@ -5,7 +5,8 @@
  */
 
 export { centsToYuan, parseAmountToCents } from './money'
-export { parseDateTime } from './datetime'
+export { detectDayOrder, parseDateTime } from './datetime'
+export type { DateTimeOptions, DayOrder } from './datetime'
 export { normalizeMerchant } from './merchant'
 export { resolveFlowType } from './flow'
 export type { FlowTypeResult } from './flow'
