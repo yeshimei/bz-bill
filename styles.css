@@ -353,6 +353,17 @@ button.bz-more-btn {
   box-shadow: var(--bz-shadow-md);
 }
 
+.bz-more-menu button svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .bz-shell .bz-more-menu button {
   display: flex;
   align-items: center;
@@ -374,12 +385,6 @@ button.bz-more-btn {
   background: var(--bz-surface-soft);
   box-shadow: none;
   color: var(--bz-ink);
-}
-
-.bz-more-menu .bz-sep {
-  height: 1px;
-  margin: 5px 6px;
-  background: var(--bz-line-soft);
 }
 
 /* 页面容器：每个 pane 自己滚，顶栏不动 */
@@ -1944,6 +1949,35 @@ button.bz-btn:active {
   font-size: 12.5px;
   line-height: 1.62;
   color: var(--bz-muted);
+}
+
+.bz-confirm-type {
+  margin-top: 14px;
+}
+
+.bz-confirm-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--bz-line);
+  border-radius: 8px;
+  background: var(--bz-surface);
+  color: var(--bz-ink);
+  font: inherit;
+  font-size: 12.5px;
+  box-shadow: none;
+}
+
+.bz-confirm-input:focus {
+  outline: none;
+  border-color: var(--bz-accent);
+  box-shadow: none;
+}
+
+/* 手打词没对上之前，「确定」保持不可点 */
+.bz-confirm .bz-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .bz-confirm-foot {
@@ -3777,7 +3811,8 @@ button.bz-combo-custom:hover {
 }
 
 .bz-chat-box {
-  padding: 8px 10px 8px 12px;
+  /* 左右多留 2px：textarea 的圆角容器会把首行字贴到边线上，看起来像被切掉 */
+  padding: 10px 14px;
   border: 1px solid var(--bz-line);
   border-radius: 14px;
   background: var(--bz-surface);
@@ -3792,7 +3827,8 @@ button.bz-combo-custom:hover {
   height: 69px;
   min-height: 69px;
   max-height: 180px;
-  padding: 2px 0;
+  /* 左右留 3px：容器圆角半径大，字贴边时首字会被弧线切掉一截 */
+  padding: 2px 3px;
   border: 0;
   background: transparent;
   color: var(--bz-ink);
@@ -3848,15 +3884,10 @@ button.bz-combo-custom:hover {
 }
 
 @media (max-width: 720px) {
-  /* 聊天页是整屏 flex：底部给输入区让位要加在 page 上。
-     加在 compose 的 padding 只会把输入框自己推出视口，按钮反而更难点。 */
+  /* 手机底部那条悬浮工具栏会盖住输入区：给它让出高度，发送按钮才点得到；
+     聊天页输入区本身贴底，只需要让开工具栏，不要再叠「最后一行」那份留白 */
   body.is-mobile .bz-chat-page {
-    padding: 12px 12px calc(96px + 74px + env(safe-area-inset-bottom, 0px));
-  }
-
-  /* 手机底部那条悬浮工具栏会盖住输入区：给它让出高度，发送按钮才点得到 */
-  body.is-mobile .bz-chat-compose {
-    padding-bottom: 0;
+    padding: 12px 12px calc(74px + env(safe-area-inset-bottom, 0px));
   }
 
   /* 聊天页自己给输入区让位，不能再叠一层，否则整页被顶上去一截。
@@ -3891,7 +3922,8 @@ button.bz-combo-custom:hover {
   }
 
   .bz-chat-compose {
-    padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    /* 安全区已经在 .bz-chat-page 的 padding 里让过一次，这里只留 14 的呼吸位 */
+    padding-bottom: 14px;
   }
 
   .bz-chat-compose-hint {

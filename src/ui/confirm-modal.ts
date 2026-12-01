@@ -11,7 +11,8 @@
  *
  * 交互约定：
  * - 默认焦点落在「取消」上，误按回车不会删数据；
- * - Enter 永远等于取消，Esc / 点遮罩也等于取消。
+ * - Enter 永远等于取消，Esc / 点遮罩也等于取消；
+ * - 给了 `requireText` 时，必须手打这个词，确认按钮才亮。
  */
 
 import { Modal, type App } from 'obsidian'
@@ -30,6 +31,10 @@ export interface ConfirmSpec {
   /** 危险动作用红色主按钮 + 警示图标 */
   danger?: boolean
   icon?: IconName
+  /** 必须手打的词（如插件名）：输入完全一致才允许确认 */
+  requireText?: string
+  /** 输入框提示；不给就用 `requireText` 本身 */
+  requireHint?: string
 }
 
 export class ConfirmModal extends Modal {
@@ -63,6 +68,33 @@ export class ConfirmModal extends Modal {
     head.createEl('h2', { cls: 'bz-confirm-title', text: this.spec.title })
     head.createEl('p', { cls: 'bz-confirm-body', text: this.spec.body })
 
+    let typedOk = this.spec.requireText === undefined
+    let confirmButton: HTMLButtonElement | null = null
+    let requireInput: HTMLInputElement | null = null
+
+    // 清空账本这类不可逆操作：要手打插件名，手滑点不到「确定」
+    if (this.spec.requireText !== undefined) {
+      const type = root.createDiv({ cls: 'bz-confirm-type' })
+      const input = type.createEl('input', { type: 'text' })
+      requireInput = input
+      input.placeholder = this.spec.requireHint ?? this.spec.requireText
+      input.setAttribute('autocomplete', 'off')
+      input.setAttribute('spellcheck', 'false')
+      input.addClass('bz-confirm-input')
+      const sync = (): void => {
+        typedOk = input.value.trim() === this.spec.requireText
+        if (confirmButton !== null) confirmButton.disabled = !typedOk
+      }
+      input.addEventListener('input', sync)
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation()
+          this.finish(false)
+        }
+      })
+      sync()
+    }
+
     const foot = root.createDiv({ cls: 'bz-confirm-foot' })
     const cancel = button(foot, {
       label: this.spec.cancelLabel ?? t('common.cancel'),
@@ -77,6 +109,8 @@ export class ConfirmModal extends Modal {
       onClick: () => this.finish(true),
     })
     confirm.addClass('bz-confirm-ok')
+    confirmButton = confirm
+    if (!typedOk) confirm.disabled = true
 
     // 危险操作不给回车捷径：焦点在取消上，手快按回车也不会误删
     this.scope.register([], 'Enter', (event) => {
@@ -84,7 +118,9 @@ export class ConfirmModal extends Modal {
       this.finish(false)
       return false
     })
-    cancel.focus()
+
+    if (this.spec.requireText === undefined) cancel.focus()
+    else requireInput?.focus()
   }
 
   override onClose(): void {

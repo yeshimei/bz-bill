@@ -258,27 +258,22 @@ export class ShellView extends ItemView implements ShellHost {
     const moreMenu = root.createDiv({ cls: 'bz-more-menu' })
     moreMenu.hide()
     this.moreMenu = moreMenu
-    for (const spec of PANES) {
-      const item = moreMenu.createEl('button', { text: t(spec.labelKey) })
+
+    // 手机上导航标签仍然完整可见，菜单只放顶栏收起来的那三个动作；
+    // 再把「概括 / 账单 / 分析…」列一遍只会和标签栏重复。
+    const menuItem = (label: string, draw: string, onClick: () => void): void => {
+      const item = moreMenu.createEl('button')
       item.type = 'button'
-      item.addEventListener('click', () => void this.go(spec.id, { refresh: false }))
+      svg(item, draw)
+      item.createSpan({ text: label })
+      item.addEventListener('click', () => {
+        moreMenu.hide()
+        onClick()
+      })
     }
-    moreMenu.createDiv({ cls: 'bz-sep' })
-    const menuImport = moreMenu.createEl('button', { text: t('nav.import') })
-    menuImport.type = 'button'
-    menuImport.addEventListener('click', () => {
-      moreMenu.hide()
-      this.plugin.pickFile()
-    })
-    const menuEntry = moreMenu.createEl('button', { text: t('nav.entry') })
-    menuEntry.type = 'button'
-    menuEntry.addEventListener('click', () => {
-      moreMenu.hide()
-      this.plugin.openEntryModal('screenshot')
-    })
-    const menuSettings = moreMenu.createEl('button', { text: t('nav.settings') })
-    menuSettings.type = 'button'
-    menuSettings.addEventListener('click', () => void this.go('settings'))
+    menuItem(t('nav.import'), ICON_IMPORT, () => this.plugin.pickFile())
+    menuItem(t('nav.entry'), ICON_PLUS, () => this.plugin.openEntryModal('screenshot'))
+    menuItem(t('nav.settings'), ICON_GEAR, () => void this.go('settings'))
 
     const panesHost = root.createDiv({ cls: 'bz-panes' })
     for (const spec of PANES) {

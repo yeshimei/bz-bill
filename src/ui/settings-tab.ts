@@ -26,6 +26,7 @@ import {
 import { fetchProviderModels, testAiConnection } from '../platform/ai-service'
 import { resetReaderAiCache } from '../platform/reader-ai-share'
 import { computeAccountBalance } from '../core/account/balance'
+import { clearLedger } from '../core/store/clear-ledger'
 import { sha1Hex } from '../core/util/sha1'
 import type { Category, Rule } from '../core/model/types'
 import {
@@ -341,14 +342,15 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
             confirmLabel: t('confirm.clear.ok'),
             danger: true,
             icon: 'trash',
+            requireText: plugin.manifest.id,
+            requireHint: t('settings.data.clear.inputHint', { word: plugin.manifest.id }),
           })
           if (!ok) return
-          await plugin.repo.removeEntries(entries.map((entry) => entry.id))
-          if (plugin.lastImport) {
-            plugin.lastImport = null
-            await plugin.persistImport()
-          }
-          new Notice(t('settings.data.clear.done', { n: entries.length }))
+          // 整批清：只删 entries 会留下导入历史、原始账单与待审数据
+          const cleared = await clearLedger(plugin.repo)
+          plugin.pendingImports = []
+          await plugin.persistImport()
+          new Notice(t('settings.data.clear.done', { n: cleared.entries }))
           renderSettings(container, plugin)
         })
     })

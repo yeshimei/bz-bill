@@ -123,6 +123,7 @@ export class ChatPane extends Pane {
   private historyBtn: HTMLButtonElement | null = null
   private historyCountEl: HTMLElement | null = null
   private moreMenuEl: HTMLElement | null = null
+  private moreBtnEl: HTMLElement | null = null
 
   constructor(plugin: BzBillPlugin, host: ShellHost, contentEl: HTMLElement) {
     super(plugin, host, contentEl)
@@ -234,6 +235,7 @@ export class ChatPane extends Pane {
     moreBtn.type = 'button'
     moreBtn.setAttribute('aria-label', t('nav.more'))
     icon(moreBtn, 'more')
+    this.moreBtnEl = moreBtn
     moreBtn.addEventListener('click', (event) => {
       event.stopPropagation()
       this.toggleMore(!this.moreOpen)
@@ -293,6 +295,20 @@ export class ChatPane extends Pane {
     this.pipEl.style.left = `${button.offsetLeft}px`
     this.pipEl.style.width = `${button.offsetWidth}px`
     this.pipEl.addClass('is-visible')
+  }
+
+  /**
+   * 浮层贴住按钮下沿，而不是整条头部下沿。
+   *
+   * 头部是「标题 + 会话元信息 + 右侧胶囊」的定高行，按钮只占上半截；
+   * 用 `top: 100%` 定位会让浮层落在元信息下面，离按钮空出一大段。
+   * 打开时按按钮的实际位置量一次，窗口尺寸变化重新打开就重新量。
+   */
+  private positionPanel(panel: HTMLElement | null, anchor: HTMLElement | null): void {
+    if (panel === null || anchor === null || this.topEl === null) return
+    const header = this.topEl.getBoundingClientRect()
+    const button = anchor.getBoundingClientRect()
+    panel.style.top = `${Math.round(button.bottom - header.top + 6)}px`
   }
 
   private updateHistoryCount(): void {
@@ -386,6 +402,7 @@ export class ChatPane extends Pane {
       this.toggleMore(false)
       this.renderHistoryList()
       this.movePip(this.historyBtn)
+      this.positionPanel(this.historyEl, this.historyBtn)
       window.setTimeout(() => this.historySearchEl?.focus(), 30)
     } else {
       this.movePip(this.historyBtn)
@@ -414,7 +431,10 @@ export class ChatPane extends Pane {
   private toggleMore(open: boolean): void {
     this.moreOpen = open
     this.moreMenuEl?.toggleClass('bz-hidden', !open)
-    if (open) this.toggleHistory(false)
+    if (open) {
+      this.toggleHistory(false)
+      this.positionPanel(this.moreMenuEl, this.moreBtnEl)
+    }
   }
 
   /**
