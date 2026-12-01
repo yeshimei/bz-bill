@@ -9,6 +9,7 @@
  */
 
 import { t } from '../../i18n/strings'
+import { currencyUnit } from '../ledger/currency'
 import { summarizeEntries } from '../insight'
 import { centsToYuan } from '../normalize/money'
 
@@ -33,7 +34,7 @@ function endOfMonth(month: string): string {
 }
 
 function amountText(cents: number): string {
-  return t('common.amountYuan', { amount: centsToYuan(cents) })
+  return t('common.amountYuan', { amount: centsToYuan(cents), cur: currencyUnit() })
 }
 
 export function toMonthlyReport(

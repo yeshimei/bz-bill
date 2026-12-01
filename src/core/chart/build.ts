@@ -9,6 +9,7 @@
  */
 
 import { t, type MsgKey } from '../../i18n/strings'
+import { currencyUnit } from '../ledger/currency'
 import type { InsightSummary } from '../insight'
 import type { ChartForm, ChartKind, ChartPayload, ChartSpec } from './types'
 
@@ -42,7 +43,7 @@ const TITLE_KEYS: Record<ChartKind, MsgKey> = {
 
 /** 图上的单位，跟随界面语言 */
 function unitText(): string {
-  return t('chart.unit')
+  return t('chart.unit', { cur: currencyUnit() })
 }
 
 /** 分 → 元。只用于绘图坐标，不参与任何计算 */

@@ -19,6 +19,7 @@ import { centsToYuan } from '../core/normalize/money'
 import type { Category, Entry } from '../core/model/types'
 import type BzBillPlugin from '../main'
 import { t } from '../i18n/strings'
+import { currencySymbol, currencyUnit } from '../core/ledger/currency'
 import { categoryIcon } from './category-icons'
 import { confirmAction } from './confirm-modal'
 import { flowName, formatCents, sourceName } from './format'
@@ -64,7 +65,7 @@ export class BillDetailModal extends Modal {
     const entry = this.entry
     const head = root.createDiv({ cls: 'bz-detail-head' })
     const amount = head.createDiv({ cls: 'bz-detail-amount' })
-    amount.appendText(`¥${formatCents(entry.amountCents)}`)
+    amount.appendText(`${currencySymbol()}${formatCents(entry.amountCents)}`)
     const flow = head.createSpan({
       cls: `bz-detail-flow is-${entry.flowType}`,
       text: flowName(entry.flowType),
@@ -83,7 +84,7 @@ export class BillDetailModal extends Modal {
       return wrap
     }
 
-    const amountInput = field(t('detail.field.amount')).createEl('input', {
+    const amountInput = field(t('detail.field.amount', { cur: currencyUnit() })).createEl('input', {
       cls: 'bz-input',
       type: 'text',
       value: centsToYuan(entry.amountCents),
@@ -301,6 +302,7 @@ export class BillDetailModal extends Modal {
       body: t('detail.deleteConfirm', {
         merchant: this.entry.merchant || t('detail.noMerchantPlain'),
         amount: formatCents(this.entry.amountCents),
+        cur: currencySymbol(),
       }),
       confirmLabel: t('common.delete'),
       danger: true,

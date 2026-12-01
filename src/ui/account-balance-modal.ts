@@ -11,6 +11,7 @@ import { centsToYuan, parseAmountToCents } from '../core/normalize/money'
 import type { Account } from '../core/model/types'
 import { accountDisplayName } from '../i18n/labels'
 import { t } from '../i18n/strings'
+import { currencyUnit } from '../core/ledger/currency'
 import type BzBillPlugin from '../main'
 import { button } from './kit'
 
@@ -64,7 +65,7 @@ export class AccountBalanceModal extends Modal {
       value: this.account.balanceAsOf ?? new Date().toISOString().slice(0, 10),
     })
 
-    const amountInput = field(t('balance.field.amount'), true).createEl('input', {
+    const amountInput = field(t('balance.field.amount', { cur: currencyUnit() }), true).createEl('input', {
       cls: 'bz-input',
       type: 'text',
       value:

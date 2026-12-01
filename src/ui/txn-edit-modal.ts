@@ -10,6 +10,7 @@ import { Modal } from 'obsidian'
 import { buildTxnPatch } from '../core/entry/edit'
 import type { Txn } from '../core/model/types'
 import { t } from '../i18n/strings'
+import { currencyUnit } from '../core/ledger/currency'
 import type BzBillPlugin from '../main'
 import { button } from './kit'
 
@@ -49,7 +50,7 @@ export class TxnEditModal extends Modal {
       return wrap
     }
 
-    const amountInput = field(t('detail.field.amount')).createEl('input', {
+    const amountInput = field(t('detail.field.amount', { cur: currencyUnit() })).createEl('input', {
       cls: 'bz-input',
       type: 'text',
       value: (this.txn.amountCents / 100).toFixed(2),

@@ -12,6 +12,7 @@ import { Notice, Setting } from 'obsidian'
 
 import { accountDisplayName } from '../i18n/labels'
 import { LOCALE_NAMES, t, type LanguagePref } from '../i18n/strings'
+import { CURRENCIES, currencyUnit, isCurrencyCode } from '../core/ledger/currency'
 import {
   AI_PROVIDER_REGISTRY,
   getProviderDescriptor,
@@ -135,6 +136,19 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         plugin.settings.language = value as LanguagePref
         await plugin.saveSettings()
         await plugin.applyLanguage()
+      })
+    })
+
+  new Setting(general)
+    .setName(t('settings.currency.name'))
+    .setDesc(t('settings.currency.desc'))
+    .addDropdown((dropdown) => {
+      for (const item of CURRENCIES) dropdown.addOption(item.code, `${item.code} · ${item.symbol}`)
+      dropdown.setValue(plugin.settings.currency)
+      dropdown.onChange(async (value) => {
+        plugin.settings.currency = isCurrencyCode(value) ? value : 'CNY'
+        await plugin.saveSettings()
+        renderSettings(container, plugin)
       })
     })
 
@@ -770,6 +784,7 @@ async function renderAccounts(
               meta,
               amount: formatCents(balance.currentCents),
               date: account.balanceAsOf ?? '',
+              cur: currencyUnit(),
             }),
     })
 
@@ -1142,11 +1157,11 @@ function ruleScopeText(rule: Rule): string {
     const min =
       scope.minCents === undefined
         ? ''
-        : t('common.amountYuan', { amount: (scope.minCents / 100).toFixed(2) })
+        : t('common.amountYuan', { amount: (scope.minCents / 100).toFixed(2), cur: currencyUnit() })
     const max =
       scope.maxCents === undefined
         ? ''
-        : t('common.amountYuan', { amount: (scope.maxCents / 100).toFixed(2) })
+        : t('common.amountYuan', { amount: (scope.maxCents / 100).toFixed(2), cur: currencyUnit() })
     return t('settings.rules.scope.amount', { min, max })
   }
   const type = t(

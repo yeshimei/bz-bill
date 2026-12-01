@@ -12,6 +12,7 @@
 import type { Entry } from '../core/model/types'
 import { totalsOf, type Totals } from '../core/ledger/stats'
 import { t } from '../i18n/strings'
+import { currencyUnit } from '../core/ledger/currency'
 import type BzBillPlugin from '../main'
 import { BillDetailModal } from './bill-detail-modal'
 import { formatCents, formatSigned } from './format'
@@ -92,7 +93,11 @@ export class HomePane extends Pane {
       eyebrow: t('home.eyebrow', { n: total }),
       title: `${t('home.title')} `,
       accent: `${formatCents(totals.netExpenseCents)}${t('common.period')}`,
-      lede: t('home.lede', { income: formatCents(totals.incomeCents), count: totals.count }),
+      lede: t('home.lede', {
+        income: formatCents(totals.incomeCents),
+        count: totals.count,
+        cur: currencyUnit(),
+      }),
       actions: (host) => {
         button(host, {
           label: t('home.btn.bills'),
@@ -168,7 +173,7 @@ export class HomePane extends Pane {
       card.createDiv({ cls: 'bz-kpi-label', text: label })
       const number = card.createDiv({ cls: 'bz-kpi-value' })
       number.appendText(value)
-      number.createEl('small', { text: t('home.kpi.unit') })
+      number.createEl('small', { text: t('home.kpi.unit', { cur: currencyUnit() }) })
       card.createDiv({ cls: 'bz-kpi-hint', text: hint })
     }
 

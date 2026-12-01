@@ -17,6 +17,7 @@ import Papa from 'papaparse'
 
 import { parseAmountToCents } from '../normalize/money'
 import { t } from '../../i18n/strings'
+import { currencyUnit } from '../ledger/currency'
 import { normalizeNewlines } from './rows'
 
 import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
@@ -479,6 +480,7 @@ export class AlipayParser implements Parser {
                 kind,
                 refund: refundRaw,
                 amount,
+                cur: currencyUnit(),
               }),
             )
           }

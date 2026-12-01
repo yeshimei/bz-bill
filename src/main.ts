@@ -74,6 +74,7 @@ import { EntryModal } from './ui/entry-modal'
 import { ImportPreviewModal, type ImportChoice } from './ui/import-preview-modal'
 import type { PaneId } from './ui/pane'
 import { DEFAULT_SETTINGS, normalizeSettings, type BzBillSettings } from './ui/settings-tab'
+import { setCurrency } from './core/ledger/currency'
 import { shouldAutoOpenChangelog } from './ui/update-bar'
 import { ChangelogModal } from './ui/changelog-modal'
 import { closeTrackedModals } from './ui/modal-registry'
@@ -897,10 +898,12 @@ export default class BzBillPlugin extends Plugin {
     const stored = (await this.loadData()) as Record<string, unknown> | null
     const migrated = stored === null ? {} : migrateLegacyAi(stored)
     this.settings = normalizeSettings(migrated)
+    setCurrency(this.settings.currency)
     // 旧版「地址 + 密钥 + 模型」只迁一次：迁完立刻落盘，下次启动不再重复判断
     if (stored !== null && migrated !== stored) await this.saveSettings()
   }
   async saveSettings(): Promise<void> {
+    setCurrency(this.settings.currency)
     await this.saveData(this.settings)
   }
 

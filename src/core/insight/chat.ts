@@ -7,6 +7,7 @@
  */
 
 import { locale, t } from '../../i18n/strings'
+import { currentCurrency } from '../ledger/currency'
 import { centsToYuan } from '../normalize/money'
 import { summarizeEntries } from './summary'
 
@@ -184,7 +185,7 @@ function systemPrompt(): string {
   zh ? '- 中文，先给结论，再给两三条依据。' : '- 用英文回答，先给结论，再给两三条依据。',
   zh
     ? '- 金额一律写成「12.34 元」，保留两位小数。'
-    : '- Write amounts as "12.34" with the unit CNY, two decimals.',
+    : `- Write amounts as "12.34" with the unit ${currentCurrency()}, two decimals.`,
   '- 不要复述整份统计，只挑和问题相关的部分。',
   '- 全文控制在 400 字以内；需要列举时用短横线列表。',
   ]

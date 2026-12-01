@@ -18,6 +18,7 @@ import type { ManualEntryInput, ManualFlow } from '../core/manual/record'
 import { validateManualEntry } from '../core/manual/record'
 import type BzBillPlugin from '../main'
 import { t, type MsgKey } from '../i18n/strings'
+import { currencySymbol, currencyUnit } from '../core/ledger/currency'
 import { can } from '../license/entitlement'
 import { categoryIcon } from './category-icons'
 import { confirmAction } from './confirm-modal'
@@ -291,8 +292,8 @@ export class EntryModal extends Modal {
       emptyText: t('entry.empty.merchant'),
     })
 
-    const amountWrap = field(t('entry.field.amount')).createDiv({ cls: 'bz-amount-wrap' })
-    amountWrap.createSpan({ cls: 'bz-currency', text: '¥' })
+    const amountWrap = field(t('entry.field.amount', { cur: currencyUnit() })).createDiv({ cls: 'bz-amount-wrap' })
+    amountWrap.createSpan({ cls: 'bz-currency', text: currencySymbol() })
     const amountInput = amountWrap.createEl('input', { cls: 'bz-input bz-amount', type: 'text' })
     amountInput.placeholder = '18.00'
     amountInput.inputMode = 'decimal'

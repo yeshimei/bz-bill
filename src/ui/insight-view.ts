@@ -16,6 +16,7 @@ import type { SubscriptionCadence } from '../core/insight/subscriptions'
 import type { InsightRange, InsightSummary } from '../core/insight'
 import type { Entry } from '../core/model/types'
 import { t, type MsgKey } from '../i18n/strings'
+import { currencyUnit } from '../core/ledger/currency'
 import { can } from '../license/entitlement'
 import type BzBillPlugin from '../main'
 import { renderChart } from './chart'
@@ -234,7 +235,7 @@ export class InsightPane extends Pane {
     cardEl.createDiv({ cls: 'bz-kpi-label', text: label })
     const number = cardEl.createDiv({ cls: 'bz-kpi-value' })
     number.appendText(value)
-    number.createEl('small', { text: t('insight.kpi.unit') })
+    number.createEl('small', { text: t('insight.kpi.unit', { cur: currencyUnit() }) })
     cardEl.createDiv({ cls: 'bz-kpi-hint', text: hint })
   }
 
@@ -371,6 +372,7 @@ export class InsightPane extends Pane {
           cadence: cadenceLabel(item.cadence),
           amount: formatCents(item.avgCents),
           date: item.nextDate,
+          cur: currencyUnit(),
         }),
       })
     }

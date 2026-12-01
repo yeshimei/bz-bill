@@ -12,6 +12,8 @@
 
 import { sha1Hex } from '../util/sha1'
 
+import { currentCurrency } from '../ledger/currency'
+
 import type { Account, AccountKind, SourceId } from '../model/types'
 
 export interface ResolvedAccount extends Account {
@@ -38,7 +40,7 @@ const EXTERNAL: ResolvedAccount = {
   id: 'acct_external',
   name: '未识别',
   kind: 'external',
-  currency: 'CNY',
+  currency: currentCurrency(),
   archived: false,
   origin: 'fallback',
 }
@@ -49,7 +51,7 @@ const SOURCE_DEFAULT: Partial<Record<SourceId, { id: string; name: string }>> = 
 }
 
 function wallet(id: string, name: string, kind: AccountKind, origin: 'rule' | 'source'): ResolvedAccount {
-  return { id, name, kind, currency: 'CNY', archived: false, origin }
+  return { id, name, kind, currency: currentCurrency(), archived: false, origin }
 }
 
 /** 从 `招商银行(1234)` / `招商银行 1234` 里取尾号 */
@@ -98,7 +100,7 @@ export function resolveAccount(payMethod: string | undefined, source: SourceId):
       kind: 'debit',
       institution: raw.replace(/[(（].*$/, ''),
       tail4,
-      currency: 'CNY',
+      currency: currentCurrency(),
       archived: false,
       origin: 'rule',
     }

@@ -6,6 +6,7 @@
  */
 
 import type { LanguagePref } from '../i18n/strings'
+import { isCurrencyCode } from '../core/ledger/currency'
 import {
   DEFAULT_DATA_ROOT,
   isScatteredLegacyDir,
@@ -15,6 +16,8 @@ import {
 export interface BzBillSettings {
   /** 界面语言：跟随 Obsidian，或手动指定中/英 */
   language: LanguagePref
+  /** 账本本位币（ISO 4217；只收两位小数货币，见 core/ledger/currency） */
+  currency: string
   defaultExportFormat: 'markdown' | 'json' | 'csv'
   keepRawDays: number
   /** 发薪日（1-31）；0 = 不设，让分析页自己从收入记录里猜 */
@@ -71,6 +74,7 @@ export interface BzBillSettings {
 
 export const DEFAULT_SETTINGS: BzBillSettings = {
   language: 'auto',
+  currency: 'CNY',
   defaultExportFormat: 'markdown',
   keepRawDays: 90,
   payday: 0,
@@ -201,6 +205,7 @@ export function normalizeSettings(raw: unknown): BzBillSettings {
   const d = isObject(raw) ? raw : {}
   return {
     language: oneOf(d.language, ['auto', 'zh', 'en'] as const, DEFAULT_SETTINGS.language),
+    currency: isCurrencyCode(d.currency) ? d.currency : DEFAULT_SETTINGS.currency,
     defaultExportFormat: oneOf(
       d.defaultExportFormat,
       ['markdown', 'json', 'csv'] as const,

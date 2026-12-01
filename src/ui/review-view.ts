@@ -16,6 +16,7 @@ import { buildDroppedRecords } from '../core/review/dropped'
 import { planReviewBatches, type ReviewBatchPlan } from '../core/review/batch-plan'
 import { sha1Hex } from '../core/util/sha1'
 import { isChineseUI, locale, t, type MsgKey } from '../i18n/strings'
+import { currencyUnit } from '../core/ledger/currency'
 import { isPaid } from '../license/entitlement'
 import type BzBillPlugin from '../main'
 import {
@@ -888,12 +889,12 @@ export class ReviewPane extends Pane {
     if (group.uniformCents !== undefined && group.count > 1) {
       head.createSpan({
         cls: 'bz-mgroup-meta',
-        text: t('revi.mgroup.uniform', { amount: formatCents(group.uniformCents) }),
+        text: t('revi.mgroup.uniform', { amount: formatCents(group.uniformCents), cur: currencyUnit() }),
       })
     }
     head.createSpan({
       cls: 'bz-mgroup-meta',
-      text: t('revi.mgroup.total', { amount: formatCents(group.totalCents) }),
+      text: t('revi.mgroup.total', { amount: formatCents(group.totalCents), cur: currencyUnit() }),
     })
 
     // 只有一笔时不值得展开，直接把时间写在标题行；
