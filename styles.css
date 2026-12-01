@@ -3831,8 +3831,8 @@ button.bz-combo-custom:hover {
   height: 69px;
   min-height: 69px;
   max-height: 180px;
-  /* 左右留 3px：容器圆角半径大，字贴边时首字会被弧线切掉一截 */
-  padding: 2px 3px;
+  /* 左右各留 14px：手写体字形左边距为负，贴着起点时首字会被容器裁掉一截 */
+  padding: 2px 14px;
   border: 0;
   background: transparent;
   color: var(--bz-ink);
