@@ -202,6 +202,10 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
           // 留空或非法回默认；填了就越界夹到 50–200（后端 schema 同口径）
           plugin.settings.reviewBatchSize =
             Number.isInteger(size) && size > 0 ? Math.min(200, Math.max(50, size)) : 100
+          // 清空 / 越界后把夹取结果写回输入框，别让用户对着空框猜存了什么
+          if (value.trim() === '' || size < 50 || size > 200) {
+            text.setValue(String(plugin.settings.reviewBatchSize))
+          }
           await plugin.saveSettings()
         })
     })
