@@ -68,11 +68,11 @@ describe('SOURCE_PRESETS · 结构', () => {
     }
   })
 
-  it('国内与国外都要有足够数量', () => {
-    const cn = SOURCE_PRESETS.filter((preset) => preset.region === 'cn')
-    const intl = SOURCE_PRESETS.filter((preset) => preset.region === 'intl')
-    expect(cn.length).toBeGreaterThanOrEqual(15)
-    expect(intl.length).toBeGreaterThanOrEqual(15)
+
+  it('只留经过真实导出核对过的预设（按文档配的一律不要）', () => {
+    for (const preset of SOURCE_PRESETS) {
+      expect(preset.evidence, preset.key).toBe('sample')
+    }
   })
 
   it('预设转成档案后 id 稳定（重复添加不产生两份）', () => {
@@ -83,23 +83,7 @@ describe('SOURCE_PRESETS · 结构', () => {
 })
 
 describe('预设解析冒烟', () => {
-  it('招商银行：收入 / 支出两列', async () => {
-    const preset = SOURCE_PRESETS.find((item) => item.key === 'cn-cmb')!
-    const flows = await parseRows(preset, [
-      { 交易日期: '2026-03-04', 收入: '100.00', 支出: '', 余额: '1000.00' },
-      { 交易日期: '2026-03-05', 收入: '', 支出: '42.50', 余额: '957.50' },
-    ])
-    expect(flows).toEqual(['收入', '支出'])
-  })
 
-  it('Amex：正数为支出，还款为收入', async () => {
-    const preset = SOURCE_PRESETS.find((item) => item.key === 'intl-amex')!
-    const flows = await parseRows(preset, [
-      { Date: '03/04/2026', Description: 'BLUE BOTTLE', Amount: '6.50' },
-      { Date: '03/06/2026', Description: 'PAYMENT RECEIVED', Amount: '-1200.00' },
-    ])
-    expect(flows).toEqual(['支出', '收入'])
-  })
 
   it('YNAB：出 / 入两列，另一列 0.00', async () => {
     const preset = SOURCE_PRESETS.find((item) => item.key === 'intl-ynab')!
@@ -157,6 +141,6 @@ describe('预设 · 真实导出回归', () => {
     const keys = SOURCE_PRESETS.filter((preset) => preset.evidence === 'sample').map(
       (preset) => preset.key,
     )
-    expect(keys.sort()).toEqual(['intl-amex', 'intl-chase-card', 'intl-ynab'])
+    expect(keys.sort()).toEqual(['intl-chase-card', 'intl-ynab'])
   })
 })

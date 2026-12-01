@@ -1169,7 +1169,6 @@ export const EN: Record<MsgKey, string> = {
   'src.preset.intl': 'International',
   'src.preset.evidence.sample': 'Verified with a real export',
   'src.preset.evidence.docs': 'Configured from docs only',
-  'src.preset.verifiedOnly': '"Add all" only adds the {n} preset(s) verified with a real export; add the rest one by one and check the first row.',
   'warn.header.at': 'Header is on line {line}',
   'warn.profile.noHeader': 'The columns configured for "{name}" are not in the header; nothing was read',
   'warn.profile.noDate': '{n} more row(s) have a date that could not be read; skipped',

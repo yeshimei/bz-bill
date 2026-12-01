@@ -10717,10 +10717,3 @@ button.bz-year-month-enter {
   color: var(--bz-muted);
   background: var(--bz-surface-soft);
 }
-
-.bz-preset-verified-note {
-  margin: 2px 0 8px;
-  color: var(--bz-muted);
-  font-size: 11px;
-  line-height: 1.6;
-}
