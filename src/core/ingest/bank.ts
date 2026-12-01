@@ -13,11 +13,11 @@
  * 认不出的行照常记 `failedRows`，不整批抛错。
  */
 
-import { normalizeFlowWord } from './generic'
+import { foldAmount } from './amount-shape'
+import { normalizeFlowWord } from './direction-words'
 import { BANK_ALIASES, BANK_BALANCE_ALIASES, canonHeader, cellAt, findHeader } from './columns'
 import { excelSerialToText, readRowSet } from './rows'
 
-import { parseAmountToCents } from '../normalize/money'
 import { t } from '../../i18n/strings'
 
 import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
@@ -109,14 +109,6 @@ function composeTime(dateText: string, timeText: string): string {
   return time === '' ? date : `${date} ${time}`
 }
 
-/** 收入/支出列取值：空、`0`、`0.00` 都算没有 */
-function amountOrNull(text: string): number | null {
-  if (text.trim() === '') return null
-  const cents = parseAmountToCents(text)
-  if (cents === null || cents === 0) return null
-  return cents
-}
-
 /** 分 → 「12.34」，只用于写回 RawRecord */
 function centsToYuanText(cents: number): string {
   const fen = Math.abs(cents % 100)
@@ -196,35 +188,35 @@ export class BankParser implements Parser {
         if (convertedTime !== null) timeText = convertedTime
       }
 
-      // 形态一：收入/支出分列
+      // 形态一：收入/支出分列（= 贷方/借方），交给共用的形态折叠
       // 银行流水里的负数表示冲销（收入被退回 / 支出被冲回）。金额列传给
       // to-txn 必须是正数（负分会被判坏行整笔丢弃），所以这里取绝对值并把
       // 方向翻过来，而不是让负号漏到下游。
-      const incomeSigned = amountOrNull(rawIncome)
-      const expenseSigned = amountOrNull(rawExpense)
-      let amountCents = incomeSigned === null ? null : Math.abs(incomeSigned)
-      let flow = ''
-      if (incomeSigned !== null) {
-        flow = incomeSigned < 0 ? '支出' : '收入'
-      } else if (expenseSigned !== null) {
-        amountCents = Math.abs(expenseSigned)
-        flow = expenseSigned < 0 ? '收入' : '支出'
-      }
+      const columnsFold = foldAmount({
+        shape: 'debit-credit',
+        sign: 'negative-out',
+        debit: rawExpense,
+        credit: rawIncome,
+      })
+      let amountCents = columnsFold.cents
+      let flow: string = columnsFold.flow
 
       // 形态二：金额 + 借贷标志
       // 负号优先于标志：金额带负号时，标志（如「贷」）可能是原交易的标志，
       // 不代表冲销后的方向。让标志覆盖负号会把退款冲销记成收入。
       if (amountCents === null) {
-        const signedAmount = rawAmount.trim()
-        if (signedAmount !== '') {
-          const negative = signedAmount.startsWith('-') || signedAmount.startsWith('－')
-          const text = negative ? signedAmount.slice(1) : signedAmount
-          const cents = parseAmountToCents(text)
-          if (cents !== null && cents !== 0) {
-            amountCents = Math.abs(cents)
-            const flagged = normalizeFlowWord(rawFlag)
-            flow = negative ? '支出' : flagged !== '' ? flagged : ''
-          }
+        const singleFold = foldAmount({
+          shape: 'single',
+          sign: 'negative-out',
+          amount: rawAmount,
+          flag: rawFlag,
+        })
+        if (singleFold.cents !== null) {
+          amountCents = singleFold.cents
+          // 正数且没有借贷标志：方向本来就读不出来，保持空串让下游按
+          // 「转账不计收支」兜底——这是既有行为，不能改成猜收入。
+          const negative = /^\s*[-−－]/.test(rawAmount)
+          flow = negative || normalizeFlowWord(rawFlag) !== '' ? singleFold.flow : ''
         }
       }
 

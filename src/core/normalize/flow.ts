@@ -22,8 +22,17 @@ export interface FlowTypeResult {
  */
 const REFUND_STATUS_KEYWORDS: readonly string[] = ['退款成功', '已全额退款', '已退款']
 
+/** 英文退款状态：整词匹配，避免 `avoid` 这类词误命中 */
+const EN_REFUND = /\b(?:refunded|refunds?|returned|returns?|reversed|reversal|reverted)\b/i
+
+/** 英文关闭状态 */
+const EN_CLOSED = /\b(?:cancell?ed|cancelled|void|voided|closed|expired)\b/i
+
+/** 英文失败状态 */
+const EN_INVALID = /\b(?:declined|failed|failure|rejected|error)\b/i
+
 function isRefundStatus(status: string): boolean {
-  return REFUND_STATUS_KEYWORDS.some((keyword) => status.includes(keyword))
+  return REFUND_STATUS_KEYWORDS.some((keyword) => status.includes(keyword)) || EN_REFUND.test(status)
 }
 
 /**
@@ -61,13 +70,13 @@ export function resolveFlowType(shouZhi: string, status: string): FlowTypeResult
   // 状态判死优先于退款方向：状态同时含「退款」和「关闭/失败」时，
   // 这笔钱根本没真正退回（交易关了 / 支付失败），不能当有效退款冲销支出。
   // 设计 §5.2 的多状态优先级是 closed → refunded → invalid。
-  if (statusText.includes('关闭') || statusText.includes('等待付款')) {
+  if (statusText.includes('关闭') || statusText.includes('等待付款') || EN_CLOSED.test(statusText)) {
     return { flowType: flowRaw === '收入' ? 'income' : flowRaw === '支出' ? 'expense' : 'transfer', dropReason: 'closed' }
   }
   // 只认「支付失败」会漏掉支付宝的「还款失败」「转账失败」：真实账单里
   // 失败的还款和成功的还款金额一模一样，漏判就是凭空多出几笔 523 元的流水。
   // 任何「失败」都代表钱没动，统一按无效处理。
-  if (statusText.includes('失败')) {
+  if (statusText.includes('失败') || EN_INVALID.test(statusText)) {
     return { flowType: flowRaw === '收入' ? 'income' : flowRaw === '支出' ? 'expense' : 'transfer', dropReason: 'invalid' }
   }
   if (flowRaw !== '收入' && isRefundStatus(statusText)) {

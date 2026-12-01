@@ -15,6 +15,7 @@
  */
 
 import { findHeader, APP_ALIASES } from './columns'
+import { normalizeFlowWord } from './direction-words'
 import { excelSerialToText, readRowSet } from './rows'
 import { t } from '../../i18n/strings'
 
@@ -39,35 +40,11 @@ const APP_MARKERS: readonly { source: SourceId; keywords: readonly string[] }[] 
 const OTHER_PARSER_MARKERS: readonly string[] = ['支付宝', '微信支付', '微信账单']
 
 /**
- * 收支词 → 归一化写法。
+ * 收支词 → 归一化写法（中英词表见 `direction-words.ts`）。
  *
- * 只输出 `收入` / `支出` / 空串：`to-txn` 的 `resolveFlowType` 只认这两个
- * 中文词，其他写法必须在解析器里收敛掉。
+ * 保留从本模块导出，是为了不打断既有调用方（`bank.ts`、测试）。
  */
-const FLOW_WORDS: readonly { flow: string; words: readonly string[] }[] = [
-  {
-    flow: '收入',
-    words: ['收入', '收', '入', '收款', '转入', '贷', '贷方', '存入', '退款'],
-  },
-  {
-    flow: '支出',
-    words: ['支出', '支', '出', '付款', '消费', '转出', '借', '借方', '支取', '扣款', '入账支出'],
-  },
-]
-
-/** 按词表归一化收支；认不出返回空串 */
-export function normalizeFlowWord(raw: string): string {
-  const text = raw.trim()
-  if (text === '') return ''
-  for (const rule of FLOW_WORDS) {
-    if (rule.words.includes(text)) return rule.flow
-  }
-  // 「收入/支出」这类带斜杠的组合串：取第一个命中的
-  for (const rule of FLOW_WORDS) {
-    if (rule.words.some((word) => word.length >= 2 && text.includes(word))) return rule.flow
-  }
-  return ''
-}
+export { normalizeFlowWord } from './direction-words'
 
 /**
  * 在表头之前的说明行里认平台。
