@@ -745,6 +745,7 @@ export const EN: Record<MsgKey, string> = {
   'preview.rowsMeta': '{n} rows',
   'preview.rowsAll': 'All {n} rows',
   'preview.rowsScroll': 'Scroll inside the table',
+  'preview.rowsWindow': 'Shows {n} rows at a time and loads more as you scroll; import still processes all rows',
   'preview.rule': 'Using {source} rules',
   'preview.genericRule': 'Using Generic CSV rules',
   'preview.footHint': 'Categories and merchants can still be edited on the review pane.',

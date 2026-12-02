@@ -39,6 +39,8 @@ import { confirmAction } from './confirm-modal'
 import { FailureListModal } from './failure-list-modal'
 import { TxnEditModal } from './txn-edit-modal'
 import { openUnlock } from './unlock-modal'
+import { AutoList } from './autolist'
+import { CHANGES_BATCH } from './list-window'
 
 /**
  * 没有信息量的交易描述：中英文账单都常见。
@@ -122,6 +124,10 @@ export class ReviewPane extends Pane {
   private batchIndex = 0
   /** 本次导入检测到的平台侧变更（金额/状态/方向），按批次过滤后显示 */
   private changes: ChangeRecord[] = []
+  /** 变更记录自动加载；每次重绘先销毁 */
+  private changeAutos: { destroy: () => void }[] = []
+  /** 黄区/列表自动加载；每次重绘先销毁 */
+  private reviewAutos: { destroy: () => void }[] = []
   /** 「这批没有需要新增的账目」空态下，用户点了「看明细」就强制渲染明细 */
   private showEmptyDetail = false
   /** 拖拽监听只绑一次：contentEl 复用，重复 addEventListener 会让一次拖拽触发 N 次导入 */
@@ -180,6 +186,10 @@ export class ReviewPane extends Pane {
   }
 
   render(): void {
+    for (const auto of this.reviewAutos) auto.destroy()
+    this.reviewAutos = []
+    for (const auto of this.changeAutos) auto.destroy()
+    this.changeAutos = []
     const root = this.contentEl
     root.addClass('bz-bill-review')
 
@@ -363,6 +373,8 @@ export class ReviewPane extends Pane {
    * 退款另记一条冲销」，而不是原来的支出凭空消失。
    */
   private renderChanges(page: HTMLElement, result: ImportResult): void {
+    for (const auto of this.changeAutos) auto.destroy()
+    this.changeAutos = []
     const items = this.changes.filter((change) => change.batchId === result.batch.id)
     if (items.length === 0) return
 
@@ -371,32 +383,50 @@ export class ReviewPane extends Pane {
     head.createSpan({ cls: 'bz-changes-title', text: t('revi.changes.title', { n: items.length }) })
     head.createSpan({ cls: 'bz-muted', text: t('revi.changes.hint') })
 
-    for (const change of items) {
-      const row = section.createDiv({ cls: 'bz-change' })
-      const text = row.createDiv({ cls: 'bz-change-text' })
-      text.createDiv({
-        cls: 'bz-change-merchant',
-        text: [
-          change.before.merchant,
-          change.after.merchant,
-          t('detail.noMerchant'),
-        ].find((v): v is string => typeof v === 'string' && v !== '') ?? '',
-      })
-      text.createDiv({ cls: 'bz-change-detail', text: describeChange(change) })
+    let sentinelEl: HTMLElement | null = null
+    const paint = (batch: readonly ChangeRecord[]): void => {
+      for (const change of batch) {
+        const row = section.createDiv({ cls: 'bz-change' })
+        if (sentinelEl) section.insertBefore(row, sentinelEl)
+        const text = row.createDiv({ cls: 'bz-change-text' })
+        text.createDiv({
+          cls: 'bz-change-merchant',
+          text: [
+            change.before.merchant,
+            change.after.merchant,
+            t('detail.noMerchant'),
+          ].find((v): v is string => typeof v === 'string' && v !== '') ?? '',
+        })
+        text.createDiv({ cls: 'bz-change-detail', text: describeChange(change) })
 
-      const ops = row.createDiv({ cls: 'bz-change-ops' })
-      button(ops, {
-        label: t('revi.changes.apply'),
-        size: 'sm',
-        variant: 'ink',
-        onClick: () => void this.applyChange(change),
+        const ops = row.createDiv({ cls: 'bz-change-ops' })
+        button(ops, {
+          label: t('revi.changes.apply'),
+          size: 'sm',
+          variant: 'ink',
+          onClick: () => void this.applyChange(change),
+        })
+        button(ops, {
+          label: t('revi.changes.ignore'),
+          size: 'sm',
+          variant: 'quiet',
+          onClick: () => void this.ignoreChange(change),
+        })
+      }
+    }
+    paint(items.slice(0, CHANGES_BATCH))
+    if (items.length > CHANGES_BATCH) {
+      const sentinel = section.createDiv({ cls: 'bz-auto-sentinel' })
+      sentinelEl = sentinel
+      const auto = new AutoList<ChangeRecord>({
+        host: section,
+        sentinel,
+        items,
+        start: CHANGES_BATCH,
+        batch: CHANGES_BATCH,
+        render: paint,
       })
-      button(ops, {
-        label: t('revi.changes.ignore'),
-        size: 'sm',
-        variant: 'quiet',
-        onClick: () => void this.ignoreChange(change),
-      })
+      this.changeAutos.push({ destroy: () => auto.destroy() })
     }
   }
 
@@ -770,13 +800,36 @@ export class ReviewPane extends Pane {
       for (const txnId of group.txnIds) grouped.add(txnId)
     }
 
-    for (const group of groups) {
-      list.appendChild(this.renderMerchantGroup(group))
-    }
-
     const rest = items.filter((decision) => !grouped.has(decision.txnId))
-    for (const decision of rest) {
-      list.appendChild(this.renderRow(decision, 'yellow'))
+    type Unit = { kind: 'group'; group: MerchantGroup } | { kind: 'row'; decision: Decision }
+    const units: Unit[] = [
+      ...groups.map((group): Unit => ({ kind: 'group', group })),
+      ...rest.map((decision): Unit => ({ kind: 'row', decision })),
+    ]
+    let sentinelEl: HTMLElement | null = null
+    const paint = (batch: readonly Unit[]): void => {
+      for (const unit of batch) {
+        const node =
+          unit.kind === 'group'
+            ? this.renderMerchantGroup(unit.group)
+            : this.renderRow(unit.decision, 'yellow')
+        if (sentinelEl) list.insertBefore(node, sentinelEl)
+        else list.appendChild(node)
+      }
+    }
+    paint(units.slice(0, CHANGES_BATCH))
+    if (units.length > CHANGES_BATCH) {
+      const sentinel = list.createDiv({ cls: 'bz-auto-sentinel' })
+      sentinelEl = sentinel
+      const auto = new AutoList<Unit>({
+        host: list,
+        sentinel,
+        items: units,
+        start: CHANGES_BATCH,
+        batch: CHANGES_BATCH,
+        render: paint,
+      })
+      this.reviewAutos.push({ destroy: () => auto.destroy() })
     }
   }
 

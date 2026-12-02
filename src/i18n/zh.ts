@@ -743,6 +743,7 @@ export const ZH = {
   'preview.rowsMeta': '{n} 行',
   'preview.rowsAll': '全部 {n} 行',
   'preview.rowsScroll': '表格内上下滚动',
+  'preview.rowsWindow': '每次只画 {n} 行，滚到底继续加载；导入仍处理全部',
   'preview.rule': '按{source}规则',
   'preview.genericRule': '按通用 CSV 规则',
   'preview.footHint': '确认后进入审核页，分类和商户都还能改。',

@@ -22,6 +22,8 @@ import { sourceName } from './format'
 import { button, icon, obsidianIcon } from './kit'
 import { previewOf, formatBytes, type PreviewFile, type PreviewInfo } from './import-preview-data'
 import { trackModal } from './modal-registry'
+import { AutoList } from './autolist'
+import { PREVIEW_BATCH } from './list-window'
 import {
   buildPreviewTable,
   type PreviewCell,
@@ -78,6 +80,8 @@ export class ImportPreviewModal extends Modal {
   private untrack: () => void = () => undefined
   /** 预览是异步的：关闭后再 resolve，不能把内容写回已关闭的弹层 */
   private closed = false
+  /** 表格自动加载实例；关闭/重绘前统一销毁 */
+  private autos: { destroy: () => void }[] = []
 
   override async onOpen(): Promise<void> {
     this.untrack = trackModal(this)
@@ -95,6 +99,8 @@ export class ImportPreviewModal extends Modal {
 
   override onClose(): void {
     this.closed = true
+    for (const auto of this.autos) auto.destroy()
+    this.autos = []
     this.untrack()
     this.untrack = () => undefined
     this.contentEl.empty()
@@ -107,6 +113,8 @@ export class ImportPreviewModal extends Modal {
 
   private render(): void {
     const root = this.contentEl
+    for (const auto of this.autos) auto.destroy()
+    this.autos = []
     root.empty()
     this.renderHead(t('preview.desc'))
 
@@ -298,6 +306,12 @@ export class ImportPreviewModal extends Modal {
       cls: 'bz-preview-cap-strong',
       text: t('preview.rowsAll', { n: table.rows.length }),
     })
+    if (table.rows.length > PREVIEW_BATCH) {
+      left.createSpan({
+        cls: 'bz-preview-cap-rule',
+        text: ` · ${t('preview.rowsWindow', { n: PREVIEW_BATCH })}`,
+      })
+    }
     if (info.guessed !== null) {
       left.createSpan({
         cls: 'bz-preview-cap-rule',
@@ -320,15 +334,33 @@ export class ImportPreviewModal extends Modal {
     }
 
     const tbody = el.createEl('tbody')
-    const fragment = createFragment()
-    for (const row of table.rows) {
-      const tr = createEl('tr')
-      row.forEach((cell, cellIndex) => {
-        tr.appendChild(tableCell(cell, table.columns[cellIndex]))
-      })
-      fragment.appendChild(tr)
+    const paint = (rows: readonly PreviewCell[][], start: number): void => {
+      const fragment = createFragment()
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i]
+        if (row === undefined) continue
+        const tr = createEl('tr')
+        tr.dataset.row = String(start + i)
+        row.forEach((cell, cellIndex) => {
+          tr.appendChild(tableCell(cell, table.columns[cellIndex]))
+        })
+        fragment.appendChild(tr)
+      }
+      tbody.appendChild(fragment)
     }
-    tbody.appendChild(fragment)
+    const first = table.rows.slice(0, PREVIEW_BATCH)
+    paint(first, 0)
+    if (table.rows.length > first.length) {
+      const sentinel = scroll.createDiv({ cls: 'bz-auto-sentinel' })
+      this.autos.push(new AutoList<PreviewCell[]>({
+        host: tbody,
+        sentinel,
+        items: table.rows,
+        start: PREVIEW_BATCH,
+        batch: PREVIEW_BATCH,
+        render: paint,
+      }))
+    }
   }
 
   /** 解析选项：日期顺序 / 金额符号（判错就是整批反向，必须在主流程里） */

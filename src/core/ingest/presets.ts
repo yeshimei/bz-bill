@@ -11,7 +11,7 @@
 
 import type { CanonicalField, CustomSourceProfile } from './profile'
 import type { AmountShape, AmountSign } from './amount-shape'
-import type { CustomSourceId, DayOrder } from '../model/types'
+import type { DayOrder } from '../model/types'
 
 export type PresetRegion = 'cn' | 'intl'
 
@@ -91,7 +91,7 @@ export const SOURCE_PRESETS: readonly SourcePreset[] = [
 /** 预设 → 可直接落盘的自建来源；id 由 key 派生，重复添加不会产生两份 */
 export function profileFromPreset(preset: SourcePreset): CustomSourceProfile {
   return {
-    id: `custom:${preset.key}` as CustomSourceId,
+    id: `custom:${preset.key}`,
     name: preset.name,
     enabled: true,
     keywords: [...preset.keywords],

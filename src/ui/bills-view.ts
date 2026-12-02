@@ -23,6 +23,8 @@ import type { DroppedRecord, Entry, FlowType } from '../core/model/types'
 import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
 import { restoreDroppedRecords } from '../core/review/restore'
 import { renderIgnoredList } from './ignored-list'
+import { AutoList } from './autolist'
+import { BILLS_BATCH } from './list-window'
 import type BzBillPlugin from '../main'
 import { BillDetailModal, fillCategoryOptions } from './bill-detail-modal'
 import { bindClickAway, type ClickAway } from './click-away'
@@ -128,6 +130,9 @@ export class BillsPane extends Pane {
   private selected = new Set<string>()
   /** 渲染序号，挡住 refresh() 与 onOpen() 的并发重绘 */
   private renderToken = 0
+  /** 列表自动加载实例；每次重绘先销毁，避免旧 observer 挂在已移除节点上 */
+  private listAutos: { destroy: () => void }[] = []
+  private ignoredAutos: { destroy: () => void }[] = []
   /** 首次进入账单页是否已经做过「自动落到最近有账月份」，只做一次，不跟用户抢翻页 */
   private anchoredOnce = false
 
@@ -245,6 +250,8 @@ export class BillsPane extends Pane {
   }
 
   private renderIgnoredBody(page: HTMLElement, records: readonly DroppedRecord[]): void {
+    for (const auto of this.ignoredAutos) auto.destroy()
+    this.ignoredAutos = []
     page.querySelector('.bz-ignored-body')?.remove()
     const body = page.createDiv({ cls: 'bz-ignored-body' })
     const rows = filterDropped(records, { keyword: this.keyword })
@@ -260,7 +267,7 @@ export class BillsPane extends Pane {
 
     renderIgnoredList(body, groupDroppedByReason(rows), {
       restore: (items) => void this.restoreDropped(items),
-    })
+    }, (dispose) => this.ignoredAutos.push({ destroy: dispose }))
   }
 
   /**
@@ -820,6 +827,8 @@ export class BillsPane extends Pane {
   }
 
   private renderList(container: HTMLElement, periodEntries: Entry[]): void {
+    for (const auto of this.listAutos) auto.destroy()
+    this.listAutos = []
     container.empty()
     const rows = this.currentRows(periodEntries)
 
@@ -847,13 +856,29 @@ export class BillsPane extends Pane {
       else byDay.set(entry.date, [entry])
     }
 
-    for (const day of [...byDay.keys()].sort((a, b) => b.localeCompare(a))) {
-      this.renderDay(container, day, byDay.get(day) ?? [])
+    const days = [...byDay.keys()].sort((a, b) => b.localeCompare(a))
+    let sentinelEl: HTMLElement | null = null
+    const paint = (batch: readonly string[]): void => {
+      for (const day of batch) this.renderDay(container, day, byDay.get(day) ?? [], sentinelEl)
+    }
+    paint(days.slice(0, BILLS_BATCH))
+    if (days.length > BILLS_BATCH) {
+      const sentinel = container.createDiv({ cls: 'bz-auto-sentinel' })
+      sentinelEl = sentinel
+      this.listAutos.push(new AutoList<string>({
+        host: container,
+        sentinel,
+        items: days,
+        start: BILLS_BATCH,
+        batch: BILLS_BATCH,
+        render: paint,
+      }))
     }
   }
 
-  private renderDay(container: HTMLElement, day: string, entries: Entry[]): void {
+  private renderDay(container: HTMLElement, day: string, entries: Entry[], before: HTMLElement | null = null): void {
     const section = container.createDiv({ cls: 'bz-day' })
+    if (before) container.insertBefore(section, before)
     const head = section.createDiv({ cls: 'bz-day-head' })
     head.createSpan({ cls: 'bz-day-name', text: dayNameOf(day) })
     head.createSpan({ cls: 'bz-day-week', text: weekNameOf(day) })
@@ -867,11 +892,27 @@ export class BillsPane extends Pane {
         : t('bills.dayIncome', { amount: formatCents(totals.incomeCents) }),
     })
 
-    for (const entry of entries) this.renderBill(section, entry)
+    const paintEntries = (batch: readonly Entry[]): void => {
+      for (const entry of batch) this.renderBill(section, entry, sentinelEl)
+    }
+    let sentinelEl: HTMLElement | null = null
+    paintEntries(entries.slice(0, BILLS_BATCH))
+    if (entries.length > BILLS_BATCH) {
+      const sentinel = section.createDiv({ cls: 'bz-auto-sentinel' })
+      this.listAutos.push(new AutoList<Entry>({
+        host: section,
+        sentinel,
+        items: entries,
+        start: BILLS_BATCH,
+        batch: BILLS_BATCH,
+        render: paintEntries,
+      }))
+    }
   }
 
-  private renderBill(section: HTMLElement, entry: Entry): void {
+  private renderBill(section: HTMLElement, entry: Entry, before: HTMLElement | null = null): void {
     const row = section.createDiv({ cls: 'bz-bill' })
+    if (before) section.insertBefore(row, before)
 
     if (this.selectMode) {
       row.addClass('is-select')
@@ -1082,7 +1123,21 @@ export class BillsPane extends Pane {
     if (monthEntries.length === 0) {
       inner.createDiv({ cls: 'bz-muted', text: t('bills.month.empty') })
     } else {
-      for (const entry of monthEntries) this.renderBill(inner, entry)
+      const paint = (batch: readonly Entry[]): void => {
+        for (const entry of batch) this.renderBill(inner, entry)
+      }
+      paint(monthEntries.slice(0, BILLS_BATCH))
+      if (monthEntries.length > BILLS_BATCH) {
+        const sentinel = body.createDiv({ cls: 'bz-auto-sentinel' })
+        this.listAutos.push(new AutoList<Entry>({
+          host: inner,
+          sentinel,
+          items: monthEntries,
+          start: BILLS_BATCH,
+          batch: BILLS_BATCH,
+          render: paint,
+        }))
+      }
     }
   }
 

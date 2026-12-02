@@ -11186,3 +11186,15 @@ body.is-mobile .bz-announce-body {
 body.is-mobile .bz-announce-foot {
   padding: 10px 20px calc(92px + env(safe-area-inset-bottom, 0px));
 }
+
+/* 长列表底部哨兵：滚到底自动追加下一批，不占视觉 */
+.bz-auto-sentinel {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 1px;
+  padding: 10px 0;
+  font-size: 12px;
+  color: var(--bz-faint, var(--text-faint));
+}
+.bz-auto-sentinel.is-done { display: none; }

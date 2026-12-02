@@ -333,9 +333,11 @@ export class ShellView extends ItemView implements ShellHost {
       (menu.offsetParent as HTMLElement | null)?.getBoundingClientRect() ??
       this.contentEl.getBoundingClientRect()
     const button = anchor.getBoundingClientRect()
-    menu.style.top = `${Math.round(button.bottom - base.top + 6)}px`
-    menu.style.right = `${Math.round(base.right - button.right)}px`
-    menu.style.left = 'auto'
+    menu.setCssProps({
+      top: `${Math.round(button.bottom - base.top + 6)}px`,
+      right: `${Math.round(base.right - button.right)}px`,
+      left: 'auto',
+    })
   }
 
   /**
