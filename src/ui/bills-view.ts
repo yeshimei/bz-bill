@@ -384,14 +384,11 @@ export class BillsPane extends Pane {
       eyebrow: t('bills.dim.allLabel', { n: total, period: periodLabel(this.dim, this.anchor) }),
       title,
       accent: t('bills.head.spentAccent', { amount: signedCents(totals.netExpenseCents) }),
-      lede:
-        t('bills.head.ledeDaily', {
-          avg: formatCents(avg),
-          income: formatCents(totals.incomeCents),
-          balance: signedCents(totals.balanceCents),
-        }) +
-        (locale() === 'zh' ? '' : ' ') +
-        (this.dim === 'year' ? t('bills.head.ledeMonth') : t('bills.head.ledeDay')),
+      lede: t('bills.head.ledeDaily', {
+        avg: formatCents(avg),
+        income: formatCents(totals.incomeCents),
+        balance: signedCents(totals.balanceCents),
+      }),
     })
   }
 

@@ -73,6 +73,8 @@ export interface BzBillSettings {
    * 电脑上看过之后手机上不该就不弹了。
    */
   changelogSeenVersion: string
+  /** 这台机器看过哪条公告（空串 = 没看过）；公告按 id 只弹一次 */
+  announcementSeenId: string
 }
 
 export const DEFAULT_SETTINGS: BzBillSettings = {
@@ -103,6 +105,7 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   licenseActivatedAt: 0,
   revokedMark: null,
   changelogSeenVersion: '',
+  announcementSeenId: '',
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -324,5 +327,6 @@ export function normalizeSettings(raw: unknown): BzBillSettings {
         : 0,
     revokedMark: isObject(d.revokedMark) ? d.revokedMark : null,
     changelogSeenVersion: str(d.changelogSeenVersion, ''),
+    announcementSeenId: str(d.announcementSeenId, ''),
   }
 }

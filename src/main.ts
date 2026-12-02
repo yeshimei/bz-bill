@@ -68,7 +68,7 @@ import { setRevokedBackend, setRevokedHttp } from './license/revoked'
 import { ensureLatestVersion } from './license/plugin-update'
 import { probeSources } from './license/remote-source'
 import { createRevokedHttp } from './platform/license-http'
-import { refreshChangelog } from './data/changelog'
+import { refreshChangelog, currentAnnouncement } from './data/changelog'
 import { refreshPatrons } from './data/patrons'
 import { EntryModal } from './ui/entry-modal'
 import { ImportPreviewModal, type ImportChoice } from './ui/import-preview-modal'
@@ -79,6 +79,7 @@ import { registerSourceNames } from './core/ingest/source-names'
 import type { CustomSourceProfile } from './core/ingest/profile'
 import { shouldAutoOpenChangelog } from './ui/update-bar'
 import { ChangelogModal } from './ui/changelog-modal'
+import { AnnouncementModal } from './ui/announcement-modal'
 import { closeTrackedModals } from './ui/modal-registry'
 import { openUnlock } from './ui/unlock-modal'
 import { SHELL_VIEW_TYPE, ShellView } from './ui/shell-view'
@@ -308,12 +309,37 @@ export default class BzBillPlugin extends Plugin {
    * data.json（不随库同步：电脑上看过，手机上还该弹）。
    * 用户点「更新提示条 → 看日志」不受影响，那扇窗随时能再开。
    */
-  maybeShowChangelog(): void {
+  maybeShowChangelog(): boolean {
     const version = this.manifest.version
-    if (!shouldAutoOpenChangelog(version, this.settings.changelogSeenVersion)) return
+    if (!shouldAutoOpenChangelog(version, this.settings.changelogSeenVersion)) return false
     this.settings.changelogSeenVersion = version
     void this.saveSettings()
     new ChangelogModal(this.app, { version }).open()
+    return true
+  }
+
+  /**
+   * 公告：与更新日志同一份在线数据，按 id 只弹一次；过截止日不弹。
+   * 同一次打开面板已经弹了更新日志时先不叠窗，等下次开面板再弹。
+   */
+  async maybeShowAnnouncement(): Promise<void> {
+    const announcement = currentAnnouncement()
+    if (!announcement) return
+    if (announcement.id === this.settings.announcementSeenId) return
+    const prevSeen = this.settings.announcementSeenId
+    this.settings.announcementSeenId = announcement.id
+    try {
+      await this.saveSettings()
+    } catch {
+      this.settings.announcementSeenId = prevSeen
+      return
+    }
+    new AnnouncementModal(this.app, announcement).open()
+  }
+
+  /** 外壳打开时调：先把在线数据对齐，再决定弹不弹公告 */
+  showAnnouncementWhenReady(): void {
+    void refreshChangelog().then(() => this.maybeShowAnnouncement())
   }
 
   override onunload(): void {

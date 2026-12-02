@@ -50,6 +50,7 @@ function svg(parent: HTMLElement, markup: string): void {
 
 const ICON_IMPORT = '<path d="M12 4v11M8 11l4 4 4-4" /><path d="M4 19h16" />'
 const ICON_PLUS = '<path d="M12 5v14M5 12h14" />'
+const ICON_CLOSE = '<path d="M6 6l12 12M18 6L6 18" />'
 const ICON_GEAR =
   '<circle cx="12" cy="12" r="3.2" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.1a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />'
 
@@ -94,8 +95,9 @@ export class ShellView extends ItemView implements ShellHost {
     this.go('home', { refresh: false })
     /* 升级后第一次打开主面板：弹一次这一版的更新日志（每版一次，
        记录在 data.json 的 changelogSeenVersion）。放在 go() 之后，
-       不抢首屏渲染。 */
-    this.plugin.maybeShowChangelog()
+       不抢首屏渲染。更新日志弹了就先不叠公告，下次开面板再说。 */
+    const changelogShown = this.plugin.maybeShowChangelog()
+    if (!changelogShown) this.plugin.showAnnouncementWhenReady()
   }
 
   /** 外部（命令 / 侧边栏 / 其它界面）请求换页 */
@@ -277,6 +279,7 @@ export class ShellView extends ItemView implements ShellHost {
     menuItem(t('nav.import'), ICON_IMPORT, () => this.plugin.pickFile())
     menuItem(t('nav.entry'), ICON_PLUS, () => this.plugin.openEntryModal('screenshot'))
     menuItem(t('nav.settings'), ICON_GEAR, () => void this.go('settings'))
+    menuItem(t('nav.close'), ICON_CLOSE, () => void this.leaf.detach())
 
     const panesHost = root.createDiv({ cls: 'bz-panes' })
     for (const spec of PANES) {

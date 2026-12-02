@@ -40,6 +40,7 @@ import {
   licenseFacts,
   licenseTierText,
 } from '../license/entitlement'
+import { currentQqGroupNumber, refreshChangelog } from '../data/changelog'
 import { openExternalUrl, purchaseUrl } from '../data/links'
 import { refreshRevoked, revokedCheckedAt, revokedLastFailure } from '../license/revoked'
 import type BzBillPlugin from '../main'
@@ -836,6 +837,14 @@ export class SettingsPane extends Pane {
     // 先同步一次 Reader 的配置：用户可能刚在 Reader 里填完密钥
     await this.plugin.refreshAiShare(true)
     renderSettings(this.contentEl, this.plugin)
+    /* 在线数据可能比面板晚一步到：群号变了就只改那一处数字，不整页重绘 */
+    const before = currentQqGroupNumber()
+    void refreshChangelog().then((updated) => {
+      if (!updated) return
+      const after = currentQqGroupNumber()
+      if (after === before) return
+      for (const el of this.contentEl.findAll('.bz-about-num')) el.setText(after)
+    })
   }
 }
 

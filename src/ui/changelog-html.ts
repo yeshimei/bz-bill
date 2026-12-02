@@ -11,7 +11,7 @@
  */
 
 import type { ChangelogEntry, ChangelogRelease, L10nText } from '../data/changelog'
-import { QQ_GROUP_NUMBER } from '../data/links'
+import { currentQqGroupNumber } from '../data/changelog'
 import type { FeedbackItem, RoadmapTheme } from '../data/roadmap-filter'
 import { isChineseUI, locale, t } from '../i18n/strings'
 import { BRAND_ICONS } from './brand-icons'
@@ -316,7 +316,7 @@ export function footerLinksHtml(patrons: number): string {
     )}">${BRAND_ICONS.github}</button>`
   const qq = isChineseUI()
     ? `<button class="bz-chg-link" type="button" data-act="qq" title="${escAttr(
-        t('chgn.footer.qq', { num: QQ_GROUP_NUMBER }),
+        t('chgn.footer.qq', { num: currentQqGroupNumber() }),
       )}">${BRAND_ICONS.qq}</button>`
     : ''
   const video = isChineseUI()

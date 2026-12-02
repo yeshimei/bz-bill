@@ -17,6 +17,7 @@
  * ============================================================ */
 import { requestUrl } from 'obsidian'
 
+import { QQ_GROUP_NUMBER } from './links'
 import {
   TIMEOUT_JSON_MS,
   fetchFirstValid,
@@ -51,6 +52,32 @@ export interface ChangelogRelease {
   fixed?: ChangelogEntry[]
 }
 
+/** 公告里的一块内容：文字 / 图片 / 带链接的文字 / 视频 */
+export type AnnouncementBlock =
+  | { type: 'text'; text: L10nText }
+  | { type: 'image'; src: string }
+  | { type: 'link'; text: L10nText; href: string }
+  | { type: 'video'; href: string }
+
+/** 一条公告；`until` 那天过后不再显示，按 id 只弹一次 */
+export interface Announcement {
+  id: string
+  until?: string
+  /** 定向插件 id；缺省/空 = 全部插件都显示 */
+  plugins?: string[]
+  /** 大标题；缺省时用通用「公告」 */
+  title?: L10nText
+  /** 标题下的一句摘要 */
+  summary?: L10nText
+  blocks: AnnouncementBlock[]
+}
+
+/** 与日志同一份在线数据里的其它字段：群号与公告 */
+export interface RemoteExtras {
+  qqGroup: string
+  announcement: Announcement | null
+}
+
 /* ── 地址 ─────────────────────────────────────────────────── */
 
 /** 数据文件放 bz 主仓，和 patrons.json 同一个仓、同三条源 */
@@ -75,7 +102,9 @@ export const CHANGELOG_CACHE_TTL_MS = 24 * 60 * 60 * 1000
 /** 同一会话里失败后的重试间隔：别让反复开弹窗把三条源当接口刷 */
 export const CHANGELOG_REFRESH_GAP_MS = 60 * 1000
 
-const CACHE_VERSION = 1
+/* 2026-12-02 升到 2：缓存里多了群号与公告；老缓存没有这两块，
+   不升版本会让公告等满 24 小时才可能出现。 */
+const CACHE_VERSION = 2
 const FETCH_TIMEOUT_MS = TIMEOUT_JSON_MS
 const MAX_RELEASES = 200
 const MAX_ENTRIES = 200
@@ -195,8 +224,119 @@ export function parseBillChangelog(raw: unknown): ChangelogRelease[] | null {
   return out
 }
 
-/** 取与 version 完全相等的那个日志块；找不到 → null */
-export function pickReleaseFor(
+/* ── 群号与公告（同一份在线数据的附加字段）────────────────── */
+
+/** 媒体 / 跳转地址只收 https；长度封顶，防远端塞超长串 */
+function safeHttpUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const s = raw.trim()
+  if (!s || s.length > 2048) return null
+  try {
+    const u = new URL(s)
+    return u.protocol === 'https:' ? u.toString() : null
+  } catch {
+    return null
+  }
+}
+
+/** QQ 群号：只认 5–12 位数字，别的一律当没给 */
+export function parseQqGroup(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  const s = raw.trim()
+  return /^\d{5,12}$/.test(s) ? s : ''
+}
+
+function announcementBlock(raw: unknown): AnnouncementBlock | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const o = raw as Record<string, unknown>
+  if (o.type === 'text') {
+    const text = l10n(o.text)
+    return text ? { type: 'text', text } : null
+  }
+  if (o.type === 'image') {
+    const src = safeHttpUrl(o.src)
+    return src ? { type: 'image', src } : null
+  }
+  if (o.type === 'link') {
+    const text = l10n(o.text)
+    const href = safeHttpUrl(o.href)
+    return text && href ? { type: 'link', text, href } : null
+  }
+  if (o.type === 'video') {
+    const href = safeHttpUrl(o.href)
+    return href ? { type: 'video', href } : null
+  }
+  return null
+}
+
+/** 一条公告：id 必填，内容块坏一块丢一块；一块都不剩就当没有 */
+export function parseAnnouncement(raw: unknown): Announcement | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const o = raw as Record<string, unknown>
+  const id = typeof o.id === 'string' ? clean(o.id, 60) : ''
+  if (!id) return null
+  const out: Announcement = { id, blocks: [] }
+  if (typeof o.until === 'string' && isIsoDate(o.until)) out.until = o.until
+  const title = l10n(o.title)
+  if (title) out.title = title
+  const summary = l10n(o.summary)
+  if (summary) out.summary = summary
+  if (Array.isArray(o.plugins)) {
+    const ps = o.plugins.filter((x): x is string => typeof x === 'string' && /^[a-z0-9-]{2,30}$/.test(x))
+    if (ps.length) out.plugins = ps.slice(0, 8)
+  }
+  const list = Array.isArray(o.blocks) ? o.blocks : []
+  for (const it of list) {
+    if (out.blocks.length >= 8) break
+    const v = announcementBlock(it)
+    if (v) out.blocks.push(v)
+  }
+  return out.blocks.length ? out : null
+}
+
+/** 公告是否已过截止日（`until` 当天仍显示，按本地时区算到当天结束） */
+export function announcementExpired(a: Announcement, now: Date = new Date()): boolean {
+  if (!a.until) return false
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(a.until)
+  if (!m) return false
+  const end = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999)
+  return now.getTime() > end.getTime()
+}
+
+/** 从整份数据里取附加字段；缺字段就用空值，不算整份数据无效 */
+export function parseRemoteExtras(raw: unknown): RemoteExtras {
+  let doc: unknown = raw
+  if (typeof doc === 'string') {
+    try {
+      doc = JSON.parse(doc)
+    } catch {
+      return { qqGroup: '', announcement: null }
+    }
+  }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    return { qqGroup: '', announcement: null }
+  }
+  const o = doc as Record<string, unknown>
+  const links =
+    o.links && typeof o.links === 'object' && !Array.isArray(o.links)
+      ? (o.links as Record<string, unknown>)
+      : {}
+  return {
+    qqGroup: parseQqGroup(links.qqGroup),
+    announcement: parseAnnouncement(o.announcement),
+  }
+}
+
+/** 整份数据 → 日志 + 附加字段；日志字段不可用 → null（其余字段跟着不用） */
+export function parseRemoteDoc(
+  raw: unknown,
+): { list: ChangelogRelease[]; extras: RemoteExtras } | null {
+  const list = parseBillChangelog(raw)
+  if (!list) return null
+  return { list, extras: parseRemoteExtras(raw) }
+}
+
+/** 取与 version 完全相等的那个日志块；找不到 → null */export function pickReleaseFor(
   releases: readonly ChangelogRelease[],
   version: string,
 ): ChangelogRelease | null {
@@ -242,8 +382,9 @@ function store(): ChangelogStorage | null {
 export type ChangelogStatus = 'idle' | 'loading' | 'ready' | 'failed'
 
 const EMPTY: readonly ChangelogRelease[] = Object.freeze([])
+const EMPTY_EXTRAS: RemoteExtras = Object.freeze({ qqGroup: '', announcement: null })
 
-let memory: { list: ChangelogRelease[]; at: number } | null = null
+let memory: { list: ChangelogRelease[]; at: number; extras: RemoteExtras } | null = null
 let cacheRead = false
 let status: ChangelogStatus = 'idle'
 let lastAttempt = 0
@@ -275,9 +416,10 @@ interface CacheDoc {
   v: number
   at: number
   list: ChangelogRelease[]
+  extras?: RemoteExtras
 }
 
-function readCache(): { list: ChangelogRelease[]; at: number } | null {
+function readCache(): { list: ChangelogRelease[]; at: number; extras: RemoteExtras } | null {
   try {
     const raw = store()?.getItem(CHANGELOG_CACHE_KEY)
     if (!raw) return null
@@ -290,17 +432,22 @@ function readCache(): { list: ChangelogRelease[]; at: number } | null {
       if (v) list.push(v)
     }
     if (doc.list.length > 0 && list.length === 0) return null
-    return { list, at }
+    return { list, at, extras: doc.extras ?? EMPTY_EXTRAS }
   } catch {
     return null
   }
 }
 
-function writeCache(v: { list: ChangelogRelease[]; at: number }): void {
+function writeCache(v: { list: ChangelogRelease[]; at: number; extras: RemoteExtras }): void {
   try {
     store()?.setItem(
       CHANGELOG_CACHE_KEY,
-      JSON.stringify({ v: CACHE_VERSION, at: v.at, list: v.list } satisfies CacheDoc),
+      JSON.stringify({
+        v: CACHE_VERSION,
+        at: v.at,
+        list: v.list,
+        extras: v.extras,
+      } satisfies CacheDoc),
     )
   } catch {
     /* 隐私模式 / 配额满：内存里还有，写不进去不算错 */
@@ -346,20 +493,38 @@ export function changelogStatus(): ChangelogStatus {
   return status
 }
 
+/** 当前 QQ 群号：线上优先；没拉到 / 没配就用内置号 */
+export function currentQqGroupNumber(): string {
+  ensureLoaded()
+  return memory?.extras.qqGroup || QQ_GROUP_NUMBER
+}
+
+/** 当前没截止的公告；没有或已过期 → null */
+export function currentAnnouncement(now: Date = new Date()): Announcement | null {
+  ensureLoaded()
+  const a = memory?.extras.announcement ?? null
+  if (!a || announcementExpired(a, now)) return null
+  if (a.plugins?.length && !a.plugins.includes('bz-bill')) return null
+  return a
+}
+
 /** 订阅日志变化；返回退订函数。弹窗关掉时要退，否则一直挂着 */
 export function onChangelogChange(fn: (list: readonly ChangelogRelease[]) => void): () => void {
   listeners.add(fn)
   return () => listeners.delete(fn)
 }
 
-/** 按优先级取第一份能解析的日志；三条都不行 → null */
-async function fetchChangelog(): Promise<ChangelogRelease[] | null> {
+/** 按优先级取第一份能解析的数据；三条都不行 → null */
+async function fetchChangelog(): Promise<{
+  list: ChangelogRelease[]
+  extras: RemoteExtras
+} | null> {
   const got = await fetchFirstValid(
     (source, ms) => http(withBust(URL_BY_SOURCE[source]), ms),
-    (text) => parseBillChangelog(text) !== null,
+    (text) => parseRemoteDoc(text) !== null,
     { timeoutMs: FETCH_TIMEOUT_MS },
   )
-  return got ? parseBillChangelog(got.text) : null
+  return got ? parseRemoteDoc(got.text) : null
 }
 
 /**
@@ -385,15 +550,15 @@ export async function refreshChangelog(opts: { force?: boolean } = {}): Promise<
 
   inflight = (async () => {
     try {
-      const list = await fetchChangelog()
-      if (!list) {
+      const remote = await fetchChangelog()
+      if (!remote) {
         if (!memory) {
           status = 'failed'
           notify()
         }
         return false
       }
-      memory = { list, at: Date.now() }
+      memory = { list: remote.list, at: Date.now(), extras: remote.extras }
       status = 'ready'
       writeCache(memory)
       notify()

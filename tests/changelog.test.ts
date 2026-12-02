@@ -5,9 +5,14 @@ import {
   _resetChangelogForTests,
   _setChangelogHttpForTests,
   _setChangelogStorageForTests,
+  announcementExpired,
   changelogStatus,
+  currentAnnouncement,
   currentChangelog,
+  currentQqGroupNumber,
+  parseAnnouncement,
   parseBillChangelog,
+  parseRemoteExtras,
   pickReleaseFor,
   refreshChangelog,
   releaseEntryCount,
@@ -180,5 +185,89 @@ describe('缓存口径', () => {
     _resetRemoteSourceForTests()
     expect(await refreshChangelog({ force: true })).toBe(false)
     expect(currentChangelog()).toHaveLength(2)
+  })
+})
+
+describe('群号与公告', () => {
+  it('群号只认 5–12 位数字，别的一律留空', () => {
+    expect(parseRemoteExtras({ links: { qqGroup: '123456' } }).qqGroup).toBe('123456')
+    expect(parseRemoteExtras({ links: { qqGroup: '1130883117' } }).qqGroup).toBe('1130883117')
+    expect(parseRemoteExtras({ links: { qqGroup: 'abc' } }).qqGroup).toBe('')
+    expect(parseRemoteExtras({ links: { qqGroup: '1234' } }).qqGroup).toBe('')
+    expect(parseRemoteExtras({ links: { qqGroup: 123456 } }).qqGroup).toBe('')
+  })
+
+  it('公告标题和摘要可选；中英缺一边就丢掉，老公告不受影响', () => {
+    const a = parseAnnouncement({
+      id: 'x',
+      title: { zh: '标题', en: 'Title' },
+      summary: { zh: '只有中文' },
+      blocks: [{ type: 'text', text: { zh: '你好', en: 'Hi' } }],
+    })
+    expect(a?.title).toEqual({ zh: '标题', en: 'Title' })
+    expect(a?.summary).toBeUndefined()
+
+    const old = parseAnnouncement({
+      id: 'old',
+      blocks: [{ type: 'text', text: { zh: '老公告', en: 'Old' } }],
+    })
+    expect(old?.title).toBeUndefined()
+    expect(old?.summary).toBeUndefined()
+    expect(old?.blocks).toHaveLength(1)
+  })
+
+  it('公告坏块丢掉、好块保留；非 https 的媒体与跳转不收', () => {
+    const a = parseAnnouncement({
+      id: 'x',
+      until: '2026-12-31',
+      blocks: [
+        { type: 'text', text: { zh: '你好', en: 'Hi' } },
+        { type: 'image', src: 'http://insecure.example/x.png' },
+        { type: 'link', text: { zh: '看', en: 'See' }, href: 'https://example.com/a' },
+        { type: 'video', href: 'https://example.com/v' },
+        { type: 'video', href: 'javascript:alert(1)' },
+      ],
+    })
+    expect(a?.blocks.map((b) => b.type)).toEqual(['text', 'link', 'video'])
+  })
+
+  it('截止日当天仍显示，次日过期', () => {
+    const a = parseAnnouncement({
+      id: 'x',
+      until: '2026-12-31',
+      blocks: [{ type: 'text', text: { zh: 'a', en: 'b' } }],
+    })
+    if (!a) throw new Error('公告应可用')
+    expect(announcementExpired(a, new Date(2026, 11, 31, 23, 59))).toBe(false)
+    expect(announcementExpired(a, new Date(2027, 0, 1, 0, 0))).toBe(true)
+  })
+
+  it('线上群号优先；没拉到用内置号', async () => {
+    expect(currentQqGroupNumber()).toBe('1130883117')
+    _setChangelogHttpForTests(async () =>
+      JSON.stringify({ ...DOC, links: { qqGroup: '99887766' } }),
+    )
+    expect(await refreshChangelog()).toBe(true)
+    expect(currentQqGroupNumber()).toBe('99887766')
+  })
+
+  it('公告随数据进缓存，重载后还能读到；过期的不返回', async () => {
+    _setChangelogHttpForTests(async () =>
+      JSON.stringify({
+        ...DOC,
+        announcement: {
+          id: 'a1',
+          until: '2099-12-31',
+          blocks: [{ type: 'text', text: { zh: '公告', en: 'Notice' } }],
+        },
+      }),
+    )
+    expect(await refreshChangelog()).toBe(true)
+    expect(currentAnnouncement()?.id).toBe('a1')
+    expect(currentAnnouncement(new Date(2100, 0, 1))).toBeNull()
+
+    _resetChangelogForTests()
+    _resetRemoteSourceForTests()
+    expect(currentAnnouncement()?.id).toBe('a1')
   })
 })

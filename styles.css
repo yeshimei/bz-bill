@@ -15,9 +15,10 @@
 .bz-sup,
 .modal.bz-confirm-modal,
 .bz-confirm,
-/* 解锁弹层挂在 body 下，不在 .bz-page 里——必须自己注册一份 token，
-   否则下面的 --bz-paper / --bz-ink 全解析为空，背景透明能看见底下的审核页。 */
-.modal.bz-unlock-modal {
+/* 解锁 / 公告弹层挂在 body 下，不在 .bz-page 里——必须自己注册一份 token，
+   否则下面的 --bz-paper / --bz-ink 全解析为空，背景透明能看见底下的页面。 */
+.modal.bz-unlock-modal,
+.modal.bz-announce-modal {
   --bz-paper: var(--background-primary);
   --bz-paper-deep: var(--background-secondary);
   --bz-surface: var(--background-primary-alt, var(--background-primary));
@@ -475,13 +476,13 @@ button.bz-more-btn {
     padding-left: 14px;
     padding-right: 14px;
     /* 手机底部是 Obsidian 的浮动导航条，内容压到它底下就点不到了 */
-    padding-bottom: 96px;
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   }
 
   /* 必须带上 .bz-pane：设置页的 padding 写在 .bz-pane.bz-settings-pane 上
      （0,2,0），单类选择器在这里压不过它，底部一直只留 48px。 */
   .bz-pane.bz-settings-pane {
-    padding-bottom: calc(86px + 74px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   }
 
   /* 窄屏的设置行改成上下两段：名称和描述整行铺开，控件再占一行。
@@ -2852,9 +2853,7 @@ button.bz-combo-custom:hover {
 
 @media (max-width: 760px) {
   .bz-page {
-    /* 底部留给 Obsidian 的移动端浮动导航条。96px 只够到导航条的上沿，
-       最后一行仍然压在它下面；按实测的 52px 导航 + 34px 安全区再留余量。 */
-    padding: 22px 14px 160px;
+    padding: 22px 14px calc(92px + env(safe-area-inset-bottom, 0px));
   }
 
   /* 四张 KPI 在窄屏上会剩一个孤零零的格子，把最后一张拉满 */
@@ -3895,9 +3894,14 @@ button.bz-combo-custom:hover {
   }
 
   /* 聊天页自己给输入区让位，不能再叠一层，否则整页被顶上去一截。
-     其他页留 74（浮动导航）+ 86（最后一行不被压住）+ 安全区。 */
+     其他页统一按实测的 52px 浮动导航 + 8px 呼吸 + 安全区留白。 */
   body.is-mobile .bz-page:not(.bz-chat-view) {
-    padding-bottom: calc(86px + 74px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 设置页是独立 pane，不走 .bz-page：同样让出底部浮动导航，最后一行和按钮才点得到 */
+  body.is-mobile .bz-pane.bz-settings-pane {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   }
 
   .bz-chat-top {
@@ -10916,4 +10920,269 @@ button.bz-year-month-enter {
 .bz-preset-badge.is-docs {
   color: var(--bz-muted);
   background: var(--bz-surface-soft);
+}
+
+/* ── 公告弹窗（A 纸页） ───────────────────────────────────── */
+.bz-announce-modal {
+  width: min(92vw, 560px);
+  max-height: min(92vh, 780px);
+  padding: 0;
+  border: 1px solid var(--bz-line);
+  border-radius: 18px;
+  background: var(--bz-paper);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.24);
+  overflow: hidden;
+}
+/* Obsidian .modal 自带的 80vh 限高比单类晚且同级；双类提权，让内层
+   92vh 的纸页真正撑开，页脚不再被外框裁掉。 */
+.modal.bz-announce-modal {
+  max-height: min(92vh, 780px);
+}
+
+.bz-announce-modal .modal-content {
+  padding: 0;
+}
+
+.bz-announce {
+  display: flex;
+  flex-direction: column;
+  max-height: min(92vh, 780px);
+}
+
+.bz-announce-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 30px 0;
+}
+
+.bz-announce-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.bz-announce-seal {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--bz-accent);
+  color: var(--bz-on-brand, var(--text-on-accent, #fff));
+  font-family: var(--font-interface);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.bz-announce-kicker {
+  overflow: hidden;
+  color: var(--bz-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bz-announce-x {
+  display: none;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: -4px -6px 0 0;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  color: var(--bz-muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* 手机端 Obsidian 的裸 button 规则会补浅灰圆底与圆角；双类提权还原成纯 X。 */
+.bz-announce-head .bz-announce-x {
+  background: none;
+  border-radius: 0;
+}
+
+.bz-announce-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.bz-announce-x:hover {
+  color: var(--bz-ink);
+}
+
+.bz-announce-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 15px 30px 4px;
+}
+
+.bz-announce-title {
+  margin: 0 0 12px;
+  color: var(--bz-ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
+  font-size: clamp(29px, 4.4vw, 34px);
+  font-weight: 500;
+  line-height: 1.11;
+  letter-spacing: -0.045em;
+}
+
+.bz-announce-summary {
+  margin: 0 0 15px;
+  color: var(--bz-ink-2);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.bz-announce-body {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.bz-announce-text {
+  margin: 0;
+  color: var(--bz-ink-2);
+  font-size: 13px;
+  line-height: 1.72;
+  white-space: pre-wrap;
+}
+
+.bz-announce-figure {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--bz-line);
+  border-radius: 14px;
+  background: var(--bz-surface-soft);
+}
+
+.bz-announce-img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  border-radius: 9px;
+}
+
+.bz-announce-link,
+.bz-announce-video-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 13px;
+  border: 1px solid var(--bz-line);
+  border-radius: 11px;
+  background: var(--bz-surface-soft);
+  color: var(--bz-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.bz-announce-link:hover,
+.bz-announce-video-card:hover {
+  background: color-mix(in srgb, var(--bz-accent) 8%, var(--bz-surface-soft));
+}
+
+.bz-announce-link-text {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.bz-announce-link-arrow {
+  margin-left: auto;
+  color: var(--bz-accent);
+  font-size: 16px;
+}
+
+.bz-announce-play svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  color: var(--bz-accent);
+}
+
+.bz-announce-video {
+  width: 100%;
+  border-radius: 14px;
+  background: #000;
+}
+
+.bz-announce-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 12px 30px 16px;
+  background: color-mix(in srgb, var(--bz-accent) 4%, var(--bz-paper));
+}
+
+/* 弹窗带 .bz-sp-skin，皮肤层会把非 primary 的 .bz-btn 底色压成 --sp-bg；
+   公告主按钮用 primary 档，并在这里补品牌实底（皮肤层明确排除 primary）。 */
+.bz-announce-foot .bz-btn.bz-btn--primary {
+  background: var(--bz-accent);
+  border-color: var(--bz-accent);
+  color: #fff;
+}
+
+@media (hover: hover) {
+  .bz-announce-foot .bz-btn.bz-btn--primary:hover {
+    background: color-mix(in srgb, var(--bz-accent) 88%, #000);
+    border-color: color-mix(in srgb, var(--bz-accent) 88%, #000);
+    color: #fff;
+  }
+}
+
+body.is-mobile .modal.bz-announce-modal {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  align-self: flex-end;
+  width: 100vw;
+  max-width: 100vw;
+  max-height: 92vh;
+  margin: 0;
+  transform: none;
+  border-radius: 18px 18px 0 0;
+}
+
+body.is-mobile .bz-announce-head {
+  padding: 17px 20px 0;
+}
+
+body.is-mobile .bz-announce-x {
+  display: flex;
+}
+
+body.is-mobile .bz-announce-scroll {
+  padding: 13px 20px 4px;
+}
+
+body.is-mobile .bz-announce-title {
+  font-size: 30px;
+}
+
+body.is-mobile .bz-announce-body {
+  gap: 12px;
+}
+
+body.is-mobile .bz-announce-foot {
+  padding: 10px 20px calc(92px + env(safe-area-inset-bottom, 0px));
 }

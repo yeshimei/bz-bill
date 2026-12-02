@@ -20,7 +20,8 @@ import {
   refreshChangelog,
   type ChangelogRelease,
 } from '../data/changelog'
-import { QQ_GROUP_NUMBER, REPO_URL, openExternalUrl, purchaseUrl } from '../data/links'
+import { currentQqGroupNumber } from '../data/changelog'
+import { REPO_URL, openExternalUrl, purchaseUrl } from '../data/links'
 import { currentPatrons } from '../data/patrons'
 import { feedbackItems, roadmapThemes, sharedStats } from '../data/roadmap-filter'
 import { currentRoadmapDoc, onRoadmapChange, refreshRoadmap } from '../data/roadmap'
@@ -145,7 +146,7 @@ export class ChangelogModal extends Modal {
       if (act === 'repo') openExternalUrl(REPO_URL)
       /* 英文界面不渲染这两个钮（见 changelog-html 的页脚）；这里再拦一道，
          挡住旧 DOM 或脚本直接点。 */
-      if (act === 'qq' && isChineseUI()) void navigator.clipboard?.writeText(QQ_GROUP_NUMBER)
+      if (act === 'qq' && isChineseUI()) void navigator.clipboard?.writeText(currentQqGroupNumber())
       if (act === 'video' && isChineseUI()) new Notice(t('tutorial.soon'), 6000)
       if (act === 'donate') new SupportModal(this.app).open()
     })

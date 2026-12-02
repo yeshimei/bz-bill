@@ -13,7 +13,8 @@
 
 import { Notice } from 'obsidian'
 
-import { QQ_GROUP_NUMBER, REPO_URL, openExternalUrl } from '../data/links'
+import { currentQqGroupNumber } from '../data/changelog'
+import { REPO_URL, openExternalUrl } from '../data/links'
 import { isChineseUI, t } from '../i18n/strings'
 import { isPaid, licenseTierText } from '../license/entitlement'
 import type BzBillPlugin from '../main'
@@ -22,14 +23,13 @@ import { ChangelogModal } from './changelog-modal'
 import { SupportModal } from './support-modal'
 import { setHtml } from './dom'
 
-export { QQ_GROUP_NUMBER }
-
 async function copyQqNumber(): Promise<void> {
+  const number = currentQqGroupNumber()
   try {
-    await navigator.clipboard.writeText(QQ_GROUP_NUMBER)
-    new Notice(t('about.qqCopied', { num: QQ_GROUP_NUMBER }))
+    await navigator.clipboard.writeText(number)
+    new Notice(t('about.qqCopied', { num: number }))
   } catch {
-    new Notice(t('about.qqNumber', { num: QQ_GROUP_NUMBER }))
+    new Notice(t('about.qqNumber', { num: number }))
   }
 }
 
@@ -82,7 +82,7 @@ export function renderAboutBar(page: HTMLElement, plugin: BzBillPlugin): void {
             icon: BRAND_ICONS.qq,
             onClick: () => void copyQqNumber(),
             extra: (host: HTMLElement) => {
-              host.createEl('i', { text: QQ_GROUP_NUMBER })
+              host.createEl('i', { text: currentQqGroupNumber() })
             },
           },
         ]
