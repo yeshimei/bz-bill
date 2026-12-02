@@ -8,7 +8,7 @@
  * 控件仍然用 Obsidian 的 `Setting`：原生开关、原生下拉，配色跟着主题走。
  */
 
-import { Notice, Setting } from 'obsidian'
+import { Notice, setIcon, Setting } from 'obsidian'
 
 import { accountDisplayName } from '../i18n/labels'
 import { LOCALE_NAMES, t, type LanguagePref } from '../i18n/strings'
@@ -29,6 +29,7 @@ import { resetReaderAiCache } from '../platform/reader-ai-share'
 import { computeAccountBalance } from '../core/account/balance'
 import { clearLedger } from '../core/store/clear-ledger'
 import { renderSourceList } from './settings-sources'
+import { setHtml } from './dom'
 import { sha1Hex } from '../core/util/sha1'
 import type { Category, Rule } from '../core/model/types'
 import {
@@ -88,19 +89,135 @@ export type { BzBillSettings }
  * 由下面的 CSS 把它映射成同一套行样式，不再另造一套交互。
  * ============================================================ */
 
+/**
+ * 展开着的组（2026-12-02，与 reader / review 同一套折叠口径）。
+ *
+ * 折叠状态放模块级 Set，不放设置：它只是「这次浏览看到哪」的临时状态，
+ * 不该落盘。放模块级的理由：改设置会整页重绘（renderSettings 重新跑），
+ * 状态若挂在 DOM 上会被冲掉——用户刚点开一组、改个开关，整页又全收起来。
+ * 默认全收起：一屏先看组名比先看一堵墙好。
+ */
+const FOLD_OPEN = new Set<string>()
+
+/** 折叠事件只绑一次（容器会被反复 renderSettings） */
+const foldBound = new WeakSet<HTMLElement>()
+
+/** 折叠箭头：与 reader / review 同形（15px 描边箭头，展开时 CSS 转 180°） */
+const CHEVRON_SVG =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="m6 9 6 6 6-6"/></svg>'
+
+/** 展开 / 收起一组；状态同步进 FOLD_OPEN，重绘后还在 */
+function toggleFoldHead(head: HTMLElement): void {
+  const grp = head.closest<HTMLElement>('.bzs-setgrp')
+  if (!grp) return
+  const open = !grp.classList.contains('is-open')
+  grp.classList.toggle('is-open', open)
+  head.setAttribute('aria-expanded', String(open))
+  const id = head.getAttribute('data-k') || ''
+  if (open) FOLD_OPEN.add(id)
+  else FOLD_OPEN.delete(id)
+}
+
+/** 组内可数的设置行 */
+function countGroupRows(pad: HTMLElement): number {
+  return pad.querySelectorAll('.setting-item').length
+}
+
+/** 组头摘要（收起时也看得见的当前值） */
+function setGroupSummary(page: HTMLElement, id: string, text: string): void {
+  const grp = page.querySelector<HTMLElement>(`#bz-set-${id}`)
+  const sum = grp?.querySelector<HTMLElement>('.bzs-foldsum')
+  if (!sum) return
+  sum.textContent = text
+  sum.hidden = text === ''
+}
+
+/** 回填每组项数（异步渲染完的组也能数准；固定计数的组跳过） */
+function refreshGroupCounts(page: HTMLElement): void {
+  page.querySelectorAll<HTMLElement>('.bzs-setgrp[data-group-id]').forEach((grp) => {
+    if (grp.hasAttribute('data-fixed-count')) return
+    const pad = grp.querySelector<HTMLElement>('.bzs-foldpad')
+    const num = grp.querySelector<HTMLElement>('.bzs-foldnum')
+    if (pad && num) num.textContent = String(countGroupRows(pad))
+  })
+}
+
+/** 开 / 关 的短名 */
+function onOff(value: boolean): string {
+  return value ? t('settings.fold.sum.on') : t('settings.fold.sum.off')
+}
+
+/**
+ * 改完任一设置后刷新组头摘要。
+ *
+ * 只改文字，不重绘整页：折叠状态、输入框焦点与滚动位置都保住。账单信箱
+ * 开关这类「不触发整页重绘」的设置，也靠这里把摘要跟上。
+ */
+function refreshSummaries(container: HTMLElement, plugin: BzBillPlugin): void {
+  const page = container.querySelector<HTMLElement>('.bzs-set-page')
+  if (!page) return
+  const providerId = resolveProviderId(plugin.settings.aiProvider)
+  const provider = getProviderDescriptor(providerId)
+  setGroupSummary(page, 'ai', `${providerLabelOf(provider)} · ${resolveModel(plugin.settings) || '—'}`)
+  const languageLabel =
+    plugin.settings.language === 'auto' ? t('language.auto') : LOCALE_NAMES[plugin.settings.language]
+  setGroupSummary(page, 'general', `${languageLabel} · ${plugin.settings.currency}`)
+  setGroupSummary(page, 'inbox', onOff(plugin.settings.inboxEnabled))
+  setGroupSummary(page, 'lic', licenseTierText())
+  setGroupSummary(page, 'data', plugin.settings.dataRoot || 'bz-bill')
+  const all = plugin.allCategories()
+  const custom = all.filter((category) => !category.builtin).length
+  setGroupSummary(
+    page,
+    'categories',
+    t('settings.fold.sum.categories', { builtin: String(all.length - custom), custom: String(custom) }),
+  )
+  setGroupSummary(
+    page,
+    'sources',
+    t('settings.fold.sum.items', { n: String(plugin.settings.customSources.length) }),
+  )
+}
+
+/**
+ * 一张折叠设置卡（组头 + 0fr 组体）。
+ *
+ * 返回的是组体内容容器（.bzs-foldpad）：调用方照旧往里加 Setting 或自定义
+ * 内容，不必关心折叠结构。`id` 是折叠落点（`bz-set-<id>`）与状态键。
+ * `count` 给了就固定显示它（自定义列表组用它，否则数不到 Setting 行）。
+ */
 function settingsGroup(
   parent: HTMLElement,
+  id: string,
   title: string,
-  english: string,
-  step: number,
+  opts: { icon: string; summary?: string; count?: number },
 ): HTMLElement {
-  const card = parent.createEl('section', { cls: 'bzs-setgrp' })
-  card.setAttr('data-en', english)
-  const heading = card.createEl('h3', { text: title })
-  // 两列各自成流后 CSS counter 会在每列重置（并排出现两个 01）；
-  // 显式编号，移动端合回单列时也是连续序号
-  heading.setAttr('data-step', String(step).padStart(2, '0'))
-  return card
+  const open = FOLD_OPEN.has(id)
+  const card = parent.createEl('section', {
+    cls: `bzs-setgrp bzs-fold${open ? ' is-open' : ''}`,
+  })
+  card.id = `bz-set-${id}`
+  card.setAttr('data-group', title)
+  card.setAttr('data-group-id', id)
+  if (opts.count !== undefined) card.setAttr('data-fixed-count', '1')
+  const head = card.createDiv({ cls: 'bzs-foldhead' })
+  head.setAttr('role', 'button')
+  head.setAttr('tabindex', '0')
+  head.setAttr('data-k', id)
+  head.setAttr('aria-expanded', String(open))
+  const ico = head.createSpan({ cls: 'bzs-foldico' })
+  setIcon(ico, opts.icon)
+  const tx = head.createDiv({ cls: 'bzs-foldtx' })
+  tx.createEl('h3', { text: title })
+  const sum = tx.createSpan({ cls: 'bzs-foldsum', text: opts.summary || '' })
+  if (!opts.summary) sum.hidden = true
+  head.createSpan({ cls: 'bzs-foldnum', text: opts.count === undefined ? '0' : String(opts.count) })
+  const chev = head.createSpan({ cls: 'bzs-foldchev' })
+  setHtml(chev, CHEVRON_SVG)
+  const body = card.createDiv({ cls: 'bzs-foldbody' })
+  const inner = body.createDiv({ cls: 'bzs-foldinner' })
+  return inner.createDiv({ cls: 'bzs-foldpad' })
 }
 
 function renderAboutBar(page: HTMLElement, plugin: BzBillPlugin): void {
@@ -112,19 +229,25 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
   container.addClass('bz-settings')
 
   const page = container.createDiv({ cls: 'bzs-set-page' })
-  page.createEl('h2', { cls: 'bzs-set-title', text: t('settings.title') })
   renderAboutBar(page, plugin)
 
-  const grid = page.createDiv({ cls: 'bzs-set-grid' })
+  const folds = page.createDiv({ cls: 'bzs-set-folds' })
 
-  const left = grid.createDiv({ cls: 'bzs-set-col' })
-  const right = grid.createDiv({ cls: 'bzs-set-col' })
-
-  const ai = settingsGroup(left, t('settings.section.ai'), 'AI', 1)
+  const providerId = resolveProviderId(plugin.settings.aiProvider)
+  const provider = getProviderDescriptor(providerId)
+  const ai = settingsGroup(folds, 'ai', t('settings.section.ai'), {
+    icon: 'sparkles',
+    summary: `${providerLabelOf(provider)} · ${resolveModel(plugin.settings) || '—'}`,
+  })
   renderAiSection(ai, plugin)
 
   // ── 通用 ──
-  const general = settingsGroup(left, t('settings.section.general'), 'GENERAL', 2)
+  const languageLabel =
+    plugin.settings.language === 'auto' ? t('language.auto') : LOCALE_NAMES[plugin.settings.language]
+  const general = settingsGroup(folds, 'general', t('settings.section.general'), {
+    icon: 'sliders-horizontal',
+    summary: `${languageLabel} · ${plugin.settings.currency}`,
+  })
   new Setting(general)
     .setName(t('language.name'))
     .setDesc(t('language.desc'))
@@ -226,7 +349,10 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
     })
 
   // ── 账单信箱 ──
-  const inbox = settingsGroup(left, t('settings.section.inbox'), 'INBOX', 3)
+  const inbox = settingsGroup(folds, 'inbox', t('settings.section.inbox'), {
+    icon: 'inbox',
+    summary: onOff(plugin.settings.inboxEnabled),
+  })
   new Setting(inbox)
     .setName(t('settings.inbox.enable.name'))
     .setDesc(t('settings.inbox.enable.desc'))
@@ -270,11 +396,17 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
     })
 
   // ── 授权 ──
-  const license = settingsGroup(right, t('settings.section.license'), 'LICENSE', 4)
+  const license = settingsGroup(folds, 'lic', t('settings.section.license'), {
+    icon: 'key-round',
+    summary: licenseTierText(),
+  })
   renderLicense(license, plugin, container)
 
   // ── 数据 ──
-  const data = settingsGroup(right, t('settings.section.data'), 'DATA', 5)
+  const data = settingsGroup(folds, 'data', t('settings.section.data'), {
+    icon: 'database',
+    summary: plugin.settings.dataRoot || 'bz-bill',
+  })
   folderSetting(
     container,
     plugin,
@@ -398,21 +530,62 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         })
     })
 
-  // ── 分类规则 / 分类（通栏） ──
-  const rules = settingsGroup(grid, t('settings.section.rules'), 'RULES', 6)
-  rules.addClass('wide')
+  // ── 分类规则 / 分类 ──
+  const rules = settingsGroup(folds, 'rules', t('settings.section.rules'), {
+    icon: 'filter',
+  })
   rules.createDiv({ cls: 'bz-set-note', text: t('settings.rules.note') })
-  void renderRules(rules, container, plugin)
+  void renderRules(rules, container, plugin).then(() => {
+    const n = rules.querySelectorAll('.setting-item').length
+    setGroupSummary(page, 'rules', t('settings.fold.sum.items', { n: String(n) }))
+    const num = page.querySelector<HTMLElement>('#bz-set-rules .bzs-foldnum')
+    if (num) num.textContent = String(n)
+    refreshGroupCounts(page)
+  })
 
-  const categories = settingsGroup(grid, t('settings.section.categories'), 'CATEGORIES', 7)
-  categories.addClass('wide')
+  const allCategories = plugin.allCategories()
+  const customCategories = allCategories.filter((category) => !category.builtin).length
+  const categories = settingsGroup(folds, 'categories', t('settings.section.categories'), {
+    icon: 'tags',
+    summary: t('settings.fold.sum.categories', {
+      builtin: String(allCategories.length - customCategories),
+      custom: String(customCategories),
+    }),
+    count: allCategories.length,
+  })
   categories.createDiv({ cls: 'bz-set-note', text: t('settings.categories.note') })
-  void renderCategories(categories, container, plugin)
+  void renderCategories(categories, container, plugin).then(() => refreshGroupCounts(page))
 
-  // ── 我的来源（通栏）──
-  const sources = settingsGroup(grid, t('src.listTitle'), 'SOURCES', 8)
-  sources.addClass('wide')
+  // ── 我的来源 ──
+  const sources = settingsGroup(folds, 'sources', t('src.listTitle'), {
+    icon: 'rss',
+    summary: t('settings.fold.sum.items', { n: String(plugin.settings.customSources.length) }),
+    count: plugin.settings.customSources.length,
+  })
   renderSourceList(sources, plugin, () => renderSettings(container, plugin))
+
+  refreshGroupCounts(page)
+
+  /* 折叠只绑一次：容器会被反复 renderSettings，重复绑会让一次点击走两遍 */
+  if (!foldBound.has(container)) {
+    foldBound.add(container)
+    container.addEventListener('click', (event) => {
+      const head = (event.target as HTMLElement | null)?.closest<HTMLElement>('.bzs-foldhead')
+      if (!head || !container.contains(head)) return
+      toggleFoldHead(head)
+    })
+    container.addEventListener('keydown', (event) => {
+      const head = (event.target as HTMLElement | null)?.closest<HTMLElement>('.bzs-foldhead')
+      if (!head || !container.contains(head)) return
+      if (event.key !== 'Enter' && event.key !== ' ') return
+      event.preventDefault()
+      toggleFoldHead(head)
+    })
+    /* 不触发整页重绘的设置（账单信箱开关等）也要让组头摘要跟上 */
+    container.addEventListener('change', () => {
+      window.setTimeout(() => refreshSummaries(container, plugin), 0)
+    })
+  }
 }
 
 /* ============================================================

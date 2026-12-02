@@ -78,6 +78,11 @@ export const ZH = {
   'settings.section.rules': '分类规则',
   'settings.section.categories': '分类',
   'settings.section.data': '数据',
+  /* 折叠组头摘要（2026-12-02 与 reader / review 同款） */
+  'settings.fold.sum.on': '开',
+  'settings.fold.sum.off': '关',
+  'settings.fold.sum.items': '{n} 项',
+  'settings.fold.sum.categories': '内置 {builtin} · 自定义 {custom}',
 
   // ── 设置页 · 通用 ───────────────────────────────────────
   'settings.exportFormat.name': '导出格式',

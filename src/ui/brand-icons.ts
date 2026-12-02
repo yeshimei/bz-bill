@@ -30,10 +30,18 @@ export const ICON_CLOCK =
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>'
 
+/* 品牌头图标：一张收据（账单的意象；reader 用书页、review 用卡片） */
+export const ICON_RECEIPT =
+  '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-2-2-3 2V4a1 1 0 0 1 1-1Z"/>' +
+  '<path d="M9 8h6M9 12h6M9 16h3"/></svg>'
+
 export const BRAND_ICONS = {
   github: ICON_GITHUB,
   bili: ICON_BILI,
   qq: ICON_QQ,
   heart: ICON_HEART,
   clock: ICON_CLOCK,
+  receipt: ICON_RECEIPT,
 }

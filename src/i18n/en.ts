@@ -78,6 +78,11 @@ export const EN: Record<MsgKey, string> = {
   'settings.section.rules': 'Rules',
   'settings.section.categories': 'Categories',
   'settings.section.data': 'Data',
+  /* fold summary (2026-12-02, same as reader / review) */
+  'settings.fold.sum.on': 'On',
+  'settings.fold.sum.off': 'Off',
+  'settings.fold.sum.items': '{n} items',
+  'settings.fold.sum.categories': '{builtin} built-in · {custom} custom',
 
   // ── settings · general ──────────────────────────────────
   'settings.exportFormat.name': 'Export format',
