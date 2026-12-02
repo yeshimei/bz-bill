@@ -188,6 +188,9 @@ button.bz-app-brand:hover {
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  /* 页签条落到顶栏底边：-1px 让选中页签的 2px 下划线正好压住 1px 分隔线 */
+  align-self: flex-end;
+  margin-bottom: -1px;
 }
 
 .bz-nav-tabs::-webkit-scrollbar {
@@ -207,7 +210,30 @@ button.bz-nav-tab {
   font-weight: 400;
   line-height: 1.35;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   transition: color 0.14s ease;
+}
+
+button.bz-nav-tab svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  opacity: .72;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+button.bz-nav-tab.is-active svg {
+  opacity: 1;
+}
+
+.bz-nav-tab-label {
+  letter-spacing: 0;
 }
 
 button.bz-nav-tab:hover {
@@ -224,12 +250,15 @@ button.bz-nav-tab.is-active {
 .bz-nav-tab.is-active::after {
   content: '';
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: -1px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   height: 2px;
-  border-radius: 2px;
   background: var(--bz-accent);
+}
+
+.bz-nav-tab .bz-badge {
+  margin-left: 0;
 }
 
 .bz-badge {
@@ -434,6 +463,18 @@ button.bz-more-btn {
     display: flex;
     /* 给右上角三点按钮留位，避免最后一个标签被 ⋯ 压住 */
     padding-right: 44px;
+  }
+
+  /* 加了图标之后五个标签在 390px 上会多出 80px：收紧横向 padding 与
+     图标字号，让「概览/账单/分析/对话/审核」一屏放得下，不靠横滑 */
+  button.bz-nav-tab {
+    padding: 14px 6px 12px;
+    gap: 4px;
+  }
+
+  button.bz-nav-tab svg {
+    width: 14px;
+    height: 14px;
   }
 
   .bz-topbar {

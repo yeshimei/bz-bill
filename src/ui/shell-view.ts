@@ -51,6 +51,25 @@ function svg(parent: HTMLElement, markup: string): void {
 const ICON_IMPORT = '<path d="M12 4v11M8 11l4 4 4-4" /><path d="M4 19h16" />'
 const ICON_PLUS = '<path d="M12 5v14M5 12h14" />'
 const ICON_CLOSE = '<path d="M6 6l12 12M18 6L6 18" />'
+/* 顶栏页签图标（2026-12-02 三改）：手绘线条与顶栏其它图标同一笔性，
+   只做定位锚，不抢标签文字。 */
+const ICON_TAB_HOME = '<path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M9 21v-6h6v6" />'
+const ICON_TAB_BILLS =
+  '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6M9 16h3" />'
+const ICON_TAB_INSIGHT =
+  '<path d="M4 19V5" /><path d="M4 19h16" /><path d="M7 15l4-4 3 3 5-6" />'
+const ICON_TAB_CHAT =
+  '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-4-.9L3 21l1.9-4.6A8.4 8.4 0 1 1 21 11.5z" />'
+const ICON_TAB_REVIEW =
+  '<path d="M9 11l3 3 8-8" /><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9" />'
+
+const TAB_ICON: Record<string, string> = {
+  home: ICON_TAB_HOME,
+  bills: ICON_TAB_BILLS,
+  insight: ICON_TAB_INSIGHT,
+  chat: ICON_TAB_CHAT,
+  review: ICON_TAB_REVIEW,
+}
 const ICON_GEAR =
   '<circle cx="12" cy="12" r="3.2" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.1a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />'
 
@@ -204,8 +223,10 @@ export class ShellView extends ItemView implements ShellHost {
 
     const tabs = topbar.createEl('nav', { cls: 'bz-nav-tabs' })
     for (const spec of PANES) {
-      const buttonElement = tabs.createEl('button', { cls: 'bz-nav-tab', text: t(spec.labelKey) })
+      const buttonElement = tabs.createEl('button', { cls: 'bz-nav-tab' })
       buttonElement.type = 'button'
+      svg(buttonElement, TAB_ICON[spec.id] ?? '')
+      buttonElement.createSpan({ cls: 'bz-nav-tab-label', text: t(spec.labelKey) })
       if (spec.id === 'review') {
         const badge = buttonElement.createSpan({ cls: 'bz-badge' })
         badge.hide()
