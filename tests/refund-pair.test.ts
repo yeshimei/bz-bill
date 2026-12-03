@@ -114,4 +114,61 @@ describe('pairRefunds', () => {
     expect(pairs.map((pair) => pair.refundId).sort()).toEqual(['r1', 'r2'])
     expect(new Set(pairs.map((pair) => pair.expenseId))).toEqual(new Set(['e1']))
   })
+
+  it('商户名互相包含也算同商户：拼多多平台商户 ↔ 拼多多', () => {
+    // 真实微信账单：支出行交易对方是「拼多多」，退款行是「拼多多平台商户」
+    const pairs = pairRefunds([
+      entry('e1', {
+        merchant: '拼多多',
+        merchantKey: '拼多多',
+        amountCents: 1275,
+        date: '2026-10-25',
+        occurredAt: '2026-10-25T12:00:00+08:00',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        amountCents: 1275,
+        date: '2026-11-05',
+        occurredAt: '2026-11-05T12:00:00+08:00',
+      }),
+    ])
+
+    expect(pairs).toHaveLength(1)
+    expect(pairs[0]?.expenseId).toBe('e1')
+  })
+
+  it('同名桶里只有超期支出时，仍能配到包含名的近期支出', () => {
+    // 真实账本：拼多多平台商户还有 9 月的旧支出，退款 11-05 只能配 10-25 的「拼多多」
+    const pairs = pairRefunds([
+      entry('old', {
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        amountCents: 1000,
+        date: '2026-09-01',
+        occurredAt: '2026-09-01T12:00:00+08:00',
+      }),
+      entry('e1', {
+        merchant: '拼多多',
+        merchantKey: '拼多多',
+        amountCents: 1275,
+        date: '2026-10-25',
+        occurredAt: '2026-10-25T12:00:00+08:00',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        amountCents: 1275,
+        date: '2026-11-05',
+        occurredAt: '2026-11-05T12:00:00+08:00',
+      }),
+    ])
+
+    expect(pairs).toHaveLength(1)
+    expect(pairs[0]?.expenseId).toBe('e1')
+  })
 })

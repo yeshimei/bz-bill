@@ -30,6 +30,20 @@ export interface RefundPairOptions {
 const DEFAULT_WINDOW_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
 
+/**
+ * 商户名是否算同一家。
+ *
+ * 真实账单里退款行的交易对方常比支出行多一截：拼多多支出是「拼多多」，
+ * 退款是「拼多多平台商户」；归一化后仍是两个键，精确相等会永远配不上。
+ * 短名至少两个字才做包含判断，避免「店」「城」这类单字把无关商户连起来。
+ */
+export function merchantsMatch(a: string, b: string): boolean {
+  if (a === b) return true
+  const shorter = a.length <= b.length ? a : b
+  const longer = a.length <= b.length ? b : a
+  return shorter.length >= 2 && longer.includes(shorter)
+}
+
 function dateMs(date: string): number | null {
   const ms = Date.parse(`${date}T00:00:00Z`)
   return Number.isNaN(ms) ? null : ms
@@ -40,8 +54,10 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
   const windowMs = windowDays * DAY_MS
 
   const expensesByMerchant = new Map<string, Entry[]>()
+  const expenses: Entry[] = []
   for (const entry of entries) {
     if (entry.flowType !== 'expense') continue
+    expenses.push(entry)
     const list = expensesByMerchant.get(entry.merchantKey)
     if (list) list.push(entry)
     else expensesByMerchant.set(entry.merchantKey, [entry])
@@ -54,7 +70,15 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
     if (refund.flowType !== 'refund') continue
     if (refund.refundOf !== undefined && refund.refundOf !== '') continue
 
-    const candidates = expensesByMerchant.get(refund.merchantKey) ?? []
+    // 精确同名的先收，再把商户名互相包含的补进来：拼多多平台商户 9 月的旧支出
+    // 会占住精确桶，不补扫就永远配不到 10-25 那笔「拼多多」
+    const exact = expensesByMerchant.get(refund.merchantKey) ?? []
+    const exactSet = new Set(exact)
+    const candidates = exact.concat(
+      expenses.filter(
+        (expense) => !exactSet.has(expense) && merchantsMatch(expense.merchantKey, refund.merchantKey),
+      ),
+    )
     const refundMs = dateMs(refund.date)
     if (refundMs === null) continue
 

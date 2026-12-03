@@ -16,6 +16,8 @@ import { resolveAccount } from '../account/resolve'
 import { sniffSource } from '../ingest/sniff'
 import { matchTxns } from '../match'
 import { resolveFlowType } from '../normalize'
+import { isRefundedStatus } from '../normalize/flow'
+import { merchantsMatch } from '../refund/pair'
 import { tierOf } from '../review'
 import { rawToTxn } from './to-txn'
 
@@ -118,7 +120,13 @@ export function dropReasonText(reason: DropReason): string {
  */
 const TRANSFER_REASON_RULES: readonly { reason: DropReason; keywords: readonly string[] }[] = [
   { reason: 'card_repay', keywords: ['还款'] },
-  { reason: 'wealth', keywords: ['零钱通', '理财通', '余额宝', '基金'] },
+  {
+    reason: 'wealth',
+    // 「余利宝」「投资理财」来自真实支付宝导出：网商银行转入余利宝，
+    // 交易类型写「投资理财」、商品写「支付宝转入到余利宝」，
+    // 只认零钱通/余额宝会落进兜底的「转账」，已忽略里分类不准
+    keywords: ['零钱通', '理财通', '余额宝', '余利宝', '基金', '投资理财'],
+  },
   { reason: 'transfer', keywords: ['转账', '提现', '充值'] },
 ]
 
@@ -137,6 +145,10 @@ function inferTransferDropReason(txn: Txn): DropReason {
   for (const rule of TRANSFER_REASON_RULES) {
     if (rule.keywords.some((keyword) => text.includes(keyword))) return rule.reason
   }
+  // 兜底「转账」之前再看一眼状态：真实支付宝账单里「不计收支 + 退款成功」
+  // 是退款行（交易类型「退款」），不是转账；还款/理财已在上面命中，
+  // 优先级仍是「细分理由优先于状态」，不改变既有口径。
+  if (isRefundedStatus(txn.sourceStatus ?? '')) return 'refunded'
   return 'transfer'
 }
 
@@ -239,24 +251,6 @@ function decideFor(
 // ============================================================
 // 成对退款
 // ============================================================
-
-/**
- * 退款配对键：金额相同 + 商户名互相包含。
- *
- * 微信账单把一笔全额退款拆成两行导出——支出行（`当前状态 = 已全额退款`）
- * 和退款行（`收/支 = 收入`）。只删支出、留下退款，等于把退回来的钱又当
- * 收入冲减一次，净支出被扣两次（真实样本 62 笔里差了 181.77 元）。
- * 两行都留，支出与退款互相抵消，净额为 0；只导入了其中一半时也不会虚增收入。
- *
- * 商户名不能要求完全相等：拼多多支出行的交易对方是「拼多多」，退款行是
- * 「拼多多平台商户」，归一化后仍是两个键。金额必须完全相等才是硬条件。
- */
-function merchantsMatch(a: string, b: string): boolean {
-  if (a === b) return true
-  const shorter = a.length <= b.length ? a : b
-  const longer = a.length <= b.length ? b : a
-  return shorter.length >= 2 && longer.includes(shorter)
-}
 
 /**
  * 同批次存在配对退款时，把被标 `refunded` 的支出行保留下来。

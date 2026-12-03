@@ -319,6 +319,25 @@ describe('transfer 记录', () => {
 
     expect(res.decisions[0]!.dropReason).toBe('card_repay')
   })
+
+  it('「不计收支」+ 退款成功 → refunded（真实账单里的支付宝退款行）', async () => {
+    // 2026-11 真实支付宝导出：退款行「收/支」是不计收支、状态退款成功、交易类型退款
+    const row =
+      '2026112710000030,CC030,2026-11-27 12:00:00,2026-11-27 12:00:05,sz**店,退款-夹克男秋冬户外轻量防风软壳机能冲锋衣,122.57,不计收支,退款成功,余额,'
+    const res = await importBytes(alipayInput([row]), new MemoryRepo(), { parsers: PARSERS })
+
+    expect(res.decisions[0]!.dropReason).toBe('refunded')
+    expect(res.decisions[0]!.reasonText).toBe('已退款')
+  })
+
+  it('「不计收支」+ 余利宝 → wealth（网商银行转入理财）', async () => {
+    const row =
+      '2026112710000031,CC031,2026-11-27 13:45:00,2026-11-27 13:45:05,网商银行,支付宝转入到余利宝,315.42,不计收支,交易成功,余额,'
+    const res = await importBytes(alipayInput([row]), new MemoryRepo(), { parsers: PARSERS })
+
+    expect(res.decisions[0]!.dropReason).toBe('wealth')
+    expect(res.decisions[0]!.reasonText).toBe('理财申赎，非收支')
+  })
 })
 
 // ============================================================
