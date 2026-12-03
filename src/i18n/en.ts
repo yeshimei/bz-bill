@@ -373,6 +373,7 @@ export const EN: Record<MsgKey, string> = {
   'bills.day.refunded': 'fully refunded',
   'bills.dim.dayLabel': '{month}/{day}/{year}',
   'bills.head.ledeDaily': 'Daily average over days with spending is {avg}; income {income}, net {balance}.',
+  'bills.head.refundNote': 'Original {gross}, refunds {refund}.',
   'bills.dayIncome': 'income {amount}',
   // ── bills (day / month / year views) ────────────────────
   'bills.dim.day': 'Day',
@@ -410,6 +411,7 @@ export const EN: Record<MsgKey, string> = {
   'bills.head.titleMonth': 'This month,',
   'bills.head.titleYear': 'This year,',
   'bills.head.spentAccent': 'you spent {amount}.',
+  'bills.head.refundAccent': 'refunded {amount}.',
   'bills.head.emptyDesc2': 'Import a bill and confirm it on the review pane. Everything you confirm can be browsed by day, month and year here.',
   'bills.head.emptyLede2': 'Once a bill is imported, browse it by day, month or year — income, spending and refunds each land in their own place.',
   'bills.filter.clear': 'Clear',

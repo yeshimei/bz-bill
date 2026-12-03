@@ -13,6 +13,7 @@
 import { commitDecisions } from '../pipeline/commit'
 import { importRecords } from '../pipeline/import'
 import { rawToTxn } from '../pipeline/to-txn'
+import { linkRefund } from '../refund/link'
 import { buildManualRecord } from './record'
 import { t } from '../../i18n/strings'
 
@@ -115,17 +116,12 @@ export async function importManualEntry(
 
   // 用户明确指定了原账单：写到新入库的退款条目上。
   // 自动配对会跳过已有 refundOf 的退款，不会覆盖这个选择；
-  // 指向的不是支出就不写，避免把退款挂到收入或转账上。
+  // 额度校验统一在 linkRefund 里（超过原额不挂）。
   const refundOf = (input.refundOf ?? '').trim()
   if (refundOf !== '') {
-    const target = await repo.getEntry(refundOf)
-    if (target !== null && target.flowType === 'expense') {
-      for (const txn of created.txns) {
-        if (txn.flowType !== 'refund') continue
-        const entryId = `e_${txn.id}`
-        const entry = await repo.getEntry(entryId)
-        if (entry !== null) await repo.updateEntry(entryId, { refundOf })
-      }
+    for (const txn of created.txns) {
+      if (txn.flowType !== 'refund') continue
+      await linkRefund(repo, `e_${txn.id}`, refundOf)
     }
   }
 

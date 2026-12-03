@@ -11619,6 +11619,19 @@ body.is-mobile .bz-seg button {
   font-size: 13.5px;
 }
 
+/* 手机上的方向筛选有 7 项，一行放不下：允许横滑，别把最后一项裁掉 */
+body.is-mobile .bz-toolbar .bz-seg {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: none;
+}
+
+body.is-mobile .bz-toolbar .bz-seg::-webkit-scrollbar {
+  display: none;
+}
+
 body.is-mobile .bz-period .bz-seg button {
   height: 34px;
   font-size: 14px;

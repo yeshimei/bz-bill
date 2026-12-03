@@ -9,6 +9,7 @@ import {
 import type { ChangeRecord, Decision, Entry, ReviewTier, Rule, Txn } from '../core/model/types'
 import { commitDecisions } from '../core/pipeline/commit'
 import type { ImportResult } from '../core/pipeline/index'
+import { linkRefund } from '../core/refund/link'
 import { applyChanges } from '../core/change/apply'
 import { canSubmit, groupByMerchant, tierOf } from '../core/review/index'
 import type { MerchantGroup } from '../core/review/index'
@@ -1399,11 +1400,7 @@ export class ReviewPane extends Pane {
     for (const [txnId, expenseId] of this.refundLinks) {
       const txn = byId.get(txnId)
       if (txn === undefined || txn.flowType !== 'refund') continue
-      const target = await this.plugin.repo.getEntry(expenseId)
-      if (target === null || target.flowType !== 'expense') continue
-      const entryId = `e_${txn.id}`
-      const entry = await this.plugin.repo.getEntry(entryId)
-      if (entry !== null) await this.plugin.repo.updateEntry(entryId, { refundOf: expenseId })
+      await linkRefund(this.plugin.repo, `e_${txn.id}`, expenseId)
     }
     this.refundLinks.clear()
   }

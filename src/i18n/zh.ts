@@ -371,6 +371,7 @@ export const ZH = {
   'bills.day.refunded': '已全额退款',
   'bills.dim.dayLabel': '{year} 年 {month} 月 {day} 日',
   'bills.head.ledeDaily': '按有支出的日子算日均 {avg} 元；收入 {income} 元，结余 {balance} 元。',
+  'bills.head.refundNote': '原支出 {gross} 元，退款冲减 {refund} 元。',
   'bills.dayIncome': '收入 {amount}',
   // ── 账单页（日 / 月 / 年视图）────────────────────────────
   'bills.dim.day': '日',
@@ -408,6 +409,7 @@ export const ZH = {
   'bills.head.titleMonth': '这个月',
   'bills.head.titleYear': '这一年',
   'bills.head.spentAccent': '花了 {amount}。',
+  'bills.head.refundAccent': '退回来 {amount}。',
   'bills.head.emptyDesc2': '先在审核页导入账单并确认入库。导进来的每一笔都可以在这里按日、按月、按年翻。',
   'bills.head.emptyLede2': '导入一次账单之后，这里按日、按月、按年都能翻，收入、支出、退款各自归位。',
   'bills.filter.clear': '清除',

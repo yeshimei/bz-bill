@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildBillUnits } from '../src/core/refund/units'
+import { buildBillUnits, selectBillUnits, unitDate, unitEntries } from '../src/core/refund/units'
 import type { Entry } from '../src/core/model/types'
 
 function entry(id: string, overrides: Partial<Entry> = {}): Entry {
@@ -86,5 +86,73 @@ describe('buildBillUnits', () => {
     expect(units).toHaveLength(1)
     expect(units[0]?.kind).toBe('expense')
     if (units[0]?.kind === 'expense') expect(units[0].refunds).toEqual([])
+  })
+})
+
+describe('unitEntries / unitDate', () => {
+  it('支出单元展开为父行加退款，日期跟着父行走', () => {
+    const units = buildBillUnits([
+      entry('e1', { date: '2026-11-06', occurredAt: '2026-11-06T12:00:00+08:00' }),
+      refund('r1', {
+        refundOf: 'e1',
+        date: '2026-11-10',
+        occurredAt: '2026-11-10T12:00:00+08:00',
+      }),
+    ])
+
+    const unit = units[0]
+    expect(unit).toBeDefined()
+    if (unit === undefined) return
+    expect(unitEntries(unit).map((item) => item.id)).toEqual(['e1', 'r1'])
+    expect(unitDate(unit)).toBe('2026-11-06')
+  })
+
+  it('未匹配退款用自己的日期', () => {
+    const units = buildBillUnits([refund('r1', { date: '2026-11-04' })])
+    const unit = units[0]
+    expect(unit).toBeDefined()
+    if (unit === undefined) return
+    expect(unitDate(unit)).toBe('2026-11-04')
+  })
+})
+
+describe('selectBillUnits', () => {
+  const units = buildBillUnits([
+    entry('e1', { date: '2026-11-06' }),
+    refund('r1', { refundOf: 'e1', date: '2026-11-10' }),
+    entry('i1', { flowType: 'income', direction: 'in', date: '2026-11-05' }),
+    entry('t1', { flowType: 'transfer', date: '2026-11-03' }),
+    refund('r2', { merchant: '拼多多', merchantKey: '拼多多', date: '2026-11-04' }),
+    entry('e2', { reimbursement: 'pending', date: '2026-11-02' }),
+  ])
+
+  it('全部：所有单元都留着', () => {
+    expect(selectBillUnits(units, 'all')).toHaveLength(5)
+  })
+
+  it('支出：只留支出单元，退款子行仍挂在里面', () => {
+    const picked = selectBillUnits(units, 'expense')
+    expect(picked.map((unit) => unit.kind)).toEqual(['expense', 'expense'])
+    expect(picked.some((unit) => unit.kind === 'expense' && unit.refunds.length > 0)).toBe(true)
+  })
+
+  it('退款：把挂在支出下的退款拆出来，父行不重复出现', () => {
+    const picked = selectBillUnits(units, 'refund')
+    expect(picked).toHaveLength(2)
+    expect(picked.every((unit) => unit.kind === 'refund')).toBe(true)
+    const linked = picked.find((unit) => unit.kind === 'refund' && unit.refund.id === 'r1')
+    expect(linked?.kind === 'refund' ? linked.expense?.id : undefined).toBe('e1')
+  })
+
+  it('不计收支：留转账和未匹配退款，已挂到支出的退款不重复列', () => {
+    const picked = selectBillUnits(units, 'other')
+    expect(picked.map((unit) => unit.kind).sort()).toEqual(['refund', 'transfer'])
+    expect(picked.some((unit) => unit.kind === 'refund' && unit.refund.id === 'r2')).toBe(true)
+  })
+
+  it('待报销：只留待报销的支出', () => {
+    const picked = selectBillUnits(units, 'reimburse')
+    expect(picked).toHaveLength(1)
+    expect(picked[0]?.kind === 'expense' ? picked[0].expense.id : '').toBe('e2')
   })
 })

@@ -17,6 +17,63 @@ export type BillUnit =
   | { kind: 'income'; income: Entry }
   | { kind: 'transfer'; transfer: Entry }
 
+/** 列表方向筛选；`ignored` 走「已忽略」那条独立路径，不在这里 */
+export type BillUnitFilter = 'all' | 'expense' | 'income' | 'refund' | 'other' | 'reimburse'
+
+/** 单元里包含的全部账目：支出单元带它的退款子行 */
+export function unitEntries(unit: BillUnit): Entry[] {
+  if (unit.kind === 'expense') return [unit.expense, ...unit.refunds]
+  if (unit.kind === 'refund') return [unit.refund]
+  if (unit.kind === 'income') return [unit.income]
+  return [unit.transfer]
+}
+
+/** 单元落在哪一天：支出跟着父行走，未匹配退款用自己的日期 */
+export function unitDate(unit: BillUnit): string {
+  if (unit.kind === 'expense') return unit.expense.date
+  if (unit.kind === 'refund') return unit.refund.date
+  if (unit.kind === 'income') return unit.income.date
+  return unit.transfer.date
+}
+
+function matchesFilter(unit: BillUnit, filter: BillUnitFilter): boolean {
+  switch (filter) {
+    case 'all':
+      return true
+    case 'expense':
+      return unit.kind === 'expense'
+    case 'income':
+      return unit.kind === 'income'
+    case 'refund':
+      return unit.kind === 'refund' || (unit.kind === 'expense' && unit.refunds.length > 0)
+    case 'other':
+      return unit.kind === 'transfer' || unit.kind === 'refund'
+    case 'reimburse':
+      return unit.kind === 'expense' && unit.expense.reimbursement === 'pending'
+  }
+}
+
+/**
+ * 方向筛选。
+ *
+ * 「退款」栏把已挂在支出下的退款拆出来单独看，父行不重复出现；
+ * 其余栏保持单元原样，支出单元里的退款子行跟着父行。
+ */
+export function selectBillUnits(units: BillUnit[], filter: BillUnitFilter): BillUnit[] {
+  const kept = units.filter((unit) => matchesFilter(unit, filter))
+  if (filter !== 'refund') return kept
+
+  const out: BillUnit[] = []
+  for (const unit of kept) {
+    if (unit.kind === 'expense') {
+      for (const refund of unit.refunds) out.push({ kind: 'refund', refund, expense: unit.expense })
+    } else if (unit.kind === 'refund') {
+      out.push(unit)
+    }
+  }
+  return out.sort((a, b) => primaryAt(b).localeCompare(primaryAt(a)))
+}
+
 function primaryAt(unit: BillUnit): string {
   if (unit.kind === 'expense') return unit.expense.occurredAt
   if (unit.kind === 'refund') return unit.refund.occurredAt
@@ -24,8 +81,8 @@ function primaryAt(unit: BillUnit): string {
   return unit.transfer.occurredAt
 }
 
-export function buildBillUnits(entries: Entry[]): BillUnit[] {
-  const grouped = groupRefunds(entries)
+export function buildBillUnits(entries: Entry[], allEntries: Entry[] = entries): BillUnit[] {
+  const grouped = groupRefunds(entries, allEntries)
   const units: BillUnit[] = []
 
   for (const entry of entries) {
@@ -42,9 +99,14 @@ export function buildBillUnits(entries: Entry[]): BillUnit[] {
     }
   }
 
-  // 已配对的退款挂在支出下面，只有配不上的才单独成行
+  // 已配对的退款挂在支出下面，只有配不上的才单独成行；
+  // 跨月的退款虽然父行不在本段，也把父行带上，用来写「冲销哪笔」
   for (const refund of grouped.unpaired) {
-    units.push({ kind: 'refund', refund, expense: null })
+    units.push({
+      kind: 'refund',
+      refund,
+      expense: grouped.externalParents.get(refund.id) ?? null,
+    })
   }
 
   return units.sort((a, b) => primaryAt(b).localeCompare(primaryAt(a)))

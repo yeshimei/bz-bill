@@ -73,4 +73,24 @@ describe('手动录入退款挂接', () => {
     const refund = (await entriesOf(repo)).find((entry) => entry.flowType === 'refund')
     expect(refund?.refundOf).toBeUndefined()
   })
+
+  it('退款合计超过原额时不写关联，避免父行算出负净额', async () => {
+    const repo = new MemoryRepo()
+    await importManualEntry(expenseInput({ amount: '100' }), repo)
+    const expense = (await entriesOf(repo))[0]
+    expect(expense).toBeDefined()
+
+    await importManualEntry(
+      refundInput({ amount: '80', refundOf: expense?.id }),
+      repo,
+    )
+    await importManualEntry(
+      refundInput({ date: '2026-11-06', amount: '30', refundOf: expense?.id }),
+      repo,
+    )
+
+    const refunds = (await entriesOf(repo)).filter((entry) => entry.flowType === 'refund')
+    const second = refunds.find((entry) => entry.amountCents === 3000)
+    expect(second?.refundOf).toBeUndefined()
+  })
 })

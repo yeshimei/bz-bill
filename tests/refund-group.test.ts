@@ -104,4 +104,19 @@ describe('groupRefunds', () => {
 
     expect(grouped.groups.get('e1')?.refunds.map((item) => item.id)).toEqual(['r1', 'r2'])
   })
+
+  it('退款指向的支出在别的月份时，仍能带出父行信息', () => {
+    const expense = entry('e1', { date: '2026-11-28', occurredAt: '2026-11-28T12:00:00+08:00' })
+    const r1 = refund('r1', {
+      refundOf: 'e1',
+      date: '2026-12-03',
+      occurredAt: '2026-12-03T12:00:00+08:00',
+    })
+
+    // 本月只传退款，父行在另一段：不挂组，但要能查到冲的是哪笔
+    const grouped = groupRefunds([r1], [expense, r1])
+    expect(grouped.groups.size).toBe(0)
+    expect(grouped.unpaired.map((item) => item.id)).toEqual(['r1'])
+    expect(grouped.externalParents.get('r1')?.id).toBe('e1')
+  })
 })

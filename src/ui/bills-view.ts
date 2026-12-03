@@ -19,7 +19,14 @@ import {
 } from '../core/ledger/stats'
 import type { MonthBucket, Totals } from '../core/ledger/stats'
 import type { DroppedRecord, Entry, FlowType } from '../core/model/types'
-import { buildBillUnits, type BillUnit } from '../core/refund/units'
+import {
+  buildBillUnits,
+  selectBillUnits,
+  unitDate,
+  unitEntries,
+  type BillUnit,
+  type BillUnitFilter,
+} from '../core/refund/units'
 import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
 import { restoreDroppedRecords } from '../core/review/restore'
 import { renderIgnoredList } from './ignored-list'
@@ -104,14 +111,6 @@ function weekNameOf(date: string): string {
   return weekNames()[new Date(year ?? 2000, (month ?? 1) - 1, day ?? 1).getDay()] ?? ''
 }
 
-/** 单元落在哪一天：支出跟着父行走，未匹配退款用自己的日期 */
-function unitDate(unit: BillUnit): string {
-  if (unit.kind === 'expense') return unit.expense.date
-  if (unit.kind === 'refund') return unit.refund.date
-  if (unit.kind === 'income') return unit.income.date
-  return unit.transfer.date
-}
-
 /** 天小计：净支出 / 净退款 / 全额退款 / 收入，和列表里的行对得上 */
 function dayTotalText(totals: Totals): string {
   if (totals.netExpenseCents > 0) {
@@ -130,6 +129,8 @@ export class BillsPane extends Pane {
   /** 当前页容器与期间数据：搜索/筛选变化时只重绘列表部分，保住输入框焦点 */
   private page: HTMLElement | null = null
   private periodEntries: Entry[] = []
+  /** 全账本：跨月退款要靠它在展示段外找到父行 */
+  private allEntries: Entry[] = []
   /** 已忽略记录（「已忽略」栏用，搜索时局部重绘靠它；不按期间裁剪） */
   private allDropped: DroppedRecord[] = []
   private keyword = ''
@@ -237,6 +238,7 @@ export class BillsPane extends Pane {
     )
     this.page = page
     this.periodEntries = periodEntries
+    this.allEntries = entries
 
     this.renderHead(page, periodEntries, entries.length)
     // 期间行和右侧的导出/月报/分析挤一行；分类筛选条挂在搜索栏下面，
@@ -398,7 +400,19 @@ export class BillsPane extends Pane {
 
     const totals = totalsOf(periodEntries)
     const activeDays = Math.max(1, totals.activeDays)
-    const avg = Math.round(totals.netExpenseCents / activeDays)
+    const avg = Math.round(Math.abs(totals.netExpenseCents) / activeDays)
+    // 只有退款没有支出的月份，净额是负的：标题要写「退回来」，
+    // 写成「花了 -500.00」会让人以为账算错了
+    const refundMonth = totals.netExpenseCents < 0
+    // 月头只写净额会让人以为「这个月就花了这么多」：把原支出和退款冲减一起列出来
+    const refundNote =
+      totals.refundCents > 0
+        ? // 英文句号后要空格，中文「元。」后面直接接
+          `${locale() === 'zh' ? '' : ' '}${t('bills.head.refundNote', {
+            gross: formatCents(totals.expenseCents),
+            refund: formatCents(totals.refundCents),
+          })}`
+        : ''
     const titleBase =
       this.dim === 'day'
         ? t('bills.head.titleDay')
@@ -411,12 +425,15 @@ export class BillsPane extends Pane {
     pageHead(page, {
       eyebrow: t('bills.dim.allLabel', { n: total, period: periodLabel(this.dim, this.anchor) }),
       title,
-      accent: t('bills.head.spentAccent', { amount: signedCents(totals.netExpenseCents) }),
-      lede: t('bills.head.ledeDaily', {
-        avg: formatCents(avg),
-        income: formatCents(totals.incomeCents),
-        balance: signedCents(totals.balanceCents),
-      }),
+      accent: refundMonth
+        ? t('bills.head.refundAccent', { amount: formatCents(-totals.netExpenseCents) })
+        : t('bills.head.spentAccent', { amount: signedCents(totals.netExpenseCents) }),
+      lede:
+        t('bills.head.ledeDaily', {
+          avg: formatCents(avg),
+          income: formatCents(totals.incomeCents),
+          balance: signedCents(totals.balanceCents),
+        }) + refundNote,
     })
   }
 
@@ -753,7 +770,7 @@ export class BillsPane extends Pane {
     if (this.categoryFilter === null) return
 
     const bar = page.createDiv({ cls: 'bz-filter-bar' })
-    const n = this.currentUnits(periodEntries).flatMap((unit) => this.unitEntries(unit)).length
+    const n = this.currentUnits(periodEntries).flatMap(unitEntries).length
     const label =
       this.categoryFilter === 'income'
         ? t('settings.categories.kind.income')
@@ -838,52 +855,13 @@ export class BillsPane extends Pane {
     return entry.categoryId === this.categoryFilter
   }
 
-  private unitEntries(unit: BillUnit): Entry[] {
-    if (unit.kind === 'expense') return [unit.expense, ...unit.refunds]
-    if (unit.kind === 'refund') return [unit.refund]
-    if (unit.kind === 'income') return [unit.income]
-    return [unit.transfer]
-  }
-
-  /**
-   * 方向筛选按「单元」判断：搜索或分类只要命中父行或任一退款子行，
-   * 整组都留下——否则搜退款商户时父行会被筛掉，子行就悬空了。
-   */
-  private unitMatches(unit: BillUnit): boolean {
-    if (!this.unitEntries(unit).some((entry) => this.entryPassesFilters(entry))) return false
-    switch (this.filter) {
-      case 'all':
-        return true
-      case 'expense':
-        return unit.kind === 'expense'
-      case 'income':
-        return unit.kind === 'income'
-      case 'refund':
-        return unit.kind === 'refund' || (unit.kind === 'expense' && unit.refunds.length > 0)
-      case 'other':
-        return unit.kind === 'transfer' || unit.kind === 'refund'
-      case 'reimburse':
-        return unit.kind === 'expense' && unit.expense.reimbursement === 'pending'
-      default:
-        return false
-    }
-  }
-
   /** 当前区间 + 分类 + 方向 + 搜索之后的展示单元，按主条目时间倒序 */
   private currentUnits(periodEntries: Entry[]): BillUnit[] {
-    const units = buildBillUnits(periodEntries).filter((unit) => this.unitMatches(unit))
-    if (this.filter !== 'refund') return units
-
-    // 「退款」栏：把已挂在支出下的退款拆出来单独看，父行不重复出现
-    const out: BillUnit[] = []
-    for (const unit of units) {
-      if (unit.kind === 'expense') {
-        for (const refund of unit.refunds) out.push({ kind: 'refund', refund, expense: unit.expense })
-      } else if (unit.kind === 'refund') {
-        out.push(unit)
-      }
-    }
-    return out.sort((a, b) => unitDate(b).localeCompare(unitDate(a)))
+    const units = buildBillUnits(periodEntries, this.allEntries).filter((unit) =>
+      unitEntries(unit).some((entry) => this.entryPassesFilters(entry)),
+    )
+    const filter: BillUnitFilter = this.filter === 'ignored' ? 'all' : this.filter
+    return selectBillUnits(units, filter)
   }
 
   private renderList(container: HTMLElement, periodEntries: Entry[]): void {
@@ -905,10 +883,10 @@ export class BillsPane extends Pane {
     }
 
     if (this.dim === 'year') {
-      // 年视图按账目统计，不受单元聚合影响；筛选仍按关键词/分类走
+      // 年视图按账目统计：单元展开成条目，方向/关键词/分类筛选与列表同口径
       this.renderYearView(
         container,
-        periodEntries.filter((entry) => this.entryPassesFilters(entry)),
+        units.flatMap(unitEntries),
       )
       return
     }
@@ -949,7 +927,7 @@ export class BillsPane extends Pane {
     head.createSpan({ cls: 'bz-day-week', text: weekNameOf(day) })
 
     // 天小计按单元展开：父行的原额和挂在它下面的退款一起算，净额才和列表对得上
-    const totals = totalsOf(units.flatMap((unit) => this.unitEntries(unit)))
+    const totals = totalsOf(units.flatMap(unitEntries))
     head.createSpan({ cls: 'bz-day-total', text: dayTotalText(totals) })
 
     const paintUnits = (batch: readonly BillUnit[]): void => {
@@ -1367,7 +1345,7 @@ export class BillsPane extends Pane {
 
     const rows = this.currentUnits(periodEntries).flatMap((unit) =>
       // 已挂到支出下的退款跟着父行走，不单独进批量选择
-      unit.kind === 'expense' ? [unit.expense] : this.unitEntries(unit),
+      unit.kind === 'expense' ? [unit.expense] : unitEntries(unit),
     )
     const bar = page.createDiv({ cls: 'bz-batch-ops' })
     const count = bar.createSpan({ cls: 'bz-batch-count', text: t('bills.batch.selected', { n: this.selected.size }) })
@@ -1468,7 +1446,7 @@ export class BillsPane extends Pane {
               const range = rangeOf(this.dim, this.anchor)
               return entry.date >= range.from && entry.date <= range.to
             }),
-          ).flatMap((unit) => this.unitEntries(unit))
+          ).flatMap(unitEntries)
         : all
 
     if (scoped.length === 0) {
