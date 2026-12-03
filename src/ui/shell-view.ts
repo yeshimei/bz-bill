@@ -258,7 +258,7 @@ export class ShellView extends ItemView implements ShellHost {
     entryButton.type = 'button'
     entryButton.setAttribute('title', t('nav.entry'))
     svg(entryButton, ICON_PLUS)
-    entryButton.addEventListener('click', () => this.plugin.openEntryModal('screenshot'))
+    entryButton.addEventListener('click', () => this.plugin.openQuickEntry())
 
     const gearButton = actions.createEl('button', { cls: 'bz-icon-btn' })
     gearButton.type = 'button'
@@ -298,7 +298,7 @@ export class ShellView extends ItemView implements ShellHost {
       })
     }
     menuItem(t('nav.import'), ICON_IMPORT, () => this.plugin.pickFile())
-    menuItem(t('nav.entry'), ICON_PLUS, () => this.plugin.openEntryModal('screenshot'))
+    menuItem(t('nav.entry'), ICON_PLUS, () => this.plugin.openQuickEntry())
     menuItem(t('nav.settings'), ICON_GEAR, () => void this.go('settings'))
     menuItem(t('nav.close'), ICON_CLOSE, () => void this.leaf.detach())
 

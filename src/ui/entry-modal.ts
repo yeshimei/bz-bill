@@ -22,10 +22,10 @@ import { currencySymbol, currencyUnit } from '../core/ledger/currency'
 import { can } from '../license/entitlement'
 import { categoryIcon } from './category-icons'
 import { confirmAction } from './confirm-modal'
+import { entryTabNeedsUnlock, entryTabsView, type EntryTab } from './entry-gate'
 import { button, combobox, icon, type ComboHandle, type ComboOption } from './kit'
 import { trackModal } from './modal-registry'
-
-type Tab = 'screenshot' | 'manual'
+import { openUnlock } from './unlock-modal'
 
 const FLOW_OPTIONS: readonly { value: ManualFlow; labelKey: MsgKey }[] = [
   { value: 'expense', labelKey: 'entry.flow.expense' },
@@ -36,6 +36,11 @@ const FLOW_OPTIONS: readonly { value: ManualFlow; labelKey: MsgKey }[] = [
 
 /** 只接受这些图片类型，其他类型模型也不认 */
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+
+const TAB_LABELS: Record<EntryTab, MsgKey> = {
+  screenshot: 'entry.tab.screenshot',
+  manual: 'entry.tab.manual',
+}
 
 interface PickedImage {
   name: string
@@ -95,7 +100,7 @@ function categoryOptionsFor(flow: ManualFlow, categories: Category[]): ComboOpti
 
 export class EntryModal extends Modal {
   private readonly plugin: BzBillPlugin
-  private tab: Tab = 'screenshot'
+  private tab: EntryTab = 'screenshot'
   /** 点的是「截图录入」但没配 Key，自动退回手动输入：渲染时补一句原因 */
   private fellBackToManual = false
 
@@ -129,7 +134,7 @@ export class EntryModal extends Modal {
     this.closeLightbox()
   }
 
-  constructor(app: App, plugin: BzBillPlugin, tab: Tab = 'screenshot') {
+  constructor(app: App, plugin: BzBillPlugin, tab: EntryTab = 'screenshot') {
     super(app)
     this.plugin = plugin
     this.tab = tab
@@ -202,9 +207,14 @@ export class EntryModal extends Modal {
     this.merchantCombo?.setOptions(this.merchants)
   }
 
-  private switchTab(tab: Tab): void {
+  private switchTab(tab: EntryTab): void {
     if (this.tab === tab) return
-    if (tab === 'screenshot' && !can('screenshot')) return
+    // 未解锁时截图页签不切过去，直接把用户送到对照表的截图那一行；
+    // 背后的手动表单保留，关掉对照表还能接着填。
+    if (entryTabNeedsUnlock(tab, can('screenshot'))) {
+      openUnlock(this.app, 'screenshot')
+      return
+    }
     this.tab = tab
     this.render()
   }
@@ -215,25 +225,20 @@ export class EntryModal extends Modal {
 
     root.createDiv({ cls: 'bz-entry-title', text: t('entry.title') })
 
-    // 截图是高级版能力：从手动入口进来的基础版用户连 tab 都不显示，
-    // 否则点一下就能绕过 main.ts 的入口检查用上 AI 识别。
-    const screenshotAllowed = can('screenshot')
-    const showTabs = this.tab === 'screenshot' || screenshotAllowed
+    // 两个页签始终可见：截图是高级能力，但不该被藏起来。
+    // 未解锁时点截图页签会转去对照表（见 switchTab），而不是什么都不发生。
+    const tabsView = entryTabsView(this.tab, can('screenshot'))
     const tabs = root.createDiv({ cls: 'bz-entry-tabs' })
-    if (showTabs) {
-      const shot = tabs.createEl('button', {
-        cls: `bz-entry-tab${this.tab === 'screenshot' ? ' is-active' : ''}`,
-        text: t('entry.tab.screenshot'),
+    for (const tab of tabsView.tabs) {
+      const locked = tabsView.locked.includes(tab)
+      const buttonEl = tabs.createEl('button', {
+        cls: `bz-entry-tab${tab === tabsView.active ? ' is-active' : ''}`,
       })
-      shot.type = 'button'
-      shot.addEventListener('click', () => this.switchTab('screenshot'))
+      buttonEl.type = 'button'
+      buttonEl.createSpan({ text: t(TAB_LABELS[tab]) })
+      if (locked) buttonEl.createSpan({ cls: 'bz-tab-pro', text: t('plan.col.pro') })
+      buttonEl.addEventListener('click', () => this.switchTab(tab))
     }
-    const manual = tabs.createEl('button', {
-      cls: `bz-entry-tab${this.tab === 'manual' ? ' is-active' : ''}`,
-      text: t('entry.tab.manual'),
-    })
-    manual.type = 'button'
-    manual.addEventListener('click', () => this.switchTab('manual'))
 
     if (this.tab === 'manual' && this.fellBackToManual) {
       root.createDiv({ cls: 'bz-shot-warn', text: t('entry.noKeyFallback') })

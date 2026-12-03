@@ -2064,6 +2064,9 @@ button.bz-btn:active {
    一旦 padding 失效，选中的下划线就会压在文字上 */
 .bz-entry .bz-entry-tab {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: auto;
   padding: 0 0 11px;
   border: 0;
@@ -2081,6 +2084,18 @@ button.bz-btn:active {
 .bz-entry-tab:hover {
   color: var(--bz-ink);
   background: transparent;
+}
+
+/* 未解锁的截图页签：页签照常可点，用一枚小标说明它属于高级版 */
+.bz-entry-tab .bz-tab-pro {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--bz-accent-soft);
+  color: var(--bz-accent);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
 }
 
 .bz-entry-tab.is-active {
@@ -9926,6 +9941,26 @@ button.bz-year-month-enter {
 .bz-plan-row.is-cap {
   background: color-mix(in srgb, var(--bz-accent) 10%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bz-accent) 38%, transparent);
+}
+
+/* 打开对照表时被拦下的那一行会滚到中间；轻闪一次，把视线带过去 */
+.bz-plan-row.is-cap.is-reveal {
+  animation: bz-plan-cap-reveal 1.1s ease-out;
+}
+
+@keyframes bz-plan-cap-reveal {
+  0% {
+    background: color-mix(in srgb, var(--bz-accent) 28%, transparent);
+  }
+  100% {
+    background: color-mix(in srgb, var(--bz-accent) 10%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bz-plan-row.is-cap.is-reveal {
+    animation: none;
+  }
 }
 
 .bz-plan-row.is-cap > .bz-plan-name {

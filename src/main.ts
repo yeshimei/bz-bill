@@ -72,6 +72,7 @@ import { createRevokedHttp } from './platform/license-http'
 import { refreshChangelog, currentAnnouncement } from './data/changelog'
 import { refreshPatrons } from './data/patrons'
 import { EntryModal } from './ui/entry-modal'
+import { quickEntryTab, type EntryTab } from './ui/entry-gate'
 import { ImportPreviewModal, type ImportChoice } from './ui/import-preview-modal'
 import type { PaneId } from './ui/pane'
 import { DEFAULT_SETTINGS, normalizeSettings, type BzBillSettings } from './ui/settings-tab'
@@ -251,8 +252,8 @@ export default class BzBillPlugin extends Plugin {
       void this.openPane('home')
     })
     this.addRibbonIcon('plus-circle', t('ribbon.entry'), () => {
-      // 记一笔默认落在截图识别，手动输入是次要入口
-      this.openEntryModal('screenshot')
+      // 通用「记一笔」：没解锁的人先看手动表单，别一上来就被付费页拦住
+      this.openQuickEntry()
     })
 
     this.addCommand({
@@ -739,9 +740,19 @@ export default class BzBillPlugin extends Plugin {
   // 手动 / 截图录入
   // ============================================================
 
-  openEntryModal(tab: 'manual' | 'screenshot'): void {
+  /**
+   * 通用「记一笔」：解锁截图的人仍落在截图识别，没解锁的人先给手动表单。
+   *
+   * 截图页签仍留在录入弹窗里；用户点它时弹窗会自己转去对照表，
+   * 而不是在入口处直接甩一张付费页。
+   */
+  openQuickEntry(): void {
+    this.openEntryModal(quickEntryTab(can('screenshot')))
+  }
+
+  openEntryModal(tab: EntryTab): void {
     // 截图识别是高级版能力（设计 §25.5）；手动录入始终免费。
-    // 拦在入口而不是弹窗内部：基础版用户点开就看到对照表，不必先填一半再被挡。
+    // 明确点「截图识别」的人仍直接看对照表，不必先填一半再被挡。
     if (tab === 'screenshot' && !can('screenshot')) {
       openUnlock(this.app, 'screenshot')
       return

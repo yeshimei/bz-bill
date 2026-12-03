@@ -19,6 +19,7 @@ import { t, type MsgKey } from '../i18n/strings'
 import { isPaid } from '../license/entitlement'
 import { PLAN_GROUPS, PLAN_NOTES, PLAN_TABLE, planTotals, type PlanCell } from '../license/plan'
 import { button } from './kit'
+import { centeredScrollTop } from './scroll-reveal'
 
 /** 行名 / 组名的 i18n 键由数据里的 key 拼出来，这里是唯一需要 cast 的地方 */
 function msg(key: string): string {
@@ -84,6 +85,7 @@ export class UnlockModal extends Modal {
     proHead.createDiv({ cls: 'bz-plan-col-sub', text: t('plan.col.pro.sub') })
 
     const byKey = new Map(PLAN_TABLE.map((row) => [row.key, row]))
+    let hotRowEl: HTMLElement | null = null
 
     for (const group of PLAN_GROUPS) {
       const groupRow = plan.createDiv({ cls: 'bz-plan-row is-group' })
@@ -97,6 +99,7 @@ export class UnlockModal extends Modal {
         if (row === undefined) continue
         const hot = this.cap !== undefined && row.key === this.cap
         const rowEl = plan.createDiv({ cls: `bz-plan-row${hot ? ' is-cap' : ''}` })
+        if (hot) hotRowEl = rowEl
 
         const name = rowEl.createDiv({ cls: 'bz-plan-name' })
         name.createSpan({ text: msg(`plan.row.${row.key}`) })
@@ -140,6 +143,26 @@ export class UnlockModal extends Modal {
         openExternalUrl(purchaseUrl())
         this.close()
       },
+    })
+
+    if (hotRowEl !== null) this.revealRow(body, hotRowEl)
+  }
+
+  /** 被拦下的行滚到容器中间，并轻闪一次，让用户一眼看到自己点的是哪一项 */
+  private revealRow(body: HTMLElement, row: HTMLElement): void {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (body.clientHeight <= 0) return
+        const bodyRect = body.getBoundingClientRect()
+        const rowRect = row.getBoundingClientRect()
+        const rowTop = rowRect.top - bodyRect.top + body.scrollTop
+        const top = centeredScrollTop(rowTop, rowRect.height, body.clientHeight, body.scrollHeight)
+        const reduce =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        body.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' })
+        row.addClass('is-reveal')
+      })
     })
   }
 
