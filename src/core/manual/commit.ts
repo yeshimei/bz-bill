@@ -112,5 +112,22 @@ export async function importManualEntry(
   }))
 
   const result = await commitDecisions(created.txns, decisions, repo)
+
+  // 用户明确指定了原账单：写到新入库的退款条目上。
+  // 自动配对会跳过已有 refundOf 的退款，不会覆盖这个选择；
+  // 指向的不是支出就不写，避免把退款挂到收入或转账上。
+  const refundOf = (input.refundOf ?? '').trim()
+  if (refundOf !== '') {
+    const target = await repo.getEntry(refundOf)
+    if (target !== null && target.flowType === 'expense') {
+      for (const txn of created.txns) {
+        if (txn.flowType !== 'refund') continue
+        const entryId = `e_${txn.id}`
+        const entry = await repo.getEntry(entryId)
+        if (entry !== null) await repo.updateEntry(entryId, { refundOf })
+      }
+    }
+  }
+
   return { ...result, duplicate: false }
 }

@@ -34,6 +34,13 @@ export interface ManualEntryInput {
   /** 用户主动选的分类；不填则由规则/词典自动判断 */
   categoryId?: string
   subCategoryId?: string
+  /**
+   * 退款挂到哪笔支出（Entry id）。
+   *
+   * 只在 `flow === 'refund'` 时有意义；不填则由 `pairRefunds` 的确定性规则
+   * 自动找（同商户、30 天内、退款合计不超原额）。
+   */
+  refundOf?: string
 }
 
 export interface ManualValidation {

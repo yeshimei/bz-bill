@@ -13,13 +13,13 @@ import {
 import type { PeriodAnchor, PeriodDim } from '../core/ledger/period'
 import {
   categoryBuckets,
-  filterByCategory,
   monthBuckets,
   totalsOf,
   yearsOf,
 } from '../core/ledger/stats'
-import type { MonthBucket } from '../core/ledger/stats'
+import type { MonthBucket, Totals } from '../core/ledger/stats'
 import type { DroppedRecord, Entry, FlowType } from '../core/model/types'
+import { buildBillUnits, type BillUnit } from '../core/refund/units'
 import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
 import { restoreDroppedRecords } from '../core/review/restore'
 import { renderIgnoredList } from './ignored-list'
@@ -44,12 +44,13 @@ import { button, createPage, emptyState, icon, pageHead } from './kit'
 import type { IconName } from './kit'
 import { Pane, type ShellHost } from './pane'
 
-type FlowFilter = 'all' | 'expense' | 'income' | 'other' | 'reimburse' | 'ignored'
+type FlowFilter = 'all' | 'expense' | 'income' | 'refund' | 'other' | 'reimburse' | 'ignored'
 
 const FILTERS: readonly { value: FlowFilter; labelKey: MsgKey }[] = [
   { value: 'all', labelKey: 'bills.filter.all' },
   { value: 'expense', labelKey: 'settings.categories.kind.expense' },
   { value: 'income', labelKey: 'settings.categories.kind.income' },
+  { value: 'refund', labelKey: 'bills.filter.refund' },
   { value: 'other', labelKey: 'bills.filter.other' },
   { value: 'reimburse', labelKey: 'detail.reimb.pending' },
   { value: 'ignored', labelKey: 'bills.filter.ignored' },
@@ -101,6 +102,26 @@ function dayNameOf(date: string): string {
 function weekNameOf(date: string): string {
   const [year, month, day] = date.split('-').map(Number)
   return weekNames()[new Date(year ?? 2000, (month ?? 1) - 1, day ?? 1).getDay()] ?? ''
+}
+
+/** 单元落在哪一天：支出跟着父行走，未匹配退款用自己的日期 */
+function unitDate(unit: BillUnit): string {
+  if (unit.kind === 'expense') return unit.expense.date
+  if (unit.kind === 'refund') return unit.refund.date
+  if (unit.kind === 'income') return unit.income.date
+  return unit.transfer.date
+}
+
+/** 天小计：净支出 / 净退款 / 全额退款 / 收入，和列表里的行对得上 */
+function dayTotalText(totals: Totals): string {
+  if (totals.netExpenseCents > 0) {
+    return t('bills.dayNet', { amount: formatCents(totals.netExpenseCents) })
+  }
+  if (totals.netExpenseCents < 0) {
+    return t('bills.day.refund', { amount: formatCents(-totals.netExpenseCents) })
+  }
+  if (totals.refundCents > 0) return t('bills.day.refunded')
+  return t('bills.dayIncome', { amount: formatCents(totals.incomeCents) })
 }
 
 export class BillsPane extends Pane {
@@ -732,14 +753,14 @@ export class BillsPane extends Pane {
     if (this.categoryFilter === null) return
 
     const bar = page.createDiv({ cls: 'bz-filter-bar' })
-    const rows = this.currentRows(periodEntries)
+    const n = this.currentUnits(periodEntries).flatMap((unit) => this.unitEntries(unit)).length
     const label =
       this.categoryFilter === 'income'
         ? t('settings.categories.kind.income')
         : this.plugin.categoryById(this.categoryFilter)?.name ?? t('bills.month.other')
     bar.createSpan({
       cls: 'bz-filter-text',
-      text: t('bills.filter.only', { period: periodLabel(this.dim, this.anchor), label, n: rows.length }),
+      text: t('bills.filter.only', { period: periodLabel(this.dim, this.anchor), label, n }),
     })
 
     button(bar, {
@@ -801,7 +822,8 @@ export class BillsPane extends Pane {
   // 列表
   // ============================================================
 
-  private matches(entry: Entry): boolean {
+  /** 单条账目是否命中关键词与分类筛选（方向筛选在单元级判断） */
+  private entryPassesFilters(entry: Entry): boolean {
     const keyword = this.keyword.trim().toLowerCase()
     if (keyword !== '') {
       // 搜索框承诺「商户、备注、金额」，就真的把金额和日期也算进去：
@@ -811,28 +833,66 @@ export class BillsPane extends Pane {
         `${entry.date} ${formatCents(entry.amountCents)} ${entry.amountCents / 100}`
       if (!haystack.toLowerCase().includes(keyword)) return false
     }
-    if (this.filter === 'all') return true
-    if (this.filter === 'expense') return entry.flowType === 'expense'
-    if (this.filter === 'income') return entry.flowType === 'income'
-    if (this.filter === 'reimburse') return entry.reimbursement === 'pending'
-    return entry.flowType === 'refund' || entry.flowType === 'transfer'
+    if (this.categoryFilter === null) return true
+    if (this.categoryFilter === 'income') return entry.flowType === 'income'
+    return entry.categoryId === this.categoryFilter
   }
 
-  /** 当前区间 + 分类 + 方向 + 搜索之后的账目，按时间倒序 */
-  private currentRows(periodEntries: Entry[]): Entry[] {
-    const rows = filterByCategory(periodEntries, this.categoryFilter).filter((entry) =>
-      this.matches(entry),
-    )
-    return rows.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+  private unitEntries(unit: BillUnit): Entry[] {
+    if (unit.kind === 'expense') return [unit.expense, ...unit.refunds]
+    if (unit.kind === 'refund') return [unit.refund]
+    if (unit.kind === 'income') return [unit.income]
+    return [unit.transfer]
+  }
+
+  /**
+   * 方向筛选按「单元」判断：搜索或分类只要命中父行或任一退款子行，
+   * 整组都留下——否则搜退款商户时父行会被筛掉，子行就悬空了。
+   */
+  private unitMatches(unit: BillUnit): boolean {
+    if (!this.unitEntries(unit).some((entry) => this.entryPassesFilters(entry))) return false
+    switch (this.filter) {
+      case 'all':
+        return true
+      case 'expense':
+        return unit.kind === 'expense'
+      case 'income':
+        return unit.kind === 'income'
+      case 'refund':
+        return unit.kind === 'refund' || (unit.kind === 'expense' && unit.refunds.length > 0)
+      case 'other':
+        return unit.kind === 'transfer' || unit.kind === 'refund'
+      case 'reimburse':
+        return unit.kind === 'expense' && unit.expense.reimbursement === 'pending'
+      default:
+        return false
+    }
+  }
+
+  /** 当前区间 + 分类 + 方向 + 搜索之后的展示单元，按主条目时间倒序 */
+  private currentUnits(periodEntries: Entry[]): BillUnit[] {
+    const units = buildBillUnits(periodEntries).filter((unit) => this.unitMatches(unit))
+    if (this.filter !== 'refund') return units
+
+    // 「退款」栏：把已挂在支出下的退款拆出来单独看，父行不重复出现
+    const out: BillUnit[] = []
+    for (const unit of units) {
+      if (unit.kind === 'expense') {
+        for (const refund of unit.refunds) out.push({ kind: 'refund', refund, expense: unit.expense })
+      } else if (unit.kind === 'refund') {
+        out.push(unit)
+      }
+    }
+    return out.sort((a, b) => unitDate(b).localeCompare(unitDate(a)))
   }
 
   private renderList(container: HTMLElement, periodEntries: Entry[]): void {
     for (const auto of this.listAutos) auto.destroy()
     this.listAutos = []
     container.empty()
-    const rows = this.currentRows(periodEntries)
+    const units = this.currentUnits(periodEntries)
 
-    if (rows.length === 0) {
+    if (units.length === 0) {
       emptyState(container, {
         icon: 'search',
         title: this.categoryFilter !== null ? t('bills.empty.categoryTitle') : t('bills.empty.periodTitle'),
@@ -845,15 +905,20 @@ export class BillsPane extends Pane {
     }
 
     if (this.dim === 'year') {
-      this.renderYearView(container, rows)
+      // 年视图按账目统计，不受单元聚合影响；筛选仍按关键词/分类走
+      this.renderYearView(
+        container,
+        periodEntries.filter((entry) => this.entryPassesFilters(entry)),
+      )
       return
     }
 
-    const byDay = new Map<string, Entry[]>()
-    for (const entry of rows) {
-      const bucket = byDay.get(entry.date)
-      if (bucket) bucket.push(entry)
-      else byDay.set(entry.date, [entry])
+    const byDay = new Map<string, BillUnit[]>()
+    for (const unit of units) {
+      const day = unitDate(unit)
+      const bucket = byDay.get(day)
+      if (bucket) bucket.push(unit)
+      else byDay.set(day, [unit])
     }
 
     const days = [...byDay.keys()].sort((a, b) => b.localeCompare(a))
@@ -876,41 +941,54 @@ export class BillsPane extends Pane {
     }
   }
 
-  private renderDay(container: HTMLElement, day: string, entries: Entry[], before: HTMLElement | null = null): void {
+  private renderDay(container: HTMLElement, day: string, units: BillUnit[], before: HTMLElement | null = null): void {
     const section = container.createDiv({ cls: 'bz-day' })
     if (before) container.insertBefore(section, before)
     const head = section.createDiv({ cls: 'bz-day-head' })
     head.createSpan({ cls: 'bz-day-name', text: dayNameOf(day) })
     head.createSpan({ cls: 'bz-day-week', text: weekNameOf(day) })
 
-    const totals = totalsOf(entries)
-    const net = totals.netExpenseCents
-    head.createSpan({
-      cls: 'bz-day-total',
-      text: net !== 0
-        ? t('bills.dayNet', { amount: signedCents(net) })
-        : t('bills.dayIncome', { amount: formatCents(totals.incomeCents) }),
-    })
+    // 天小计按单元展开：父行的原额和挂在它下面的退款一起算，净额才和列表对得上
+    const totals = totalsOf(units.flatMap((unit) => this.unitEntries(unit)))
+    head.createSpan({ cls: 'bz-day-total', text: dayTotalText(totals) })
 
-    const paintEntries = (batch: readonly Entry[]): void => {
-      for (const entry of batch) this.renderBill(section, entry, sentinelEl)
+    const paintUnits = (batch: readonly BillUnit[]): void => {
+      for (const unit of batch) this.renderUnit(section, unit, sentinelEl)
     }
     let sentinelEl: HTMLElement | null = null
-    paintEntries(entries.slice(0, BILLS_BATCH))
-    if (entries.length > BILLS_BATCH) {
+    paintUnits(units.slice(0, BILLS_BATCH))
+    if (units.length > BILLS_BATCH) {
       const sentinel = section.createDiv({ cls: 'bz-auto-sentinel' })
-      this.listAutos.push(new AutoList<Entry>({
+      this.listAutos.push(new AutoList<BillUnit>({
         host: section,
         sentinel,
-        items: entries,
+        items: units,
         start: BILLS_BATCH,
         batch: BILLS_BATCH,
-        render: paintEntries,
+        render: paintUnits,
       }))
     }
   }
 
-  private renderBill(section: HTMLElement, entry: Entry, before: HTMLElement | null = null): void {
+  private renderUnit(section: HTMLElement, unit: BillUnit, before: HTMLElement | null = null): void {
+    if (unit.kind === 'expense') {
+      this.renderBill(section, unit.expense, before, unit.refunds)
+      for (const refund of unit.refunds) this.renderRefundRow(section, refund, unit.expense, before)
+      return
+    }
+    if (unit.kind === 'refund') {
+      this.renderRefundRow(section, unit.refund, unit.expense, before)
+      return
+    }
+    this.renderBill(section, unit.kind === 'income' ? unit.income : unit.transfer, before)
+  }
+
+  private renderBill(
+    section: HTMLElement,
+    entry: Entry,
+    before: HTMLElement | null = null,
+    refunds: readonly Entry[] = [],
+  ): void {
     const row = section.createDiv({ cls: 'bz-bill' })
     if (before) section.insertBefore(row, before)
 
@@ -940,6 +1018,16 @@ export class BillsPane extends Pane {
     const name = main.createDiv({ cls: 'bz-bill-name' })
     name.createSpan({ text: entry.merchant || t('home.noMerchant') })
     name.createSpan({ cls: 'bz-src', text: sourceName(entry.sourceRef.source) })
+    const refundSum = refunds.reduce((sum, refund) => sum + refund.amountCents, 0)
+    if (refunds.length > 0) {
+      name.createSpan({
+        cls: `bz-bill-tag${refundSum >= entry.amountCents ? ' is-done' : ' is-refund'}`,
+        text:
+          refundSum >= entry.amountCents
+            ? t('bills.refund.tagFull')
+            : t('bills.refund.tag', { amount: formatCents(refundSum) }),
+      })
+    }
 
     const sub = main.createDiv({ cls: 'bz-bill-sub' })
     sub.createSpan({ text: formatShortTime(entry.occurredAt) })
@@ -963,12 +1051,65 @@ export class BillsPane extends Pane {
       cls: `bz-bill-amount${entry.flowType === 'income' ? ' is-in' : ''}`,
     })
     amount.appendText(formatSigned(entry.amountCents, entry.flowType))
-    amount.createEl('small', { text: flowLabelOf(entry.flowType) })
+    if (refunds.length > 0) {
+      amount.createEl('small', {
+        cls: 'is-net',
+        text: t('bills.refund.net', { amount: formatCents(entry.amountCents - refundSum) }),
+      })
+    } else {
+      amount.createEl('small', { text: flowLabelOf(entry.flowType) })
+    }
 
     // 整行可点：改金额/日期/商户、删除、看截图都在详情页
     row.addClass('is-clickable')
     row.addEventListener('click', () => {
       new BillDetailModal(this.app, this.plugin, entry, () => void this.render()).open()
+    })
+  }
+
+  /**
+   * 退款子行：挂在支出下面，显示退款金额和「冲销哪笔」。
+   * 没有父行的未匹配退款也走这里，只是副标题换成提示。
+   */
+  private renderRefundRow(
+    section: HTMLElement,
+    refund: Entry,
+    parent: Entry | null,
+    before: HTMLElement | null = null,
+  ): void {
+    const row = section.createDiv({ cls: 'bz-bill is-refund' })
+    if (before) section.insertBefore(row, before)
+
+    // 子行不参与批量勾选：退款跟着父行走，单独勾一笔退款没有意义
+    row.createDiv({ cls: 'bz-refund-rail' })
+
+    const main = row.createDiv({ cls: 'bz-bill-main' })
+    const name = main.createDiv({ cls: 'bz-bill-name' })
+    name.createSpan({ text: flowLabelOf('refund') })
+    name.createSpan({ cls: 'bz-src', text: sourceName(refund.sourceRef.source) })
+
+    const sub = main.createDiv({ cls: 'bz-bill-sub' })
+    sub.createSpan({ text: formatShortTime(refund.occurredAt) })
+    sub.createSpan({ cls: 'bz-sep' })
+    if (parent === null) {
+      sub.createSpan({ cls: 'bz-bill-tag is-warn', text: t('bills.refund.unmatched') })
+    } else {
+      const full = refund.amountCents >= parent.amountCents
+      sub.createSpan({
+        text: `${full ? t('bills.refund.full') : t('bills.refund.partial')} · ${t(
+          'bills.refund.offset',
+          { date: parent.date.slice(5) },
+        )}`,
+      })
+    }
+
+    const amount = row.createDiv({ cls: 'bz-bill-amount is-in' })
+    amount.appendText(formatSigned(refund.amountCents, 'refund'))
+    amount.createEl('small', { text: flowLabelOf('refund') })
+
+    row.addClass('is-clickable')
+    row.addEventListener('click', () => {
+      new BillDetailModal(this.app, this.plugin, refund, () => void this.render()).open()
     })
   }
 
@@ -1224,7 +1365,10 @@ export class BillsPane extends Pane {
   private renderBatchOps(page: HTMLElement, periodEntries: Entry[]): void {
     if (!this.selectMode) return
 
-    const rows = this.currentRows(periodEntries)
+    const rows = this.currentUnits(periodEntries).flatMap((unit) =>
+      // 已挂到支出下的退款跟着父行走，不单独进批量选择
+      unit.kind === 'expense' ? [unit.expense] : this.unitEntries(unit),
+    )
     const bar = page.createDiv({ cls: 'bz-batch-ops' })
     const count = bar.createSpan({ cls: 'bz-batch-count', text: t('bills.batch.selected', { n: this.selected.size }) })
 
@@ -1319,12 +1463,12 @@ export class BillsPane extends Pane {
     // 想导全库就切到「全部」维度、清空搜索与分类筛选。
     const scoped =
       entries === undefined
-        ? this.currentRows(
+        ? this.currentUnits(
             all.filter((entry) => {
               const range = rangeOf(this.dim, this.anchor)
               return entry.date >= range.from && entry.date <= range.to
             }),
-          )
+          ).flatMap((unit) => this.unitEntries(unit))
         : all
 
     if (scoped.length === 0) {

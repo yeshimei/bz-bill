@@ -6,7 +6,7 @@ import {
   ruleQuotaStatus,
   type RuleQuotaStatus,
 } from '../core/classify/quota'
-import type { ChangeRecord, Decision, ReviewTier, Rule, Txn } from '../core/model/types'
+import type { ChangeRecord, Decision, Entry, ReviewTier, Rule, Txn } from '../core/model/types'
 import { commitDecisions } from '../core/pipeline/commit'
 import type { ImportResult } from '../core/pipeline/index'
 import { applyChanges } from '../core/change/apply'
@@ -144,6 +144,14 @@ export class ReviewPane extends Pane {
   private planFor: ImportResult | null = null
   private planIndex = 0
 
+  /**
+   * 审核时手动指定的退款挂接：txnId → 已入库支出 Entry id。
+   * 只在提交时写库；不落盘，切走再回来会丢，但自动配对能兜底。
+   */
+  private refundLinks = new Map<string, string>()
+  /** 可关联的支出（已入库），挂接选择器从这里取 */
+  private expenseEntries: Entry[] = []
+
   constructor(plugin: BzBillPlugin, host: ShellHost, contentEl: HTMLElement) {
     super(plugin, host, contentEl)
   }
@@ -155,7 +163,21 @@ export class ReviewPane extends Pane {
     }
     await this.reloadChanges()
     await this.reloadRules()
+    await this.reloadExpenseEntries()
     this.render()
+  }
+
+  /** 退款挂接的候选：已入库支出，按发生时间倒序取最近 200 笔 */
+  private async reloadExpenseEntries(): Promise<void> {
+    try {
+      const entries = await this.plugin.repo.listEntries()
+      this.expenseEntries = entries
+        .filter((entry) => entry.flowType === 'expense')
+        .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+        .slice(0, 200)
+    } catch {
+      this.expenseEntries = []
+    }
   }
 
   /** 规则快照。渲染是同步的，配额判定要用的条数必须在这里先读好 */
@@ -1226,6 +1248,25 @@ export class ReviewPane extends Pane {
     ].filter((part) => part !== '')
     merchant.createSpan({ text: subParts.join(' · ') })
 
+    // 退款行：允许直接指定挂到哪笔支出。不指定就走自动配对
+    if (txn.flowType === 'refund' && decision.action !== 'drop') {
+      const linkedId = this.refundLinks.get(txn.id)
+      const linked =
+        linkedId === undefined
+          ? undefined
+          : this.expenseEntries.find((entry) => entry.id === linkedId)
+      const linkBtn = merchant.createEl('button', { cls: 'bz-inline-link', type: 'button' })
+      linkBtn.setText(
+        linked === undefined
+          ? t('revi.refundLink.action')
+          : t('revi.refundLink.linked', { name: `${linked.merchant} ${linked.date.slice(5)}` }),
+      )
+      linkBtn.addEventListener('click', (event) => {
+        event.stopPropagation()
+        this.toggleRefundPicker(row, txn)
+      })
+    }
+
     const income = txn.flowType === 'income' || txn.flowType === 'refund'
     const amountEl = row.createDiv({
       cls: `bz-txn-amount${income ? ' is-in' : ''}`,
@@ -1298,6 +1339,73 @@ export class ReviewPane extends Pane {
 
     row.setAttribute('data-tier', tier)
     return row
+  }
+
+  /**
+   * 退款挂接选择器：挂在审核行下面，搜商户或金额挑一笔支出。
+   * 再点一次收起；选中后整页重绘，行上显示「已挂 …」。
+   */
+  private toggleRefundPicker(row: HTMLElement, txn: Txn): void {
+    const next = row.nextElementSibling
+    if (next !== null && next.classList.contains('bz-refund-picker')) {
+      next.remove()
+      return
+    }
+
+    const picker = createDiv({ cls: 'bz-refund-picker' })
+    row.parentElement?.insertBefore(picker, row.nextElementSibling)
+
+    const search = picker.createEl('input', { cls: 'bz-input', type: 'text' })
+    search.placeholder = t('revi.refundLink.search')
+    const list = picker.createDiv({ cls: 'bz-refund-picker-list' })
+
+    const paint = (keyword: string): void => {
+      list.empty()
+      const needle = keyword.trim().toLowerCase()
+      const rows = this.expenseEntries
+        .filter(
+          (entry) =>
+            needle === '' ||
+            `${entry.merchant} ${formatCents(entry.amountCents)}`.toLowerCase().includes(needle),
+        )
+        .slice(0, 12)
+      if (rows.length === 0) {
+        list.createDiv({ cls: 'bz-refund-picker-empty', text: t('revi.refundLink.empty') })
+        return
+      }
+      for (const entry of rows) {
+        const item = list.createEl('button', { cls: 'bz-refund-picker-item' })
+        item.type = 'button'
+        item.createSpan({ text: entry.merchant })
+        item.createSpan({
+          cls: 'bz-refund-picker-meta',
+          text: `${entry.date.slice(5)} · ${formatCents(entry.amountCents)}`,
+        })
+        item.addEventListener('click', () => {
+          this.refundLinks.set(txn.id, entry.id)
+          this.render()
+        })
+      }
+    }
+    paint('')
+    search.addEventListener('input', () => paint(search.value))
+    search.focus()
+  }
+
+  /** 把审核里指定的退款挂接写进新入库条目；指向的不是支出就跳过 */
+  private async applyRefundLinks(txns: Txn[]): Promise<void> {
+    if (this.refundLinks.size === 0) return
+    const byId = new Map(txns.map((txn) => [txn.id, txn]))
+    for (const [txnId, expenseId] of this.refundLinks) {
+      const txn = byId.get(txnId)
+      if (txn === undefined || txn.flowType !== 'refund') continue
+      const target = await this.plugin.repo.getEntry(expenseId)
+      if (target === null || target.flowType !== 'expense') continue
+      const entryId = `e_${txn.id}`
+      const entry = await this.plugin.repo.getEntry(entryId)
+      if (entry !== null) await this.plugin.repo.updateEntry(entryId, { refundOf: expenseId })
+    }
+    this.refundLinks.clear()
   }
 
   /** 分类下拉：一级分组 + 二级选项，构造一次可复用；含自定义分类 */
@@ -1415,7 +1523,11 @@ export class ReviewPane extends Pane {
 
     try {
       const committed = await commitDecisions(result.txns, decisions, this.plugin.repo)
-      if (committed.added > 0) await this.plugin.pairRefundsNow()
+      if (committed.added > 0) {
+        // 先落用户指定的挂接，再让自动配对补剩下的
+        await this.applyRefundLinks(result.txns)
+        await this.plugin.pairRefundsNow()
+      }
       // 没入库的账单独留档：账单页「已忽略」靠它搜索与恢复，判错能改回来
       const dropped = buildDroppedRecords(result.txns, decisions, new Date().toISOString())
       if (dropped.length > 0) await this.plugin.repo.putDropped(dropped)

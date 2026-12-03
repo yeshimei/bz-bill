@@ -23,6 +23,7 @@ import { can } from '../license/entitlement'
 import { categoryIcon } from './category-icons'
 import { confirmAction } from './confirm-modal'
 import { entryTabNeedsUnlock, entryTabsView, type EntryTab } from './entry-gate'
+import { formatCents } from './format'
 import { button, combobox, icon, type ComboHandle, type ComboOption } from './kit'
 import { trackModal } from './modal-registry'
 import { openUnlock } from './unlock-modal'
@@ -310,6 +311,49 @@ export class EntryModal extends Modal {
       element.value = option.value
     }
 
+    // 退款挂到哪笔：只在选「退款」时出现。不选就交给 pairRefunds 自动找
+    const refundWrap = field(t('entry.field.refundOf'), t('entry.field.refundOfHint'), true)
+    refundWrap.setCssProps({ display: 'none' })
+    let refundOfId = ''
+    let refundCandidates: Entry[] = []
+    let refundOptionsLoaded = false
+    const refundCombo = combobox(refundWrap, {
+      options: [],
+      placeholder: t('entry.placeholder.refundOf'),
+      allowCustom: false,
+      icon: 'receipt',
+      emptyText: t('entry.empty.refundOf'),
+      onChange: (value) => {
+        refundOfId = value
+        const picked = refundCandidates.find((entry) => entry.id === value)
+        // 商户为空时顺手填上原支出的商户，省得用户再敲一遍
+        if (picked !== undefined && (this.merchantCombo?.getValue() ?? '').trim() === '') {
+          this.merchantCombo?.setValue(picked.merchant)
+        }
+      },
+    })
+    // 手动清空输入时把选中的账也清掉，避免写库时挂着旧值
+    refundCombo.input.addEventListener('input', () => {
+      refundOfId = ''
+    })
+    const loadRefundOptions = (): void => {
+      if (refundOptionsLoaded) return
+      refundOptionsLoaded = true
+      void (async () => {
+        const entries = await this.plugin.repo.listEntries()
+        refundCandidates = entries
+          .filter((entry) => entry.flowType === 'expense')
+          .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+          .slice(0, 80)
+        refundCombo.setOptions(
+          refundCandidates.map((entry) => ({
+            value: entry.id,
+            label: `${entry.merchant} · ${entry.date.slice(5)} · ${currencySymbol()}${formatCents(entry.amountCents)}`,
+          })),
+        )
+      })()
+    }
+
     // 分类：一级 + 缩进的二级，带 Obsidian 原生图标；输入即可过滤
     const categoryField = field(t('entry.field.category'), t('entry.field.categoryHint'), true)
     const categoryCombo = combobox(categoryField, {
@@ -321,10 +365,12 @@ export class EntryModal extends Modal {
     })
 
     flowSelect.addEventListener('change', () => {
-      categoryCombo.setOptions(
-        categoryOptionsFor(flowSelect.value as ManualFlow, this.plugin.allCategories()),
-      )
+      const flow = flowSelect.value as ManualFlow
+      categoryCombo.setOptions(categoryOptionsFor(flow, this.plugin.allCategories()))
       categoryCombo.setValue('')
+      const needsRefund = flow === 'refund'
+      refundWrap.setCssProps({ display: needsRefund ? '' : 'none' })
+      if (needsRefund) loadRefundOptions()
     })
 
     const noteInput = field(t('entry.field.note'), t('entry.field.noteHint'), true).createEl(
@@ -373,6 +419,7 @@ export class EntryModal extends Modal {
         amount: amountInput.value.trim(),
         flow: flowSelect.value as ManualFlow,
         ...(noteInput.value.trim() === '' ? {} : { note: noteInput.value.trim() }),
+        ...(flowSelect.value === 'refund' && refundOfId !== '' ? { refundOf: refundOfId } : {}),
         ...categoryFields,
       }
 
