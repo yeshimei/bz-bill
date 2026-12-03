@@ -11,6 +11,7 @@
 
 import { t } from '../../i18n/strings'
 import { centsToYuan } from '../normalize/money'
+import { localDateString } from '../util/local-date'
 
 import { baseCentsOf } from '../ledger/currency'
 import type { Entry } from '../model/types'
@@ -160,7 +161,7 @@ function resolveRange(entries: Entry[], opts: InsightOptions): { from: string; t
     if (min === '' || date < min) min = date
     if (max === '' || date > max) max = date
   }
-  const today = (opts.now ?? new Date().toISOString()).slice(0, 10)
+  const today = (opts.now ?? localDateString()).slice(0, 10)
   return {
     from: opts.from ?? (min !== '' ? min : today),
     to: opts.to ?? (max !== '' ? max : today),
@@ -286,7 +287,7 @@ export function summarizeEntries(entries: Entry[], opts: InsightOptions = {}): I
       return item
     })
 
-  const todayMonth = (opts.now ?? new Date().toISOString()).slice(0, 7)
+  const todayMonth = (opts.now ?? localDateString()).slice(0, 7)
   const currentMonth = monthMap.get(todayMonth) ?? monthMap.get(months[months.length - 1]?.month ?? '')
   const previousMonth = monthMap.get(monthShift(currentMonth?.month ?? todayMonth, -1))
 

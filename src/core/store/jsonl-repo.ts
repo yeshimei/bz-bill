@@ -441,15 +441,17 @@ export class JsonlRepo implements Repo {
   /** 把内存里的指纹集合整体写回 `index/fingerprints.txt`（覆盖写） */
   private async writeFingerprintFile(): Promise<void> {
     const path = this.fingerprintsPath()
-    this.persistedFingerprints.clear()
     if (this.fingerprints.size === 0) {
       await this.port.remove(path)
+      this.persistedFingerprints.clear()
       return
     }
     const lines = [...this.fingerprints].sort()
-    for (const line of lines) this.persistedFingerprints.add(line)
     await this.port.mkdirp(joinPath(this.root, INDEX_DIR))
-    await this.port.writeText(path, `${lines.join('\n')}\n`)
+    // 先落盘再更新「已持久化」集合：写失败时下一次 addFingerprints 还会重试。
+    await this.writeAtomicText(path, `${lines.join('\n')}\n`)
+    this.persistedFingerprints.clear()
+    for (const line of lines) this.persistedFingerprints.add(line)
   }
 
   // -------- 批次 --------
@@ -862,13 +864,15 @@ export class JsonlRepo implements Repo {
       // 否则索引文件可能一直是空的。
       if (value === '' || this.persistedFingerprints.has(value)) continue
       this.fingerprints.add(value)
-      this.persistedFingerprints.add(value)
       fresh.push(value)
     }
     if (fresh.length === 0) return
 
     await this.port.mkdirp(joinPath(this.root, INDEX_DIR))
     await this.port.appendText(this.fingerprintsPath(), `${fresh.join('\n')}\n`)
+    // 追加成功后才记「已落盘」：append 失败时不能把内存状态当成磁盘状态，
+    // 否则下一次 addFingerprints 会跳过，索引文件永远缺这几条。
+    for (const value of fresh) this.persistedFingerprints.add(value)
   }
 
   async findByDedupKey(key: string): Promise<Entry | null> {
@@ -943,7 +947,7 @@ export class JsonlRepo implements Repo {
     if (!found) return
     // 变更记录量小（一次导入几条），整文件重写比追加更简单，也不会留下互相打架的历史
     await this.port.mkdirp(this.root)
-    await this.port.writeText(this.changesPath(), next.map((record) => toJsonLine(record)).join(''))
+    await this.writeAtomicText(this.changesPath(), next.map((record) => toJsonLine(record)).join(''))
   }
 
   // -------- 预算 --------
@@ -981,7 +985,7 @@ export class JsonlRepo implements Repo {
   async deleteRule(id: string): Promise<void> {
     const remaining = (await this.listRules()).filter((rule) => rule.id !== id)
     await this.port.mkdirp(this.root)
-    await this.port.writeText(this.rulesPath(), remaining.map((rule) => toJsonLine(rule)).join(''))
+    await this.writeAtomicText(this.rulesPath(), remaining.map((rule) => toJsonLine(rule)).join(''))
   }
 
   async listCategories(): Promise<Category[]> {

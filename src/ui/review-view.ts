@@ -470,6 +470,10 @@ export class ReviewPane extends Pane {
   }
 
   private async runAiReview(buttonEl: HTMLButtonElement): Promise<void> {
+    if (this.plugin.isAiRunning) {
+      new Notice(t('revi.notice.aiBusy'))
+      return
+    }
     buttonEl.disabled = true
     buttonEl.setText(t('revi.ai.reviewing'))
     try {
@@ -880,6 +884,10 @@ export class ReviewPane extends Pane {
   }
 
   private async runAi(buttonEl: HTMLButtonElement): Promise<void> {
+    if (this.plugin.isAiRunning) {
+      new Notice(t('revi.notice.aiBusy'))
+      return
+    }
     buttonEl.disabled = true
     buttonEl.setText(t('revi.merchant.running'))
 

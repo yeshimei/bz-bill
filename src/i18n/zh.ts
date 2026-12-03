@@ -850,6 +850,7 @@ export const ZH = {
   'revi.ai.reviewing': '复核中…',
   'revi.ai.reviewingN': '复核中… {done}/{total}',
   'revi.notice.noRows': '没有可复核的行',
+  'revi.notice.aiBusy': 'AI 正在处理上一轮，请稍后再试',
   'revi.notice.aiDiff': '已标出分类分歧，逐条看过再确认',
   'revi.notice.aiFail': 'AI 复核失败：{reason}',
   'revi.batch.pending': '待审 {n} 批，当前第 {i} 批',

@@ -83,6 +83,61 @@ describe('成对退款', () => {
     expect(net).toBe(0)
   })
 
+  it('一笔退款只能救一笔同额支出，不能把两笔都留下', async () => {
+    const result = await run([
+      raw(1, wechatRow({ 交易时间: '2026-11-10 12:00:00', 交易单号: '2001' })),
+      raw(2, wechatRow({ 交易时间: '2026-11-10 12:05:00', 交易单号: '2002' })),
+      raw(
+        3,
+        wechatRow({
+          交易时间: '2026-11-10 13:00:00',
+          交易类型: '拼多多平台商户-退款',
+          '收/支': '收入',
+          交易单号: '2003',
+        }),
+      ),
+    ])
+
+    const expenseIds = new Set(
+      result.txns.filter((txn) => txn.flowType === 'expense').map((txn) => txn.id),
+    )
+    const refundIds = new Set(
+      result.txns.filter((txn) => txn.flowType === 'refund').map((txn) => txn.id),
+    )
+    const acceptedExpenses = result.decisions.filter(
+      (decision) => expenseIds.has(decision.txnId) && decision.action === 'accept',
+    )
+    const droppedExpenses = result.decisions.filter(
+      (decision) => expenseIds.has(decision.txnId) && decision.action === 'drop',
+    )
+    const acceptedRefunds = result.decisions.filter(
+      (decision) => refundIds.has(decision.txnId) && decision.action === 'accept',
+    )
+
+    expect(acceptedExpenses).toHaveLength(1)
+    expect(droppedExpenses).toHaveLength(1)
+    expect(droppedExpenses[0]?.dropReason).toBe('refunded')
+    expect(acceptedRefunds).toHaveLength(1)
+
+    // 一笔支出 + 一笔退款，净额为 0；两笔支出都留下会变成 -50。
+    const acceptedIds = new Set(
+      result.decisions
+        .filter((decision) => decision.action === 'accept')
+        .map((decision) => decision.txnId),
+    )
+    const acceptedTxns = result.txns.filter((txn) => acceptedIds.has(txn.id))
+    const net =
+      acceptedTxns.reduce(
+        (sum, txn) => sum + (txn.flowType === 'expense' ? txn.amountCents : 0),
+        0,
+      ) -
+      acceptedTxns.reduce(
+        (sum, txn) => sum + (txn.flowType === 'refund' ? txn.amountCents : 0),
+        0,
+      )
+    expect(net).toBe(0)
+  })
+
   it('只有支出行、没有退款行时仍然删掉（单边数据不变）', async () => {
     const result = await run([raw(1, wechatRow())])
     const expense = result.txns[0]

@@ -868,20 +868,29 @@ async function renderBatchHistory(
 
   host.createDiv({ cls: 'bz-set-note', text: t('settings.batches.hint') })
 
+  // 最近 8 批的入库条数：只读一遍账本再按 batchId 分组。
+  // 旧实现每批都 listEntries({ batchId })，8 批就是 8 次全库扫描。
+  const entries = await plugin.repo.listEntries()
+  if (!host.isConnected) return
+  const countByBatch = new Map<string, number>()
+  for (const entry of entries) {
+    countByBatch.set(entry.batchId, (countByBatch.get(entry.batchId) ?? 0) + 1)
+  }
+
   for (const batch of batches) {
     if (!host.isConnected) return
-    const entries = await plugin.repo.listEntries({ batchId: batch.id })
+    const stored = countByBatch.get(batch.id) ?? 0
     const row = new Setting(host)
     row.setName(batch.fileName)
     row.setDesc(
       t('settings.batches.meta', {
         time: batch.createdAt.slice(0, 16).replace('T', ' '),
         parsed: batch.stats.parsed,
-        stored: entries.length,
+        stored,
       }),
     )
 
-    if (entries.length > 0) {
+    if (stored > 0) {
       row.addButton((btn) => {
         btn.buttonEl.addClass('mod-warning')
         btn
@@ -889,7 +898,7 @@ async function renderBatchHistory(
           .onClick(async () => {
             const ok = await confirmAction(plugin.app, {
               title: t('confirm.undoBatch.title'),
-              body: t('settings.batches.undoConfirm', { file: batch.fileName, n: entries.length }),
+              body: t('settings.batches.undoConfirm', { file: batch.fileName, n: stored }),
               confirmLabel: t('confirm.undoBatch.ok'),
               danger: true,
               icon: 'refresh',
@@ -900,7 +909,7 @@ async function renderBatchHistory(
             // 没有来源的待审数据。
             await plugin.repo.removeBatch(batch.id)
             await plugin.removePendingImport(batch.id)
-            new Notice(t('settings.batches.undone', { n: entries.length }))
+            new Notice(t('settings.batches.undone', { n: stored }))
             await plugin.refreshViews()
             renderSettings(page, plugin)
           })
@@ -942,9 +951,13 @@ async function renderAccounts(
   }
 
   const entries = await plugin.repo.listEntries()
+  const entriesByAccount = new Map<string, typeof entries>()
   const counts = new Map<string, number>()
   for (const entry of entries) {
     counts.set(entry.fromAccountId, (counts.get(entry.fromAccountId) ?? 0) + 1)
+    const group = entriesByAccount.get(entry.fromAccountId)
+    if (group === undefined) entriesByAccount.set(entry.fromAccountId, [entry])
+    else group.push(entry)
   }
 
   host.createDiv({
@@ -958,7 +971,7 @@ async function renderAccounts(
     const main = row.createDiv({ cls: 'bz-account-main' })
     main.createSpan({ cls: 'bz-account-name', text: accountDisplayName(account) })
 
-    const balance = computeAccountBalance(entries, account)
+    const balance = computeAccountBalance(entriesByAccount.get(account.id) ?? [], account)
     const meta = t('settings.accounts.meta', {
       kind: accountKindLabel(account.kind),
       n: counts.get(account.id) ?? 0,

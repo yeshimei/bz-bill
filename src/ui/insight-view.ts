@@ -14,6 +14,7 @@ import { analyzeDeep, type DeepInsight, type MerchantDepthItem } from '../core/i
 import { detectSubscriptions } from '../core/insight/subscriptions'
 import type { SubscriptionCadence } from '../core/insight/subscriptions'
 import type { InsightRange, InsightSummary } from '../core/insight'
+import { localDateString } from '../core/util/local-date'
 import type { Entry } from '../core/model/types'
 import { t, type MsgKey } from '../i18n/strings'
 import { currencyUnit } from '../core/ledger/currency'
@@ -122,7 +123,7 @@ export class InsightPane extends Pane {
 
     const summary = summarizeEntries(all, {
       ...range,
-      now: new Date().toISOString(),
+      now: localDateString(),
       categoryNames,
     })
 
@@ -156,7 +157,7 @@ export class InsightPane extends Pane {
     const deep = can('analysisDeep')
       ? analyzeDeep(all, {
           ...range,
-          now: new Date().toISOString(),
+          now: localDateString(),
           // 用户填了就照用，留空交给 core 从收入记录里猜
           ...(payday > 0 ? { payday } : {}),
         })

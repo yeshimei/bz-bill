@@ -146,4 +146,19 @@ describe('importManualEntry 重复判定', () => {
     expect(second.added).toBe(1)
     expect(await repo.listEntries()).toHaveLength(2)
   })
+
+  it('手动转账照常入账，不被「不计收支」规则拦掉', async () => {
+    const repo = new MemoryRepo()
+    const result = await importManualEntry(
+      entry({ flow: 'transfer', merchant: '招商银行', amount: '1000' }),
+      repo,
+      { now: () => NOW },
+    )
+
+    expect(result.duplicate).toBe(false)
+    expect(result.added).toBe(1)
+    const entries = await repo.listEntries()
+    expect(entries).toHaveLength(1)
+    expect(entries[0]?.flowType).toBe('transfer')
+  })
 })

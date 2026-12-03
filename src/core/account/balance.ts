@@ -36,6 +36,13 @@ export function computeAccountBalance(
   for (const entry of entries) {
     if (entry.fromAccountId !== account.id) continue
     if (entry.date <= asOf) continue
+    // amountCents 是原币金额；外币流水没有汇率时不能按 1:1 加进本币余额。
+    // 没有 currency 的旧条目按账户币种处理，保持向后兼容。
+    const entryCurrency =
+      typeof entry.currency === 'string' && entry.currency.trim() !== ''
+        ? entry.currency.trim().toUpperCase()
+        : account.currency.toUpperCase()
+    if (entryCurrency !== account.currency.toUpperCase()) continue
 
     if (entry.flowType === 'expense') deltaCents -= entry.amountCents
     else if (entry.flowType === 'income' || entry.flowType === 'refund') {

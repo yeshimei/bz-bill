@@ -19,6 +19,7 @@ import { centsToYuan, parseAmountToCents } from '../normalize/money'
 import { parseDateTime } from '../normalize/datetime'
 import { normalizeMerchant } from '../normalize/merchant'
 import { toDataUrl } from '../util/base64'
+import { localDateString } from '../util/local-date'
 import { t } from '../../i18n/strings'
 
 import type { FlowType, RawRecord } from '../model/types'
@@ -265,7 +266,7 @@ export function parseVisionResponse(
   content: string,
   opts: { today?: string } = {},
 ): VisionParseResult {
-  const today = (opts.today ?? new Date().toISOString()).slice(0, 10)
+  const today = (opts.today ?? localDateString()).slice(0, 10)
   const warnings: string[] = []
   const drafts: VisionDraft[] = []
   const seen = new Set<string>()

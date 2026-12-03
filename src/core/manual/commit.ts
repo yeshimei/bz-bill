@@ -16,9 +16,11 @@ import { rawToTxn } from '../pipeline/to-txn'
 import { buildManualRecord } from './record'
 import { t } from '../../i18n/strings'
 
-import type { Decision, Repo } from '../model/types'
+import type { Decision, DropReason, Repo } from '../model/types'
 import type { CommitResult } from '../pipeline/commit'
 import type { ManualEntryInput } from './record'
+
+const TRANSFER_DROP_REASONS = new Set<DropReason>(['transfer', 'card_repay', 'wealth'])
 
 export interface ManualCommitResult extends CommitResult {
   /** 判定为重复 / 疑似重复，一条都没写 */
@@ -34,12 +36,23 @@ export interface ManualImportOptions {
  * 这条决策是否该拦住手录。
  *
  * - `drop`：硬重复或平台状态判死，写进去就是错账；
+ * - 用户明确选了「转账」：不计收支 / 信用卡还款 / 理财这些 drop 是导入
+ *   管线对平台账单的正常洗法，但用户这次就是要记一笔转账，不能拦；
  * - `unknown`：只有**同指纹**命中的才算重复。L3 模糊相似（带候选列表）不拦——
  *   同一个人一天买两杯咖啡、金额差一块钱，本来就该各记各的。
  */
-function blocksManualCommit(decision: Decision): boolean {
+function blocksManualCommit(decision: Decision, inputFlow: ManualEntryInput['flow']): boolean {
   if (decision.action === 'accept') return false
-  if (decision.action === 'drop') return true
+  if (decision.action === 'drop') {
+    if (
+      inputFlow === 'transfer' &&
+      decision.dropReason !== undefined &&
+      TRANSFER_DROP_REASONS.has(decision.dropReason)
+    ) {
+      return false
+    }
+    return true
+  }
   return (decision.candidates?.length ?? 0) === 0
 }
 
@@ -77,7 +90,7 @@ export async function importManualEntry(
 
   // 硬重复、指纹疑似重复、状态判死——任何一种都说明不该直接写库。
   // 用户亲手敲的金额可以信，但「这是不是同一笔」得让用户自己看。
-  if (created.decisions.some(blocksManualCommit)) {
+  if (created.decisions.some((decision) => blocksManualCommit(decision, input.flow))) {
     return { added: 0, skipped: 1, duplicate: true }
   }
 

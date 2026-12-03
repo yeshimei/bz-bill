@@ -12,6 +12,7 @@ import { getIconIds, setIcon } from 'obsidian'
 
 import { t } from '../i18n/strings'
 import { avatarColor, initialOf } from './avatar'
+import { comboReturnedValue } from './combo-value'
 import { highlightRanges } from './highlight'
 import { setSvg } from './dom'
 
@@ -365,7 +366,7 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
     options.find((option) => option.value === value)?.label ?? (spec.allowCustom === true ? value : '')
 
   const currentText = (): string =>
-    spec.allowCustom === true ? input.value.trim() : labelOf(chosen)
+    comboReturnedValue(spec.allowCustom === true, chosen, input.value)
 
   if (spec.value !== undefined) input.value = labelOf(spec.value)
 
@@ -373,6 +374,9 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
     menu.addClass('bz-hidden')
     wrap.removeClass('is-open')
     active = -1
+    // 非自定义下拉：不能把过滤词留在框里，用户会以为「餐」是已选值。
+    // 失焦 / Esc 关闭时恢复成真正的选中项。
+    if (spec.allowCustom !== true) input.value = labelOf(chosen)
     if (closeOpenCombo === close) closeOpenCombo = null
   }
 
@@ -470,7 +474,8 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
     if (menu.hasClass('bz-hidden')) open()
   })
   input.addEventListener('input', () => {
-    if (spec.allowCustom !== true) chosen = ''
+    // 非自定义下拉里输入只是过滤，不改变已选值；否则打开下拉随便打个字
+    // 再点别处，原来的分类会被空过滤词顶掉。选中由 pick() 负责。
     active = -1
     open()
     render(input.value)

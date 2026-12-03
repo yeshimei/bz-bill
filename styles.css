@@ -995,7 +995,8 @@ button.bz-btn:active {
   align-items: center;
   gap: 12px;
   padding: 10px 4px;
-  border-top: 1px solid var(--bz-line-soft);
+  border-top: 0;
+  border-radius: 10px;
   transition: background 0.14s ease;
 }
 
@@ -1398,7 +1399,8 @@ button.bz-btn:active {
   gap: 12px;
   align-items: center;
   padding: 11px 4px;
-  border-bottom: 1px solid var(--bz-line-soft);
+  border-bottom: 0;
+  border-radius: 10px;
   transition: background 0.14s ease;
 }
 
@@ -1677,7 +1679,8 @@ button.bz-btn:active {
   gap: 10px;
   align-items: center;
   padding: 9px 4px;
-  border-bottom: 1px solid var(--bz-line-soft);
+  border-bottom: 0;
+  border-radius: 8px;
   font-size: 12.5px;
 }
 
@@ -2939,15 +2942,17 @@ button.bz-combo-custom:hover {
   }
 
   .bz-txn-cat {
-    grid-column: 2 / 3;
+    grid-column: 1 / 3;
   }
 
   .bz-txn-status {
     grid-column: 3 / 4;
   }
 
+  /* 商户是这一行最重要的信息，手机端从左边顶格开始；
+     跟着金额列缩进会让整行看起来像被截断了一半。 */
   .bz-txn-merchant {
-    grid-column: 2 / 4;
+    grid-column: 1 / -1;
   }
 
   .bz-txn-amount {
@@ -4544,8 +4549,9 @@ button.bz-year-month-enter {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 0;
-  border-top: 1px solid var(--bz-line);
+  padding: 9px 4px;
+  border-top: 0;
+  border-radius: 8px;
 }
 
 .bz-change:first-of-type {
@@ -4586,8 +4592,9 @@ button.bz-year-month-enter {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--bz-line);
+  padding: 9px 4px;
+  border-bottom: 0;
+  border-radius: 8px;
   font-size: 12px;
 }
 
@@ -11267,6 +11274,49 @@ body.is-mobile .bz-page:not(.bz-chat-view) {
 body.is-mobile .bz-page-head {
   gap: 16px;
   margin-bottom: 20px;
+}
+
+/* 审核页三个入口在手机上排成两列，主操作独占一行；
+   否则「再导一份」会被挤到第二行左边，像一个没做完的按钮。 */
+body.is-mobile .bz-bill-review .bz-head-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+body.is-mobile .bz-bill-review .bz-head-actions .bz-btn {
+  justify-content: center;
+}
+
+body.is-mobile .bz-bill-review .bz-head-actions .bz-btn-ink {
+  grid-column: 1 / -1;
+}
+
+/* 分批条在手机上收成一行：导航始终露在浮层上方，商户数放不下就省略。 */
+body.is-mobile .bz-review-batches {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+body.is-mobile .bz-review-batch-text {
+  min-width: 0;
+  gap: 6px;
+}
+
+body.is-mobile .bz-review-batch-index {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* 手机端不再抢一行放「本批 100 笔 · 13 个商户」：分批条只剩
+   页码和翻页，商户数让位给底部导航。 */
+body.is-mobile .bz-review-batch-meta {
+  display: none;
+}
+
+body.is-mobile .bz-review-batch-nav {
+  flex: none;
 }
 
 body.is-mobile .bz-pane.bz-settings-pane {

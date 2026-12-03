@@ -11,6 +11,7 @@
 
 import { t } from '../../i18n/strings'
 import { centsToYuan } from '../normalize/money'
+import { localDateString } from '../util/local-date'
 
 import type { Entry } from '../model/types'
 import type { AnomalyItem } from './summary'
@@ -146,7 +147,7 @@ export interface DeepInsight {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10)
+  return localDateString()
 }
 
 function daysInMonth(year: number, monthIndex: number): number {

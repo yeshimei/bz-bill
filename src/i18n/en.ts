@@ -852,6 +852,7 @@ export const EN: Record<MsgKey, string> = {
   'revi.ai.reviewing': 'Re-checking…',
   'revi.ai.reviewingN': 'Re-checking… {done}/{total}',
   'revi.notice.noRows': 'No rows to re-check',
+  'revi.notice.aiBusy': 'AI is still processing the previous run; try again shortly',
   'revi.notice.aiDiff': 'Category disagreements flagged; review each one before confirming',
   'revi.notice.aiFail': 'AI re-check failed: {reason}',
   'revi.batch.pending': '{n} batches waiting, currently #{i}',

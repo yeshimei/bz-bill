@@ -261,6 +261,11 @@ function merchantsMatch(a: string, b: string): boolean {
 /**
  * 同批次存在配对退款时，把被标 `refunded` 的支出行保留下来。
  *
+ * 一笔退款只能对上一笔支出：退款金额与支出金额相同，两笔同额支出共用一笔
+ * 退款时，只保留先出现的那笔，另一笔继续按 `refunded` 删掉；否则净支出会
+ * 少算一笔。退款行本身如果已经被判 drop（重复 / 规则忽略），也不能拿来
+ * 救支出。
+ *
  * 没有配对就维持原判定（删掉）：单边出现的「已全额退款」支出，删掉是安全的，
  * 保留反而会让一笔已经作废的消费留在账本里。
  */
@@ -269,8 +274,12 @@ function reconcilePairedRefunds(txns: Txn[], decisions: Decision[]): void {
 
   // 先按金额分桶，避免每笔支出都扫一遍全部退款行
   const refundKeysByAmount = new Map<number, string[]>()
-  for (const txn of txns) {
+  for (let index = 0; index < txns.length; index += 1) {
+    const txn = txns[index]
+    const decision = decisions[index]
+    if (txn === undefined || decision === undefined) continue
     if (txn.flowType !== 'refund' || txn.merchantKey === '') continue
+    if (decision.action === 'drop') continue
     const list = refundKeysByAmount.get(txn.amountCents)
     if (list === undefined) refundKeysByAmount.set(txn.amountCents, [txn.merchantKey])
     else list.push(txn.merchantKey)
@@ -286,7 +295,10 @@ function reconcilePairedRefunds(txns: Txn[], decisions: Decision[]): void {
 
     const partners = refundKeysByAmount.get(txn.amountCents)
     if (partners === undefined) continue
-    if (!partners.some((key) => merchantsMatch(key, txn.merchantKey))) continue
+    const partnerIndex = partners.findIndex((key) => merchantsMatch(key, txn.merchantKey))
+    if (partnerIndex < 0) continue
+    // 消费掉这一笔退款，下一笔同额支出不能再用它抵消。
+    partners.splice(partnerIndex, 1)
 
     const next: Decision = {
       ...decision,

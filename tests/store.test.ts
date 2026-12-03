@@ -423,6 +423,35 @@ describe.each(repoCases)('$name', ({ make }) => {
     expect(await repo.hasFingerprint('fp-a')).toBe(true)
   })
 
+  // 追加失败不能把未落盘的指纹记成「已持久化」，否则重试会被跳过。
+  it('addFingerprints 追加失败后，下一次仍会补写索引', async () => {
+    class FailOncePort extends NodeFilePort {
+      failNext = true
+
+      override async appendText(path: string, content: string): Promise<void> {
+        if (this.failNext) {
+          this.failNext = false
+          throw new Error('disk full')
+        }
+        await super.appendText(path, content)
+      }
+    }
+
+    const base = await getTmpBase()
+    tmpCase += 1
+    const root = join(base, `case-${tmpCase}`)
+    await mkdir(root, { recursive: true })
+    const repo = new JsonlRepo(root, new FailOncePort())
+
+    await expect(repo.addFingerprints(['fp-retry'])).rejects.toThrow('disk full')
+    await repo.addFingerprints(['fp-retry'])
+
+    const lines = (await readFile(join(root, 'index', 'fingerprints.txt'), 'utf8'))
+      .trim()
+      .split('\n')
+    expect(lines).toEqual(['fp-retry'])
+  })
+
   // P0-4 回归：指纹索引的真相源是 entries，不是 index/fingerprints.txt。
   it('指纹索引从 entries 重建：只 appendEntries 也能查到指纹', async () => {
     const repo = await make()

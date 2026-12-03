@@ -12,6 +12,7 @@ import type { Account } from '../core/model/types'
 import { accountDisplayName } from '../i18n/labels'
 import { t } from '../i18n/strings'
 import { currencyUnit } from '../core/ledger/currency'
+import { localDateString } from '../core/util/local-date'
 import type BzBillPlugin from '../main'
 import { button } from './kit'
 
@@ -62,7 +63,7 @@ export class AccountBalanceModal extends Modal {
     const dateInput = field(t('balance.field.date')).createEl('input', {
       cls: 'bz-input',
       type: 'date',
-      value: this.account.balanceAsOf ?? new Date().toISOString().slice(0, 10),
+      value: this.account.balanceAsOf ?? localDateString(),
     })
 
     const amountInput = field(t('balance.field.amount', { cur: currencyUnit() }), true).createEl('input', {

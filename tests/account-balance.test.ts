@@ -65,6 +65,22 @@ describe('computeAccountBalance', () => {
     expect(computeAccountBalance([other], ACCOUNT)?.entryCount).toBe(0)
   })
 
+  it('外币流水不能按 1:1 混进人民币账户余额', () => {
+    const usd = {
+      ...entry('e1', '2026-11-02', 5000, 'expense'),
+      currency: 'USD',
+      originalAmountCents: 5000,
+    }
+    const balance = computeAccountBalance([usd], ACCOUNT)
+    expect(balance?.deltaCents).toBe(0)
+    expect(balance?.entryCount).toBe(0)
+  })
+
+  it('同币种流水正常计入', () => {
+    const cny = { ...entry('e1', '2026-11-02', 5000, 'expense'), currency: 'CNY' }
+    expect(computeAccountBalance([cny], ACCOUNT)?.deltaCents).toBe(-5000)
+  })
+
   it('没设期初返回 null', () => {
     const bare: Account = { ...ACCOUNT, openingBalanceCents: undefined, balanceAsOf: undefined }
     expect(computeAccountBalance([], bare)).toBeNull()

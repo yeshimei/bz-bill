@@ -51,6 +51,7 @@ import { moveRoot } from './platform/data-root-move'
 import { flattenStoreDir } from './platform/store-migration'
 import { ObsidianFilePort } from './platform/obsidian-file-port'
 import { ObsidianInbox } from './platform/obsidian-inbox'
+import { nextRowBase } from './platform/import-rows'
 import { migrateLegacyStore } from './platform/store-migration'
 import { AttachmentStore } from './platform/obsidian-attachments'
 import { BackupStore } from './platform/obsidian-backup'
@@ -75,6 +76,7 @@ import { ImportPreviewModal, type ImportChoice } from './ui/import-preview-modal
 import type { PaneId } from './ui/pane'
 import { DEFAULT_SETTINGS, normalizeSettings, type BzBillSettings } from './ui/settings-tab'
 import { setCurrency } from './core/ledger/currency'
+import { localDateString } from './core/util/local-date'
 import { registerSourceNames } from './core/ingest/source-names'
 import type { CustomSourceProfile } from './core/ingest/profile'
 import { shouldAutoOpenChangelog } from './ui/update-bar'
@@ -83,9 +85,6 @@ import { AnnouncementModal } from './ui/announcement-modal'
 import { closeTrackedModals } from './ui/modal-registry'
 import { openUnlock } from './ui/unlock-modal'
 import { SHELL_VIEW_TYPE, ShellView } from './ui/shell-view'
-
-/** 多文件合并导入时，每个文件占用的行号号段 */
-const ROW_BLOCK = 10_000
 
 /** 落盘文件的形状校验：缺 batch/txns/decisions 的旧数据直接丢弃 */
 function isImportResult(value: unknown): value is ImportResult {
@@ -139,6 +138,10 @@ export default class BzBillPlugin extends Plugin {
 
   /** AI 分类进行中：挡住连点重复发请求 */
   private aiRunning = false
+
+  get isAiRunning(): boolean {
+    return this.aiRunning
+  }
 
   /** 自定义分类（内置之外的），启动时加载，新增/删除后刷新 */
   private customCategories: Category[] = []
@@ -534,7 +537,8 @@ export default class BzBillPlugin extends Plugin {
    * 分开导两次的话，两份重叠的导出（比如支付宝和微信都记了同一笔转账）
    * 互相看不见，会重复入账。合成一批后，跨文件重复能在批内自比对里抓到。
    *
-   * 行号按 `ROW_BLOCK` 分段，避免两个文件的第 2 行撞成同一个 Txn.id。
+   * 行号按文件动态分段：普通文件留 10000 行空档，单份超过 10000 行时按
+   * 实际最大行号继续往后排，避免两个文件的第 2 行撞成同一个 Txn.id。
    */
   async importFiles(
     files: { name: string; bytes: Uint8Array }[],
@@ -551,6 +555,7 @@ export default class BzBillPlugin extends Plugin {
     const sourceOf = new Map<RawRecord, SourceId>()
     const warnings: string[] = []
     const failedRows: number[] = []
+    let rowBase = 0
 
     for (let index = 0; index < files.length; index += 1) {
       const file = files[index]!
@@ -572,7 +577,7 @@ export default class BzBillPlugin extends Plugin {
       }
 
       const parsed = await parser.parse(input, 'pending')
-      const base = index * ROW_BLOCK
+      const base = rowBase
       for (const raw of parsed.records) {
         const shifted: RawRecord = { ...raw, batchId: '', rowNo: base + raw.rowNo }
         records.push(shifted)
@@ -582,6 +587,7 @@ export default class BzBillPlugin extends Plugin {
       for (const warning of parsed.warnings) {
         warnings.push(t('common.joinColon', { a: file.name, b: warning }))
       }
+      rowBase = nextRowBase(base, parsed.records, parsed.failedRows)
     }
 
     if (records.length === 0) {
@@ -803,7 +809,7 @@ export default class BzBillPlugin extends Plugin {
       try {
         const path = await this.attachments.save({
           dir: this.attachmentDir(),
-          date: new Date().toISOString().slice(0, 10),
+          date: localDateString(),
           fileName: image.name,
           mime: image.mime,
           bytes: image.bytes,
@@ -1152,13 +1158,15 @@ export default class BzBillPlugin extends Plugin {
     if (!result) return null
     if (this.aiRunning) return null
 
-    const port = await this.chatPort()
-    if (port === null) {
-      throw new Error(t('main.err.noKeyClassify'))
-    }
-
+    // 先占坑再 await：否则连点两下时，两次都会在 chatPort 返回前看到 false，
+    // 然后并发发两轮 AI 请求，互相覆盖结果。
     this.aiRunning = true
     try {
+      const port = await this.chatPort()
+      if (port === null) {
+        throw new Error(t('main.err.noKeyClassify'))
+      }
+
       // unknown：只问「商户未识别」的那批，省钱；
       // all：复核整批可录入的行，AI 与现有分类不一致时只标冲突、不覆盖
       const targets = new Set(
