@@ -27,6 +27,7 @@ const good: BzBillSettings = {
   aiCustomProtocol: 'anthropic',
   inboxEnabled: false,
   inboxDir: 'my-inbox',
+  homeHidden: ['import', 'avg'],
   licenseKey: 'BZB2.abc.def',
   licenseActivatedAt: 1700000000000,
 }
@@ -94,6 +95,14 @@ describe('坏输入夹回默认', () => {
     expect(out.inboxEnabled).toBe(DEFAULT_SETTINGS.inboxEnabled)
     expect(out.aiShareReader).toBe(DEFAULT_SETTINGS.aiShareReader)
     expect(out.inboxAutoAi).toBe(DEFAULT_SETTINGS.inboxAutoAi)
+  })
+
+  it('概括页隐藏项：缺字段默认全显示，只留认识的 id', () => {
+    expect(normalizeSettings({}).homeHidden).toEqual([])
+    expect(normalizeSettings({ homeHidden: 'import' }).homeHidden).toEqual([])
+    expect(
+      normalizeSettings({ homeHidden: ['avg', 'nope', 'import', 'avg', true] }).homeHidden,
+    ).toEqual(['import', 'avg'])
   })
 
   it('键值表丢掉非字符串的项，不让脏值进请求头', () => {

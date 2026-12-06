@@ -907,6 +907,14 @@ export default class BzBillPlugin extends Plugin {
     }
   }
 
+  /** 只让某一页下次显示时重绘（设置变了但不影响账本数据时用） */
+  markPaneDirty(pane: PaneId): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(SHELL_VIEW_TYPE)) {
+      const view = leaf.view
+      if (view instanceof ShellView) view.markPaneDirty(pane)
+    }
+  }
+
   /**
    * 切换界面语言：先按新偏好算出 locale，再把每个打开的外壳整副重建。
    *

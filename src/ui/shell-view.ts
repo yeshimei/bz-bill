@@ -174,6 +174,16 @@ export class ShellView extends ItemView implements ShellHost {
   }
 
   /**
+   * 只标记某一页为脏：下次切过去时重绘。
+   *
+   * 设置页改了只影响别页显示的东西（如概括页模块开关）用它，
+   * 不必让整个账本重算一遍。
+   */
+  markPaneDirty(pane: PaneId): void {
+    this.dirty.add(pane)
+  }
+
+  /**
    * 切语言后重建整副外壳：顶栏 tab、手机菜单、各页文案都现取 t()，
    * 只重绘当前 pane 会留下一半旧语言的按钮。
    */

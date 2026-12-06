@@ -78,6 +78,7 @@ export const EN: Record<MsgKey, string> = {
   'settings.title': 'Settings',
   'settings.intro': 'Everything lives inside this vault. AI is optional — turn it off and review, bills and insights still work in full.',
   'settings.section.general': 'General',
+  'settings.section.home': 'Home',
   'settings.section.license': 'Licence',
   'settings.section.ai': 'AI',
   'settings.section.inbox': 'Bill inbox',
@@ -89,6 +90,10 @@ export const EN: Record<MsgKey, string> = {
   'settings.fold.sum.off': 'Off',
   'settings.fold.sum.items': '{n} items',
   'settings.fold.sum.categories': '{builtin} built-in · {custom} custom',
+  'settings.home.summary.all': 'All shown',
+  'settings.home.summary.hidden': '{n} hidden',
+  'settings.home.cap.actions': 'Shortcuts',
+  'settings.home.cap.kpis': 'Monthly figures',
 
   // ── settings · general ──────────────────────────────────
   'settings.exportFormat.name': 'Export format',

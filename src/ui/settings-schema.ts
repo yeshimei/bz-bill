@@ -8,6 +8,7 @@
 import type { LanguagePref } from '../i18n/strings'
 import { isCurrencyCode } from '../core/ledger/currency'
 import type { CustomSourceProfile } from '../core/ingest/profile'
+import { normalizeHomeHidden, type HomeModuleId } from './home-modules'
 import {
   DEFAULT_DATA_ROOT,
   isScatteredLegacyDir,
@@ -30,6 +31,8 @@ export interface BzBillSettings {
    * 实际每批会在这个数附近浮动。导入/提交仍按整批走。
    */
   reviewBatchSize: number
+  /** 概括页上被手动关掉的模块（只认 home-modules 的 id；空 = 全部显示） */
+  homeHidden: HomeModuleId[]
   /** 已经放行过规则配额的批次（空串 = 从没放行过）；见 core/classify/quota */
   ruleOverflowBatchId: string
   /** 当前 AI 服务商（注册表 id；空串 = 用户主动关掉） */
@@ -85,6 +88,7 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   keepRawDays: 90,
   payday: 0,
   reviewBatchSize: 100,
+  homeHidden: [],
   ruleOverflowBatchId: '',
   aiProvider: 'deepseek',
   aiApiKeys: {},
@@ -299,6 +303,7 @@ export function normalizeSettings(raw: unknown): BzBillSettings {
     keepRawDays: keepDays(d.keepRawDays),
     payday: paydayOf(d.payday),
     reviewBatchSize: reviewBatchSizeOf(d.reviewBatchSize),
+    homeHidden: normalizeHomeHidden(d.homeHidden),
     ruleOverflowBatchId: str(d.ruleOverflowBatchId, ''),
     /* provider 允许空串（用户主动关掉 AI），非字符串才回默认 */
     aiProvider: typeof d.aiProvider === 'string' ? d.aiProvider.trim() : DEFAULT_SETTINGS.aiProvider,

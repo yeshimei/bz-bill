@@ -16,6 +16,11 @@ import { currencyUnit } from '../core/ledger/currency'
 import type BzBillPlugin from '../main'
 import { BillDetailModal } from './bill-detail-modal'
 import { formatCents, formatSigned } from './format'
+import {
+  HOME_ACTION_MODULE_IDS,
+  type HomeModuleId,
+  isHomeModuleHidden,
+} from './home-modules'
 import { button, createPage, emptyState, icon, obsidianIcon, pageHead } from './kit'
 import { Pane, type ShellHost } from './pane'
 
@@ -28,6 +33,7 @@ function monthKey(date: Date): string {
 }
 
 interface ActionSpec {
+  id: HomeModuleId
   icon: string
   title: string
   desc: string
@@ -63,11 +69,12 @@ export class HomePane extends Pane {
     // 和账单页用同一个 totalsOf：原来首页自己数「有记录的天数」，
     // 只收红包的那天也被算进日均支出，导致首页 46.60、账单页 58.25。
     const totals = totalsOf(monthly)
+    const hidden = this.plugin.settings.homeHidden
 
     this.renderHead(page, totals, entries.length)
 
     if (entries.length === 0) {
-      this.renderActions(page)
+      this.renderActions(page, hidden)
       emptyState(page, {
         icon: 'wallet',
         title: t('home.empty.title'),
@@ -83,8 +90,8 @@ export class HomePane extends Pane {
       return
     }
 
-    this.renderActions(page)
-    this.renderKpis(page, totals)
+    this.renderActions(page, hidden)
+    this.renderKpis(page, totals, hidden)
     this.renderRecent(page, entries)
   }
 
@@ -114,34 +121,44 @@ export class HomePane extends Pane {
     })
   }
 
-  /** 四个入口：两条录入路径 + 两个查看路径 */
-  private renderActions(page: HTMLElement): void {
-    const actions: ActionSpec[] = [
-      {
+  /** 四个入口：两条录入路径 + 两个查看路径（可在设置里单独关掉） */
+  private renderActions(page: HTMLElement, hidden: readonly HomeModuleId[]): void {
+    const specs: Record<(typeof HOME_ACTION_MODULE_IDS)[number], ActionSpec> = {
+      import: {
+        id: 'import',
         icon: 'file-down',
         title: t('home.action.import'),
         desc: t('home.action.importDesc'),
         onClick: () => this.plugin.pickFile(),
       },
-      {
+      screenshot: {
+        id: 'screenshot',
         icon: 'scan-line',
         title: t('home.action.screenshot'),
         desc: t('home.action.screenshotDesc'),
         onClick: () => this.plugin.openEntryModal('screenshot'),
       },
-      {
+      manual: {
+        id: 'manual',
         icon: 'pencil-line',
         title: t('home.action.manual'),
         desc: t('home.action.manualDesc'),
         onClick: () => this.plugin.openEntryModal('manual'),
       },
-      {
+      ask: {
+        id: 'ask',
         icon: 'message-square',
         title: t('home.action.ask'),
         desc: t('home.action.askDesc'),
         onClick: () => void this.host.go('chat'),
       },
-    ]
+    }
+
+    const actions = HOME_ACTION_MODULE_IDS.map((id) => specs[id]).filter(
+      (action) => !isHomeModuleHidden(hidden, action.id),
+    )
+    // 全关掉时不建空网格：上边距会留出一块没有内容的空白
+    if (actions.length === 0) return
 
     const grid = page.createDiv({ cls: 'bz-home-actions' })
     for (const action of actions) {
@@ -162,40 +179,69 @@ export class HomePane extends Pane {
     }
   }
 
-  private renderKpis(page: HTMLElement, totals: Totals): void {
-    const grid = page.createDiv({ cls: 'bz-kpis' })
+  private renderKpis(
+    page: HTMLElement,
+    totals: Totals,
+    hidden: readonly HomeModuleId[],
+  ): void {
     // 只收钱的日子不该摊进「日均支出」：否则同一个月里，
     // 首页和账单页会给出两个日均（46.60 vs 58.25），谁都不信自己算的。
     const days = totals.activeDays
 
-    const kpi = (label: string, value: string, hint: string, hero = false): void => {
-      const card = grid.createDiv({ cls: `bz-kpi${hero ? ' is-hero' : ''}` })
-      card.createDiv({ cls: 'bz-kpi-label', text: label })
-      const number = card.createDiv({ cls: 'bz-kpi-value' })
-      number.appendText(value)
-      number.createEl('small', { text: t('home.kpi.unit', { cur: currencyUnit() }) })
-      card.createDiv({ cls: 'bz-kpi-hint', text: hint })
-    }
+    /* 「本月支出」是主卡，永远显示；其余三张可按设置关掉。
+       列宽按可见张数切换（data-visible），免得固定四列留出空洞。 */
+    const cards: {
+      module?: HomeModuleId
+      label: string
+      value: string
+      hint: string
+      hero?: boolean
+    }[] = [
+      {
+        module: undefined,
+        label: t('home.kpi.expense'),
+        value: formatCents(totals.netExpenseCents),
+        hint: t('home.kpi.expenseHint', { count: totals.count, days }),
+        hero: true,
+      },
+      {
+        module: 'income',
+        label: t('home.kpi.income'),
+        value: formatCents(totals.incomeCents),
+        hint: t('home.kpi.incomeHint'),
+      },
+      {
+        module: 'balance',
+        label: t('home.kpi.balance'),
+        value:
+          totals.balanceCents < 0
+            ? `-${formatCents(totals.balanceCents)}`
+            : formatCents(totals.balanceCents),
+        hint: t('home.kpi.balanceHint'),
+      },
+      {
+        module: 'avg',
+        label: t('home.kpi.avg'),
+        value: formatCents(days > 0 ? Math.round(totals.netExpenseCents / days) : 0),
+        hint: t('home.kpi.avgHint'),
+      },
+    ]
 
-    kpi(
-      t('home.kpi.expense'),
-      formatCents(totals.netExpenseCents),
-      t('home.kpi.expenseHint', { count: totals.count, days }),
-      true,
+    const visible = cards.filter(
+      (card) => card.module === undefined || !isHomeModuleHidden(hidden, card.module),
     )
-    kpi(t('home.kpi.income'), formatCents(totals.incomeCents), t('home.kpi.incomeHint'))
-    kpi(
-      t('home.kpi.balance'),
-      totals.balanceCents < 0
-        ? `-${formatCents(totals.balanceCents)}`
-        : formatCents(totals.balanceCents),
-      t('home.kpi.balanceHint'),
-    )
-    kpi(
-      t('home.kpi.avg'),
-      formatCents(days > 0 ? Math.round(totals.netExpenseCents / days) : 0),
-      t('home.kpi.avgHint'),
-    )
+
+    const grid = page.createDiv({ cls: 'bz-kpis' })
+    grid.setAttr('data-visible', String(visible.length))
+
+    for (const card of visible) {
+      const el = grid.createDiv({ cls: `bz-kpi${card.hero ? ' is-hero' : ''}` })
+      el.createDiv({ cls: 'bz-kpi-label', text: card.label })
+      const number = el.createDiv({ cls: 'bz-kpi-value' })
+      number.appendText(card.value)
+      number.createEl('small', { text: t('home.kpi.unit', { cur: currencyUnit() }) })
+      el.createDiv({ cls: 'bz-kpi-hint', text: card.hint })
+    }
   }
 
   private renderRecent(page: HTMLElement, entries: Entry[]): void {

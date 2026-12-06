@@ -1521,6 +1521,19 @@ button.bz-btn:active {
   margin-bottom: 26px;
 }
 
+/* 设置里关掉几张数字卡后按剩下几张排，别留空洞（data-visible 由 home-view 写） */
+.bz-kpis[data-visible='3'] {
+  grid-template-columns: 1.25fr 1fr 1fr;
+}
+
+.bz-kpis[data-visible='2'] {
+  grid-template-columns: 1.25fr 1fr;
+}
+
+.bz-kpis[data-visible='1'] {
+  grid-template-columns: 1fr;
+}
+
 .bz-kpi {
   padding: 15px 17px;
   border-radius: var(--bz-r-lg);
@@ -2905,6 +2918,24 @@ button.bz-combo-custom:hover {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  /* 只剩主卡 + 两张：主卡占满一行，两张并排 */
+  .bz-kpis[data-visible='3'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* 只剩主卡 + 一张：并排，不把唯一一张压成三分之一 */
+  .bz-kpis[data-visible='2'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bz-kpis[data-visible='2'] .bz-kpi.is-hero {
+    grid-column: auto;
+  }
+
+  .bz-kpis[data-visible='1'] {
+    grid-template-columns: 1fr;
+  }
+
   .bz-kpi.is-hero {
     grid-column: 1 / -1;
   }
@@ -2915,8 +2946,9 @@ button.bz-combo-custom:hover {
     padding: 22px 14px calc(92px + env(safe-area-inset-bottom, 0px));
   }
 
-  /* 四张 KPI 在窄屏上会剩一个孤零零的格子，把最后一张拉满 */
-  .bz-kpi:last-child {
+  /* 四张 KPI 在窄屏上会剩一个孤零零的格子，把最后一张拉满；
+     关掉几张后按可见数排，别把最后一张无端拉宽 */
+  .bz-kpis[data-visible='4'] .bz-kpi:last-child {
     grid-column: span 2;
   }
 
@@ -2941,6 +2973,22 @@ button.bz-combo-custom:hover {
 
   .bz-kpi.is-hero {
     grid-column: span 2;
+  }
+
+  /* 主卡 + 两张：并排两列，正好填满第二行 */
+  .bz-kpis[data-visible='3'] .bz-kpi:last-child {
+    grid-column: auto;
+  }
+
+  /* 只剩一两张：竖排，每张占满一行 */
+  .bz-kpis[data-visible='2'],
+  .bz-kpis[data-visible='1'] {
+    grid-template-columns: 1fr;
+  }
+
+  .bz-kpis[data-visible='2'] .bz-kpi.is-hero,
+  .bz-kpis[data-visible='1'] .bz-kpi.is-hero {
+    grid-column: auto;
   }
 
   .bz-txn {
@@ -7295,6 +7343,20 @@ button.bz-year-month-enter {
   font-size: 11px;
   line-height: 1.65;
   color: var(--bz-muted);
+}
+
+/* 组内小标题（概括页组：快捷入口 / 月度数字） */
+.bz-settings .bzs-setgrp .bz-set-cap {
+  margin: 10px 0 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bz-muted);
+}
+
+.bz-settings .bzs-setgrp .bz-set-cap + .setting-item {
+  border-top: 0;
 }
 
 /* ── AI 摘要条 ── */

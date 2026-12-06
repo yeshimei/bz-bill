@@ -78,6 +78,7 @@ export const ZH = {
   'settings.title': '设置',
   'settings.intro': '所有设置都落在本库里。AI 是可选项，关掉之后审核、账单、统计仍然完整可用。',
   'settings.section.general': '通用',
+  'settings.section.home': '概括页',
   'settings.section.license': '授权',
   'settings.section.ai': 'AI',
   'settings.section.inbox': '账单信箱',
@@ -89,6 +90,10 @@ export const ZH = {
   'settings.fold.sum.off': '关',
   'settings.fold.sum.items': '{n} 项',
   'settings.fold.sum.categories': '内置 {builtin} · 自定义 {custom}',
+  'settings.home.summary.all': '全部显示',
+  'settings.home.summary.hidden': '已隐藏 {n} 个',
+  'settings.home.cap.actions': '快捷入口',
+  'settings.home.cap.kpis': '月度数字',
 
   // ── 设置页 · 通用 ───────────────────────────────────────
   'settings.exportFormat.name': '导出格式',

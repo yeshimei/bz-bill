@@ -29,6 +29,14 @@ import { resetReaderAiCache } from '../platform/reader-ai-share'
 import { computeAccountBalance } from '../core/account/balance'
 import { clearLedger } from '../core/store/clear-ledger'
 import { renderSourceList } from './settings-sources'
+import {
+  HOME_ACTION_MODULE_IDS,
+  HOME_KPI_MODULE_IDS,
+  HOME_MODULE_IDS,
+  type HomeModuleId,
+  isHomeModuleHidden,
+  setHomeModuleHidden,
+} from './home-modules'
 import { setHtml } from './dom'
 import { sha1Hex } from '../core/util/sha1'
 import type { Category, Rule } from '../core/model/types'
@@ -149,6 +157,12 @@ function onOff(value: boolean): string {
   return value ? t('settings.fold.sum.on') : t('settings.fold.sum.off')
 }
 
+/** 概括页组头摘要：全部显示 / 已隐藏 N 个 */
+function homeGroupSummary(plugin: BzBillPlugin): string {
+  const n = plugin.settings.homeHidden.length
+  return n === 0 ? t('settings.home.summary.all') : t('settings.home.summary.hidden', { n })
+}
+
 /**
  * 改完任一设置后刷新组头摘要。
  *
@@ -164,6 +178,7 @@ function refreshSummaries(container: HTMLElement, plugin: BzBillPlugin): void {
   const languageLabel =
     plugin.settings.language === 'auto' ? t('language.auto') : LOCALE_NAMES[plugin.settings.language]
   setGroupSummary(page, 'general', `${languageLabel} · ${plugin.settings.currency}`)
+  setGroupSummary(page, 'home', homeGroupSummary(plugin))
   setGroupSummary(page, 'inbox', onOff(plugin.settings.inboxEnabled))
   setGroupSummary(page, 'lic', licenseTierText())
   setGroupSummary(page, 'data', plugin.settings.dataRoot || 'bz-bill')
@@ -348,6 +363,49 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
           await plugin.saveSettings()
         })
     })
+
+  // ── 概括页 ──
+  const home = settingsGroup(folds, 'home', t('settings.section.home'), {
+    icon: 'layout-dashboard',
+    summary: homeGroupSummary(plugin),
+    count: HOME_MODULE_IDS.length,
+  })
+  const addModuleToggle = (id: HomeModuleId, label: string): void => {
+    new Setting(home)
+      .setName(label)
+      .addToggle((toggle) => {
+        toggle
+          .setValue(!isHomeModuleHidden(plugin.settings.homeHidden, id))
+          .onChange(async (value) => {
+            plugin.settings.homeHidden = setHomeModuleHidden(
+              plugin.settings.homeHidden,
+              id,
+              !value,
+            )
+            await plugin.saveSettings()
+            // 只标脏，不重绘设置页：折叠状态、滚动位置都保住；
+            // 切回概括页时 go() 见到 dirty 会重绘
+            plugin.markPaneDirty('home')
+            refreshSummaries(container, plugin)
+          })
+      })
+  }
+  const actionLabels: Record<(typeof HOME_ACTION_MODULE_IDS)[number], string> = {
+    import: t('home.action.import'),
+    screenshot: t('home.action.screenshot'),
+    manual: t('home.action.manual'),
+    ask: t('home.action.ask'),
+  }
+  home.createDiv({ cls: 'bz-set-cap', text: t('settings.home.cap.actions') })
+  for (const id of HOME_ACTION_MODULE_IDS) addModuleToggle(id, actionLabels[id])
+
+  const kpiLabels: Record<(typeof HOME_KPI_MODULE_IDS)[number], string> = {
+    income: t('home.kpi.income'),
+    balance: t('home.kpi.balance'),
+    avg: t('home.kpi.avg'),
+  }
+  home.createDiv({ cls: 'bz-set-cap', text: t('settings.home.cap.kpis') })
+  for (const id of HOME_KPI_MODULE_IDS) addModuleToggle(id, kpiLabels[id])
 
   // ── 账单信箱 ──
   const inbox = settingsGroup(folds, 'inbox', t('settings.section.inbox'), {
