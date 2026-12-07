@@ -651,4 +651,33 @@ describe('matchTxns 批内去重', () => {
     expect(result.get('txn-d1')).toEqual({ kind: 'none' })
     expect(result.get('txn-d2')).toEqual({ kind: 'none' })
   })
+
+  it('一行有单号、同指纹的另一行无单号 → 无单号那笔批内指纹互认', async () => {
+    const repo = new MemoryRepo()
+    const date = '2026-03-02'
+    const occurredAt = `${date}T12:31:05+08:00`
+    const common = {
+      date,
+      occurredAt,
+      amountCents: 3200,
+      merchant: '星巴克',
+      merchantKey: '星巴克',
+      fingerprint: 'fp-mixed',
+    }
+
+    const txns = [
+      makeTxn({ ...common, id: 'txn-m1', dedupKey: 'alipay|M-1' }),
+      makeTxn({ ...common, id: 'txn-m2', dedupKey: '' }),
+    ]
+
+    const result = await matchTxns(txns, repo)
+
+    expect(result.get('txn-m1')).toEqual({ kind: 'none' })
+    expect(result.get('txn-m2')).toEqual({
+      kind: 'candidate',
+      candidates: [],
+      txnId: 'txn-m1',
+      by: 'fingerprint',
+    })
+  })
 })

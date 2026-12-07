@@ -299,7 +299,8 @@ function textOf(value: unknown): string {
 /**
  * 批内查重状态。
  *
- * 只登记「无单号」的指纹：有单号的记录靠 dedupKey 判定，
+ * 指纹登记覆盖所有行：有单号的行也登记，这样另一行同指纹但缺单号时
+ * 能批内互认。反查只放在无单号的行上——有单号的记录靠 dedupKey 判定，
  * 指纹相同但单号不同就是两笔真实消费（例如同分钟两杯咖啡）。
  */
 class BatchLedger {
@@ -374,17 +375,21 @@ export async function matchTxns(
       batch.rememberDedupKey(dedupKey, txn.id)
     }
 
-    // -------- 批内 L2：同批同指纹，且两笔都没有单号 --------
-    if (dedupKey === '' && fingerprint !== '') {
-      const earlier = batch.findFingerprint(fingerprint)
-      if (earlier !== undefined) {
-        outcomes.set(txn.id, {
-          kind: 'candidate',
-          candidates: [],
-          txnId: earlier,
-          by: 'fingerprint',
-        })
-        continue
+    // -------- 批内 L2：同批同指纹 --------
+    // 指纹登记不分有没有单号；反查只在无单号的行上做。有单号的行之间
+    // 指纹撞车不靠指纹判候选，仍走单号 / repo 比对。
+    if (fingerprint !== '') {
+      if (dedupKey === '') {
+        const earlier = batch.findFingerprint(fingerprint)
+        if (earlier !== undefined) {
+          outcomes.set(txn.id, {
+            kind: 'candidate',
+            candidates: [],
+            txnId: earlier,
+            by: 'fingerprint',
+          })
+          continue
+        }
       }
       batch.rememberFingerprint(fingerprint, txn.id)
     }
