@@ -37,6 +37,7 @@ import { autolistStart, BILLS_BATCH } from './list-window'
 import type BzBillPlugin from '../main'
 import { BillDetailModal, fillCategoryOptions } from './bill-detail-modal'
 import { bindClickAway, type ClickAway } from './click-away'
+import { clearOnReset } from './bills-selection'
 import { confirmAction } from './confirm-modal'
 import {
   allCollapsed,
@@ -464,7 +465,7 @@ export class BillsPane extends Pane {
         // 换粒度等于换了「当前这一段」，筛选和勾选都不该跟过去
         this.categoryFilter = null
         this.chipsExpanded = false
-        this.selected.clear()
+        clearOnReset(this.selected, 'dim')
         void this.render()
       })
     }
@@ -558,7 +559,7 @@ export class BillsPane extends Pane {
     this.anchor = stepAnchor(this.dim, this.anchor, delta)
     // 跨段之后旧筛选不再成立，直接清掉
     this.categoryFilter = null
-    this.selected.clear()
+    clearOnReset(this.selected, 'period')
     void this.render()
   }
 
@@ -755,7 +756,7 @@ export class BillsPane extends Pane {
       button.createSpan({ text: `${item.label} ${formatCents(item.cents)}` })
       button.addEventListener('click', () => {
         this.categoryFilter = active ? null : item.id
-        this.selected.clear()
+        clearOnReset(this.selected, 'category')
         void this.render()
       })
     }
@@ -791,7 +792,7 @@ export class BillsPane extends Pane {
       variant: 'quiet',
       onClick: () => {
         this.categoryFilter = null
-        this.selected.clear()
+        clearOnReset(this.selected, 'category')
         void this.render()
       },
     })
@@ -807,6 +808,8 @@ export class BillsPane extends Pane {
     input.value = this.keyword
     input.addEventListener('input', () => {
       this.keyword = input.value
+      // 换了一批可见行，旧勾选不能再带到新结果上
+      clearOnReset(this.selected, 'keyword')
       // 不整页重绘：createPage 会 empty() 掉输入框，焦点丢失后连续输入
       // 每敲一个字就得重新点一次。这里只重绘依赖关键词的分类条/筛选条/列表。
       this.refreshFiltered()
@@ -821,6 +824,7 @@ export class BillsPane extends Pane {
       tab.type = 'button'
       tab.addEventListener('click', () => {
         this.filter = filter.value
+        clearOnReset(this.selected, 'filter')
         void this.render()
       })
     }
