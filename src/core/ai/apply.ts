@@ -8,14 +8,15 @@
  * 三条硬规则：
  * - 只碰 `accept` + `merchant_unknown` + 未锁定的行。删除、合并、疑似重复都不归它管。
  * - AI 弃权（`categoryId === null`）时不动分类，只把理由写清楚，好让用户知道问过了。
- * - 分类 ID 必须在分类树里存在。模型编造 ID 的代价太隐蔽了（会静默落进「其他」）。
+ * - 分类 ID 必须在分类树里存在（内置 + 用户自建，由 `ApplyOptions.categories` 传入）。
+ *   模型编造 ID 的代价太隐蔽了（会静默落进「其他」）。
  */
 
 import { categoryDisplayName } from '../../i18n/labels'
 import { t } from '../../i18n/strings'
 import { getCategoryById } from '../classify'
 
-import type { Decision, Txn } from '../model/types'
+import type { Category, Decision, Txn } from '../model/types'
 import type { AiSuggestion, ApplyResult } from './types'
 import { suggestionKey } from './cache'
 
@@ -32,14 +33,33 @@ function abstainText(): string {
   return t('ai.abstain')
 }
 
+type CategoryLookup = (id: string) => Category | undefined
+
+/**
+ * 分类查询：调用方给了完整分类树（含自定义）就按它查，没给就退回内置。
+ *
+ * 以前这里只认 `getCategoryById`，用户自建的分类在插件自己的菜单里出现、
+ * 模型也照着编号选了，落地时却被当成「模型编造」丢掉。分类树是运行时数据，
+ * 判定合法性必须用同一份。
+ */
+function categoryLookup(categories?: readonly Category[]): CategoryLookup {
+  if (categories === undefined) return getCategoryById
+  const byId = new Map(categories.map((category) => [category.id, category]))
+  return (id) => byId.get(id)
+}
+
 /** 分类的展示文本：二级带父级路径（`居住>装修建材`） */
-function categoryLabelOf(categoryId: string, subCategoryId?: string): string | null {
+function categoryLabelOf(
+  categoryId: string,
+  subCategoryId: string | undefined,
+  lookup: CategoryLookup,
+): string | null {
   const target = subCategoryId ?? categoryId
-  const category = getCategoryById(target)
+  const category = lookup(target)
   if (category === undefined) return null
 
   if (subCategoryId !== undefined) {
-    const parent = getCategoryById(categoryId)
+    const parent = lookup(categoryId)
     return parent === undefined
       ? categoryDisplayName(category)
       : `${categoryDisplayName(parent)}>${categoryDisplayName(category)}`
@@ -54,6 +74,11 @@ export interface ApplyOptions {
    * 只标成 `category_conflict` 让用户看见。
    */
   mode?: 'unknown' | 'review'
+  /**
+   * 完整分类树（内置 + 自定义）。缺省时只认内置分类——
+   * 生产调用方必须传 `allCategories()`，否则自定义分类会被当成模型编造。
+   */
+  categories?: readonly Category[]
 }
 
 export function applySuggestions(
@@ -63,6 +88,7 @@ export function applySuggestions(
   opts: ApplyOptions = {},
 ): ApplyResult {
   const mode = opts.mode ?? 'unknown'
+  const lookup = categoryLookup(opts.categories)
   const byKey = new Map<string, AiSuggestion>()
   for (const item of suggestions) {
     byKey.set(suggestionKey(item.flowType, item.merchantKey), item)
@@ -90,7 +116,7 @@ export function applySuggestions(
       return { ...decision, reasonText: abstainText() }
     }
 
-    const label = categoryLabelOf(suggestion.categoryId, suggestion.subCategoryId)
+    const label = categoryLabelOf(suggestion.categoryId, suggestion.subCategoryId, lookup)
     // 分类树里没有这个 ID：模型编的，当作弃权，绝不落地
     if (label === null) {
       return { ...decision, reasonText: abstainText() }

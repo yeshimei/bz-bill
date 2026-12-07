@@ -25,6 +25,8 @@ import { t } from '../i18n/strings'
 
 const DEFAULT_TIMEOUT_MS = 60_000
 const STREAM_TIMEOUT_MS = 180_000
+/** 流式读取的空闲上限：服务端停流（断网、排队、中途死掉）时不能永远「回答中」 */
+const STREAM_IDLE_TIMEOUT_MS = 60_000
 const MODELS_TIMEOUT_MS = 8_000
 
 function describeFailure(status: number, body: string): string {
@@ -48,6 +50,37 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
       },
       (error: unknown) => {
         window.clearTimeout(timer)
+        reject(error instanceof Error ? error : new Error(String(error)))
+      },
+    )
+  })
+}
+
+/** 用户点「停止」：请求已经主动中断，交给上层按「已停止」处理 */
+function abortError(): Error {
+  return new Error(t('chat.stopped'))
+}
+
+/**
+ * 让一个没有原生取消能力的 Promise 能被 AbortSignal 提前拒绝。
+ *
+ * `requestUrl` 走宿主主进程，没有 abort 参数；这里只是让调用方不再等它，
+ * 后台请求本身会自己跑完（无法取消），但界面不必被它拖住。
+ */
+function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return promise
+  if (signal.aborted) return Promise.reject(abortError())
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(abortError())
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
         reject(error instanceof Error ? error : new Error(String(error)))
       },
     )
@@ -106,7 +139,14 @@ function parseChunk(protocol: AiRuntimeConfig['protocol'], payload: string): { d
   return protocol === 'anthropic' ? readAnthropicChunk(payload) : readOpenAiChunk(payload)
 }
 
-export function createAiChatPort(config: AiRuntimeConfig): ChatPort {
+export interface AiChatPortOptions {
+  /** 外部取消信号：问答面板点「停止」时 abort，连接与 SSE 读取立即中断 */
+  signal?: AbortSignal
+  /** 流式读取的空闲超时，超过这么久没新数据就中断；默认 60 秒，测试可调小 */
+  idleTimeoutMs?: number
+}
+
+export function createAiChatPort(config: AiRuntimeConfig, options: AiChatPortOptions = {}): ChatPort {
   const ensureConfigured = (): void => {
     if (config.endpoint === '') throw new Error(t('err.api.noEndpoint'))
     if (config.model.trim() === '') throw new Error(t('err.api.noModel'))
@@ -115,17 +155,23 @@ export function createAiChatPort(config: AiRuntimeConfig): ChatPort {
     }
   }
 
-  async function chat(request: ChatRequest): Promise<ChatResponse> {
+  async function chat(request: ChatRequest, callSignal?: AbortSignal): Promise<ChatResponse> {
     ensureConfigured()
-    const response = await withTimeout(
-      requestUrl({
-        url: urlOf(config),
-        method: 'POST',
-        headers: headersOf(config),
-        body: JSON.stringify(bodyOf(request, config, false)),
-        throw: false,
-      }),
-      DEFAULT_TIMEOUT_MS,
+    const signal = callSignal ?? options.signal
+    // 已经停止就别再发一枪：requestUrl 一旦发出就取消不掉
+    if (signal?.aborted === true) throw abortError()
+    const response = await abortable(
+      withTimeout(
+        requestUrl({
+          url: urlOf(config),
+          method: 'POST',
+          headers: headersOf(config),
+          body: JSON.stringify(bodyOf(request, config, false)),
+          throw: false,
+        }),
+        DEFAULT_TIMEOUT_MS,
+      ),
+      signal,
     )
     if (response.status < 200 || response.status >= 300) {
       throw new Error(describeFailure(response.status, response.text))
@@ -135,74 +181,117 @@ export function createAiChatPort(config: AiRuntimeConfig): ChatPort {
     return parsed
   }
 
-  async function stream(request: ChatRequest, onDelta: (delta: string) => void): Promise<ChatResponse> {
+  async function stream(
+    request: ChatRequest,
+    onDelta: (delta: string) => void,
+    callSignal?: AbortSignal,
+  ): Promise<ChatResponse> {
     ensureConfigured()
+    const external = callSignal ?? options.signal
+    const idleTimeoutMs = Math.max(1, options.idleTimeoutMs ?? STREAM_IDLE_TIMEOUT_MS)
     const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), Math.max(DEFAULT_TIMEOUT_MS, STREAM_TIMEOUT_MS))
-
-    let response: Response
-    try {
-      response = await window.fetch(urlOf(config), {
-        method: 'POST',
-        headers: headersOf(config),
-        body: JSON.stringify(bodyOf(request, config, true)),
-        signal: controller.signal,
-      })
-    } catch {
-      window.clearTimeout(timer)
-      const fallback = await chat(request)
-      onDelta(fallback.content)
-      return fallback
+    // 外部信号（用户点停止）转发到本次请求自己的 controller；
+    // 转发用 once，外部 signal 复用（同一会话多轮）也不会叠监听
+    const forwardAbort = (): void => controller.abort()
+    if (external !== undefined) {
+      if (external.aborted) controller.abort()
+      else external.addEventListener('abort', forwardAbort, { once: true })
     }
-    window.clearTimeout(timer)
-
-    if (!response.ok) {
-      const text = await response.text().catch(() => '')
-      throw new Error(describeFailure(response.status, text))
-    }
-    if (response.body === null) {
-      const fallback = await chat(request)
-      onDelta(fallback.content)
-      return fallback
-    }
-
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    let content = ''
-    let usage: ChatResponse['usage']
+    const detach = (): void => external?.removeEventListener('abort', forwardAbort)
+    const timer = window.setTimeout(
+      () => controller.abort(),
+      Math.max(DEFAULT_TIMEOUT_MS, STREAM_TIMEOUT_MS),
+    )
 
     try {
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        let newline = buffer.indexOf('\n')
-        while (newline >= 0) {
-          const line = buffer.slice(0, newline).replace(/\r$/, '').trim()
-          buffer = buffer.slice(newline + 1)
-          newline = buffer.indexOf('\n')
-          if (!line.startsWith('data:')) continue
-          const payload = line.slice(5).trim()
-          if (payload === '' || payload === '[DONE]') continue
-          const chunk = parseChunk(config.protocol, payload)
-          if (chunk.delta !== '') {
-            content += chunk.delta
-            onDelta(chunk.delta)
-          }
-          if (chunk.usage !== undefined) usage = chunk.usage
-        }
+      let response: Response
+      try {
+        response = await window.fetch(urlOf(config), {
+          method: 'POST',
+          headers: headersOf(config),
+          body: JSON.stringify(bodyOf(request, config, true)),
+          signal: controller.signal,
+        })
+      } catch {
+        window.clearTimeout(timer)
+        // 用户主动停止：不能再退回一次性请求，否则「停止」反而又发一轮
+        if (external?.aborted === true) throw abortError()
+        const fallback = await chat(request, external)
+        onDelta(fallback.content)
+        return fallback
       }
-    } finally {
-      reader.releaseLock()
-    }
+      window.clearTimeout(timer)
 
-    if (content.trim() === '') {
-      const fallback = await chat(request)
-      onDelta(fallback.content)
-      return fallback
+      if (!response.ok) {
+        const text = await response.text().catch(() => '')
+        throw new Error(describeFailure(response.status, text))
+      }
+      if (response.body === null) {
+        const fallback = await chat(request, external)
+        onDelta(fallback.content)
+        return fallback
+      }
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let content = ''
+      let usage: ChatResponse['usage']
+      let idleTimedOut = false
+      const armIdleTimer = (): number =>
+        window.setTimeout(() => {
+          idleTimedOut = true
+          controller.abort()
+        }, idleTimeoutMs)
+      let idleTimer = armIdleTimer()
+
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          // 有新字节就重置空闲计时：长回答可以很久，但不能「一直没动静」
+          window.clearTimeout(idleTimer)
+          idleTimer = armIdleTimer()
+          buffer += decoder.decode(value, { stream: true })
+          let newline = buffer.indexOf('\n')
+          while (newline >= 0) {
+            const line = buffer.slice(0, newline).replace(/\r$/, '').trim()
+            buffer = buffer.slice(newline + 1)
+            newline = buffer.indexOf('\n')
+            if (!line.startsWith('data:')) continue
+            const payload = line.slice(5).trim()
+            if (payload === '' || payload === '[DONE]') continue
+            const chunk = parseChunk(config.protocol, payload)
+            if (chunk.delta !== '') {
+              content += chunk.delta
+              onDelta(chunk.delta)
+            }
+            if (chunk.usage !== undefined) usage = chunk.usage
+          }
+        }
+      } catch (error) {
+        if (idleTimedOut) {
+          throw new Error(
+            t('err.api.timeout', { seconds: Math.max(1, Math.round(idleTimeoutMs / 1000)) }),
+          )
+        }
+        if (external?.aborted === true) throw abortError()
+        throw error
+      } finally {
+        window.clearTimeout(idleTimer)
+        reader.releaseLock()
+      }
+
+      if (external?.aborted === true) throw abortError()
+      if (content.trim() === '') {
+        const fallback = await chat(request, external)
+        onDelta(fallback.content)
+        return fallback
+      }
+      return usage === undefined ? { content } : { content, usage }
+    } finally {
+      detach()
     }
-    return usage === undefined ? { content } : { content, usage }
   }
 
   return { chat, stream }

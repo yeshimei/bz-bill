@@ -13,6 +13,7 @@
 
 import { MarkdownRenderer, Notice } from 'obsidian'
 
+import { ChatRun } from '../core/ai/chat-run'
 import { buildChartPayload, guessChartKind, parseChartSpec } from '../core/chart'
 import {
   createChatSession,
@@ -92,8 +93,8 @@ export class ChatPane extends Pane {
   private current: ChatSession | null = null
 
   private busy = false
-  private stopped = false
-  private streamText = ''
+  /** 在途的一次问答；stop() 之后到 send() 的 finally 跑完之间仍然非空，防重入 */
+  private run: ChatRun | null = null
 
   /** 当前账本摘要：回答里的 `chart` 块要用它填数字 */
   private summary: InsightSummary | null = null
@@ -696,11 +697,9 @@ export class ChatPane extends Pane {
 
   private async send(question: string): Promise<void> {
     const log = this.logEl
-    if (log === null || this.current === null || this.busy) return
+    if (log === null || this.current === null || this.busy || this.run !== null) return
 
     this.busy = true
-    this.stopped = false
-    this.streamText = ''
 
     log.querySelector('.bz-chat-hello')?.remove()
 
@@ -722,49 +721,66 @@ export class ChatPane extends Pane {
     this.setBusy(true)
     this.scrollToEnd()
 
+    // 历史不含刚插入的这条提问与占位回答
+    const history = this.current.messages
+      .slice(0, -2)
+      .map((message) => ({ role: message.role, content: message.content }))
+
+    const run = new ChatRun({
+      // 信号在创建通道时绑定，core/insight 的 askLedger 不需要知道取消这回事
+      request: async (signal, onDelta) => {
+        const result = await this.plugin.askLedgerAi(question, history, onDelta, signal)
+        // 摘要跟着回答一起回来：图上的数字用它，不必再扫一遍账本
+        this.summary = result.summary
+        return { answer: result.answer }
+      },
+      onText: (text) => this.paintStream(text),
+    })
+    this.run = run
+
     try {
-      // 历史不含刚插入的这条提问与占位回答
-      const history = this.current.messages
-        .slice(0, -2)
-        .map((message) => ({ role: message.role, content: message.content }))
-
-      const result = await this.plugin.askLedgerAi(question, history, (delta) => {
-        if (this.stopped) return
-        this.streamText += delta
-        this.paintStream()
-      })
-
-      // 摘要跟着回答一起回来：图上的数字用它，不必再扫一遍账本
-      this.summary = result.summary
-      placeholder.content = this.stopped ? this.streamText : result.answer
+      placeholder.content = await run.start()
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      placeholder.content = t('chat.fail.noAnswer', { reason: message })
-      this.streamEl?.addClass('is-error')
-      new Notice(t('chat.fail.error', { reason: message }))
+      // 用户停止时 ChatRun 已经把错误吞成「已收文本」；这里兜住停止前一刻的竞态
+      if (run.aborted) {
+        placeholder.content = run.text
+      } else {
+        const message = error instanceof Error ? error.message : String(error)
+        placeholder.content = t('chat.fail.noAnswer', { reason: message })
+        this.streamEl?.addClass('is-error')
+        new Notice(t('chat.fail.error', { reason: message }))
+      }
     } finally {
-      this.busy = false
-      this.stopped = false
-      this.setBusy(false)
-      await this.finishStream(placeholder, question)
-      this.current.updatedAt = nowIso()
-      this.sessions = upsertChatSession(this.sessions, this.current)
-      await this.plugin.saveChatSessions(this.sessions)
-      this.updateHeader()
-      this.updateHistoryCount()
+      // 停止后用户可能立刻发了下一条：别让上一轮的收尾覆盖新一轮的流节点
+      if (this.run === run) {
+        this.run = null
+        this.busy = false
+        this.setBusy(false)
+        // 停止时一个字都没收到：别让用户看到「模型没有给出回答」
+        await this.finishStream(placeholder, question, { stopped: run.aborted })
+        this.current.updatedAt = nowIso()
+        this.sessions = upsertChatSession(this.sessions, this.current)
+        await this.plugin.saveChatSessions(this.sessions)
+        this.updateHeader()
+        this.updateHistoryCount()
+      }
     }
   }
 
   /** 流式阶段只写纯文本，保留换行由 CSS 负责 */
-  private paintStream(): void {
+  private paintStream(text: string): void {
     const el = this.streamEl
     if (el === null) return
-    el.setText(this.streamText)
+    el.setText(text)
     this.scrollToEnd()
   }
 
   /** 结束后换成渲染后的 Markdown，并补上复制按钮 */
-  private async finishStream(record: ChatMessageRecord, question: string): Promise<void> {
+  private async finishStream(
+    record: ChatMessageRecord,
+    question: string,
+    options: { stopped?: boolean } = {},
+  ): Promise<void> {
     const el = this.streamEl
     this.streamEl = null
     if (el === null) {
@@ -782,7 +798,7 @@ export class ChatPane extends Pane {
       // 模型没点图就替它点一张：问「钱花哪了」只回一段文字，是最常见的失望
       if (!hadChart) this.appendFallbackChart(el, question)
     } else {
-      el.setText(t('chat.emptyAnswer'))
+      el.setText(options.stopped === true ? t('chat.stopped') : t('chat.emptyAnswer'))
     }
 
     const contentEl = el.parentElement?.parentElement
@@ -801,10 +817,12 @@ export class ChatPane extends Pane {
   }
 
   private stop(): void {
-    if (!this.busy) return
-    this.stopped = true
-    this.stopBtn?.addClass('bz-hidden')
-    this.sendBtn?.removeClass('bz-hidden')
+    const run = this.run
+    if (!this.busy || run === null) return
+    // 立即 abort 网络请求、复位按钮、保留已收文本；不等请求自己结束
+    run.stop()
+    this.busy = false
+    this.setBusy(false)
     new Notice(t('chat.stopped'))
   }
 

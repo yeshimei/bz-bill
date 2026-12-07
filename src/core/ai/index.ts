@@ -18,6 +18,8 @@ export {
 } from './cache'
 export { aiClassifyTxns } from './classify'
 export { applySuggestions } from './apply'
+export { ChatRun } from './chat-run'
+export type { ChatRunDeps } from './chat-run'
 export {
   buildVisionPrompt,
   draftsToRecords,

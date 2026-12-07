@@ -58,8 +58,15 @@ export interface ChatPort {
   /**
    * 流式版本，可选：没有实现的通道（测试里的假通道、打不通 SSE 的服务）
    * 会走 `chat()` 回退，调用方不需要判断。
+   *
+   * `signal` 用于「停止生成」：abort 后实现方必须尽快断开连接，
+   * 不再回调 `onDelta`。不传时由通道创建时绑定的信号接管。
    */
-  stream?(req: ChatRequest, onDelta: (delta: string) => void): Promise<ChatResponse>
+  stream?(
+    req: ChatRequest,
+    onDelta: (delta: string) => void,
+    signal?: AbortSignal,
+  ): Promise<ChatResponse>
 }
 
 // ============================================================

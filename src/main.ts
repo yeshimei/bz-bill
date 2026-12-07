@@ -1124,10 +1124,10 @@ export default class BzBillPlugin extends Plugin {
   }
 
   /** 没配好时返回 null，调用方据此提示用户去设置 */
-  async chatPort(): Promise<ChatPort | null> {
+  async chatPort(signal?: AbortSignal): Promise<ChatPort | null> {
     const settings = await this.effectiveAiSettings()
     if (!isAiConfigured(settings)) return null
-    return createAiChatPort(resolveAiRuntime(settings))
+    return createAiChatPort(resolveAiRuntime(settings), signal === undefined ? {} : { signal })
   }
 
   async loadAiCache(): Promise<AiSuggestion[]> {
@@ -1215,6 +1215,9 @@ export default class BzBillPlugin extends Plugin {
 
       const applied = applySuggestions(result.txns, result.decisions, outcome.suggestions, {
         mode: scope === 'all' ? 'review' : 'unknown',
+        // 分类树要带自定义分类：菜单按 allCategories() 生成，落地却只认内置的话，
+        // 用户自建的分类会被当成「模型编造」丢掉
+        categories: this.allCategories(),
       })
       result.txns = applied.txns
       result.decisions = applied.decisions
@@ -1244,11 +1247,13 @@ export default class BzBillPlugin extends Plugin {
     question: string,
     history: LedgerTurn[] = [],
     onDelta?: (delta: string) => void,
+    signal?: AbortSignal,
   ): Promise<AskLedgerResult> {
     // AI 问答（含认商户、复核整批）是高级版能力（设计 §25.5）。
     // 拦在发请求前：基础版用户不会白等一次网络往返才被拒。
     if (!can('ai')) throw new Error(t('main.err.aiProOnly'))
-    const port = await this.chatPort()
+    // 信号在创建通道时绑定：core/insight 的 askLedger 不需要知道取消这回事
+    const port = await this.chatPort(signal)
     if (port === null) throw new Error(t('main.err.noKeyChat'))
 
     const entries = await this.repo.listEntries()

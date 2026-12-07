@@ -307,6 +307,22 @@ describe('缓存序列化', () => {
     const text = JSON.stringify({ merchantKey: 'x' })
     expect(parseSuggestionCache(text)).toEqual([])
   })
+
+  it('自定义分类照原样入缓存，不被当成弃权抹掉', () => {
+    const custom = suggestion({
+      merchantKey: '猫舍',
+      categoryId: 'cat_user_pet01',
+      subCategoryId: undefined,
+    })
+    // 真编造的 ID 也是非空分类，照原样缓存；hit 时 apply 会按分类树判弃权
+    const madeUp = suggestion({
+      merchantKey: '某公司',
+      categoryId: 'cat_made_up',
+      subCategoryId: undefined,
+    })
+
+    expect(parseSuggestionCache(serializeSuggestions([custom, madeUp]))).toEqual([custom, madeUp])
+  })
 })
 
 // ============================================================
