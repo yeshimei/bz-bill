@@ -85,7 +85,7 @@ import { ChangelogModal } from './ui/changelog-modal'
 import { AnnouncementModal } from './ui/announcement-modal'
 import { closeTrackedModals } from './ui/modal-registry'
 import { openUnlock } from './ui/unlock-modal'
-import { SHELL_VIEW_TYPE, ShellView } from './ui/shell-view'
+import { PLUGIN_ICON, SHELL_VIEW_TYPE, ShellView } from './ui/shell-view'
 
 /** 落盘文件的形状校验：缺 batch/txns/decisions 的旧数据直接丢弃 */
 function isImportResult(value: unknown): value is ImportResult {
@@ -247,8 +247,8 @@ export default class BzBillPlugin extends Plugin {
     this.registerView(SHELL_VIEW_TYPE, (leaf: WorkspaceLeaf) => new ShellView(leaf, this))
 
     // 侧边栏只留两个：进主面板、记一笔。页面切换在面板自己的顶栏里，
-    // 不必在 Obsidian 的图标栏上再摆一遍。
-    this.addRibbonIcon('layout-dashboard', t('app.name'), () => {
+    // 不必在 Obsidian 的图标栏上再摆一遍。图标与主面板 tab 共用 PLUGIN_ICON。
+    this.addRibbonIcon(PLUGIN_ICON, t('app.name'), () => {
       void this.openPane('home')
     })
     this.addRibbonIcon('plus-circle', t('ribbon.entry'), () => {
