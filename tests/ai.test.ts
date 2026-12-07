@@ -4,6 +4,9 @@ import {
   aiClassifyTxns,
   applySuggestions,
   buildClassifyPrompt,
+  cacheEntryMatches,
+  categoryTreeFingerprint,
+  CACHE_VERSION,
   parseClassifyResponse,
   parseSuggestionCache,
   serializeSuggestions,
@@ -285,15 +288,18 @@ describe('缓存序列化', () => {
     const text = serializeSuggestions([kept, abstained])
 
     // 弃权是「模型不知道」，不是结论：写进缓存会让新增分类对老商户永不生效
-    expect(parseSuggestionCache(text)).toEqual([kept])
+    // 记录里多出格式版本号 v，业务字段按商户键与分类核对
+    const parsed = parseSuggestionCache(text)
+    expect(parsed.map((item) => item.merchantKey)).toEqual(['天豪'])
+    expect(parsed[0]!.categoryId).toBe('cat_food')
   })
 
   it('缓存键带版本号，旧版缓存不会顶替新结果', () => {
-    expect(suggestionKey('expense', '天豪')).toBe('v2\u0000expense\u0000天豪')
+    expect(suggestionKey('expense', '天豪')).toBe('v3\u0000expense\u0000天豪')
   })
 
   it('坏行跳过，不影响好行', () => {
-    const good = JSON.stringify(suggestion())
+    const good = JSON.stringify({ ...suggestion(), v: CACHE_VERSION })
     const text = [good, '{坏行', '', 'null', '123'].join('\n')
 
     expect(parseSuggestionCache(text)).toHaveLength(1)
@@ -321,7 +327,77 @@ describe('缓存序列化', () => {
       subCategoryId: undefined,
     })
 
-    expect(parseSuggestionCache(serializeSuggestions([custom, madeUp]))).toEqual([custom, madeUp])
+    const parsed = parseSuggestionCache(serializeSuggestions([custom, madeUp]))
+    expect(parsed.map((item) => item.merchantKey)).toEqual(['猫舍', '某公司'])
+    expect(parsed.map((item) => item.categoryId)).toEqual(['cat_user_pet01', 'cat_made_up'])
+  })
+})
+
+// ============================================================
+// 缓存元信息：版本 / 模型 / 分类树指纹（P2-16）
+// ============================================================
+
+describe('缓存元信息', () => {
+  const cats = BUILTIN_CATEGORIES
+
+  it('序列化写入版本号、模型与分类树指纹，回读一致', () => {
+    const meta = { model: 'deepseek-chat', tree: categoryTreeFingerprint(cats) }
+    const parsed = parseSuggestionCache(serializeSuggestions([suggestion()], meta))
+
+    expect(parsed).toHaveLength(1)
+    expect(parsed[0]!.model).toBe('deepseek-chat')
+    expect(parsed[0]!.tree).toBe(meta.tree)
+  })
+
+  it('缺版本号 / 旧版本的记录整体丢弃，不顶替新结果', () => {
+    const legacy = JSON.stringify({
+      flowType: 'expense',
+      merchantKey: '天豪',
+      categoryId: 'cat_food',
+      model: 'old-model',
+      createdAt: NOW,
+    })
+    expect(parseSuggestionCache(legacy)).toEqual([])
+  })
+
+  it('换模型后旧缓存不再命中，重新发请求', async () => {
+    const port = fakePort(() => '{"r":[{"i":1,"c":2}]}')
+    const stale = suggestion({ model: 'old-model', tree: categoryTreeFingerprint(cats) })
+
+    const result = await aiClassifyTxns([txn()], {
+      port,
+      model: 'new-model',
+      categories: cats,
+      cache: [stale],
+      now: () => NOW,
+    })
+
+    expect(port.calls).toHaveLength(1)
+    expect(result.fromCache).toBe(0)
+  })
+
+  it('分类树变了（指纹不一致）旧缓存不再命中', async () => {
+    const port = fakePort(() => '{"r":[{"i":1,"c":2}]}')
+    const stale = suggestion({ tree: 'stale-tree-fingerprint' })
+
+    const result = await aiClassifyTxns([txn()], {
+      port,
+      model: 'test-model',
+      categories: cats,
+      cache: [stale],
+      now: () => NOW,
+    })
+
+    expect(port.calls).toHaveLength(1)
+    expect(result.fromCache).toBe(0)
+  })
+
+  it('cacheEntryMatches：弃权记录不命中，模型 / 指纹不一致不命中', () => {
+    const meta = { model: 'm', tree: 't' }
+    expect(cacheEntryMatches(suggestion({ categoryId: null }), meta)).toBe(false)
+    expect(cacheEntryMatches(suggestion({ model: 'other' }), meta)).toBe(false)
+    expect(cacheEntryMatches(suggestion({ tree: 'other' }), meta)).toBe(false)
+    expect(cacheEntryMatches(suggestion({ model: 'm', tree: 't' }), meta)).toBe(true)
   })
 })
 
@@ -360,7 +436,7 @@ describe('aiClassifyTxns', () => {
       port,
       model: 'test-model',
       categories: cats,
-      cache: [suggestion()],
+      cache: [suggestion({ tree: categoryTreeFingerprint(cats) })],
       now: () => NOW,
     })
 

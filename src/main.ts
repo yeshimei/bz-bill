@@ -3,6 +3,7 @@ import { Notice, Plugin, type WorkspaceLeaf } from 'obsidian'
 import {
   aiClassifyTxns,
   applySuggestions,
+  categoryTreeFingerprint,
   draftsToRecords,
   imageOfBytes,
   parseSuggestionCache,
@@ -10,7 +11,12 @@ import {
   serializeSuggestions,
   suggestionKey,
 } from './core/ai/index'
-import type { AiClassifyResult, AiSuggestion, ChatPort } from './core/ai/index'
+import type {
+  AiClassifyResult,
+  AiSuggestion,
+  CacheMatchMeta,
+  ChatPort,
+} from './core/ai/index'
 import {
   isAiConfigured,
   resolveAiRuntime,
@@ -54,6 +60,7 @@ import { ObsidianInbox } from './platform/obsidian-inbox'
 import { nextRowBase } from './platform/import-rows'
 import { migrateLegacyStore } from './platform/store-migration'
 import { AttachmentStore } from './platform/obsidian-attachments'
+import { removeAuxFile } from './platform/aux-cleanup'
 import { BackupStore } from './platform/obsidian-backup'
 import type { BackupResult, RestoreResult } from './platform/obsidian-backup'
 import { hostLanguageCode, initLocale } from './i18n/index'
@@ -1158,9 +1165,10 @@ export default class BzBillPlugin extends Plugin {
 
   /**
    * 落盘缓存。按 `flowType + merchantKey` 合并：新结果覆盖旧的同键记录，
-   * 其余保留。这意味着商户改名、模型升级都不会让整份缓存作废。
+   * 其余保留。记录带上模型名与分类树指纹；换模型 / 改树后旧记录命中时
+   * 由 core 层过滤，落盘时再按当前口径重写一份干净的。
    */
-  async saveAiCache(fresh: AiSuggestion[]): Promise<void> {
+  async saveAiCache(fresh: AiSuggestion[], meta?: CacheMatchMeta): Promise<void> {
     if (fresh.length === 0) return
     const path = this.aiCachePath()
     try {
@@ -1171,10 +1179,15 @@ export default class BzBillPlugin extends Plugin {
       for (const item of fresh) {
         merged.set(suggestionKey(item.flowType, item.merchantKey), item)
       }
-      await this.app.vault.adapter.write(path, serializeSuggestions([...merged.values()]))
+      await this.app.vault.adapter.write(path, serializeSuggestions([...merged.values()], meta))
     } catch {
       /* 缓存写失败不影响本次结果 */
     }
+  }
+
+  /** 清空 AI 缓存文件；返回是否已清掉（文件不存在也算）。设置页「清空 AI 缓存」入口。 */
+  async clearAiCache(): Promise<boolean> {
+    return removeAuxFile(this.app.vault.adapter, this.aiCachePath())
   }
 
   /**
@@ -1217,16 +1230,21 @@ export default class BzBillPlugin extends Plugin {
       if (pool.length === 0) throw new Error(t('main.err.noMerchants'))
 
       const cache = await this.loadAiCache()
+      const model = await this.aiModelName()
+      const meta: CacheMatchMeta = {
+        model,
+        tree: categoryTreeFingerprint(this.allCategories()),
+      }
       const outcome = await aiClassifyTxns(pool, {
         port,
-        model: await this.aiModelName(),
+        model,
         categories: this.allCategories(),
         cache,
         ...(onProgress === undefined ? {} : { onProgress }),
       })
 
       // 缓存命中的记录重写一遍也无害（值完全相同），省掉一次比对的复杂度
-      await this.saveAiCache(outcome.suggestions)
+      await this.saveAiCache(outcome.suggestions, meta)
 
       const applied = applySuggestions(result.txns, result.decisions, outcome.suggestions, {
         mode: scope === 'all' ? 'review' : 'unknown',

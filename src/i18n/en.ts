@@ -166,6 +166,10 @@ export const EN: Record<MsgKey, string> = {
   'settings.ai.local.noKey': 'Local servers need no key; make sure the server is running',
   'settings.ai.share.name': 'Share bz Reader\u2019s AI configuration',
   'settings.ai.share.desc': 'Borrow bz Reader\u2019s configuration when yours is incomplete; read-only',
+  'settings.ai.cache.clear.name': 'Clear AI cache',
+  'settings.ai.cache.clear.desc': 'Removes suggestions cached under an older model or category tree. The next AI run regenerates them; saved entries are unaffected.',
+  'settings.ai.cache.clear.btn': 'Clear cache',
+  'settings.ai.cache.clear.done': 'AI cache cleared',
 
   // ── settings · inbox ────────────────────────────────────
   'settings.inbox.enable.name': 'Enable auto import',

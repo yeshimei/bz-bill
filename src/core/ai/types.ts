@@ -88,6 +88,8 @@ export interface AiSuggestion {
   subCategoryId?: string
   confidence: number
   model: string
+  /** 缓存写入时的分类树指纹；树变了旧建议不再命中（P2-16） */
+  tree?: string
   createdAt: string
 }
 

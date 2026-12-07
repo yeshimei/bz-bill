@@ -11,7 +11,7 @@
  *    真正入库仍然要用户点确认。
  */
 
-import { suggestionKey } from './cache'
+import { cacheEntryMatches, categoryTreeFingerprint, suggestionKey } from './cache'
 import { t } from '../../i18n/strings'
 import { parseClassifyResponse } from './parse'
 import { buildClassifyPrompt } from './prompt'
@@ -113,9 +113,11 @@ export async function aiClassifyTxns(
 
   const all = collectItems(txns)
 
-  // 缓存命中：这些商户不再花钱
+  // 缓存命中：模型与分类树指纹都对齐的记录才不再花钱
+  const matchMeta = { model: deps.model, tree: categoryTreeFingerprint(deps.categories) }
   const cached = new Map<string, AiSuggestion>()
   for (const item of deps.cache ?? []) {
+    if (!cacheEntryMatches(item, matchMeta)) continue
     cached.set(suggestionKey(item.flowType, item.merchantKey), item)
   }
 

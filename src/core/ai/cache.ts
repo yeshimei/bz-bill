@@ -6,31 +6,77 @@
  * 同一商户名在「支出」和「退款」下是两回事，不能互相顶替。
  *
  * 格式是 JSONL，一行一条：坏一行只损失一条缓存，不会整份读不出来。
+ *
+ * 每条记录带三样命中口径（P2-16）：版本号 `v`、模型名、分类树指纹。
+ * 换模型、分类树增删改、缓存格式升级，旧记录都不再命中；缺版本号的
+ * 老文件整体作废，不会把旧错答案顶到新账本上。
  */
 
-import type { FlowType } from '../model/types'
+import { sha1Hex } from '../util/sha1'
+import type { Category, FlowType } from '../model/types'
 import type { AiSuggestion } from './types'
 
 const FLOW_TYPES: readonly FlowType[] = ['expense', 'income', 'refund', 'transfer']
 
 /**
- * 缓存版本：分类树或提示词语义变化时 +1，旧缓存自动失效。
+ * 缓存格式版本：记录结构 / 模型口径 / 分类树口径变了就 +1，旧缓存自动失效。
  *
  * v1 没有版本号，弃权（categoryId === null）也被写进去，结果是「新增分类对
- * 老商户永不生效」。现在键里带版本、弃权不落缓存，升到 2 存的是干净数据。
+ * 老商户永不生效」。v2 键里带版本、弃权不落缓存；v3 记录内带版本号、模型与
+ * 分类树指纹，换模型 / 改树后旧记录不再命中。
  */
-const CACHE_VERSION = 2
+export const CACHE_VERSION = 3
 
 /** 缓存键：版本 + 流类型 + 商户名，用 NUL 分隔避免拼接歧义 */
 export function suggestionKey(flowType: string, merchantKey: string): string {
   return `v${CACHE_VERSION}\u0000${flowType}\u0000${merchantKey}`
 }
 
-export function serializeSuggestions(suggestions: AiSuggestion[]): string {
+/** 命中缓存需要对齐的元信息：模型 + 分类树指纹 */
+export interface CacheMatchMeta {
+  model: string
+  tree: string
+}
+
+/**
+ * 分类树指纹：id / 名称 / 父级 / 顺序排序后哈希。
+ *
+ * 树增删改（尤其是用户自定义分类）之后，按旧树问出来的「放进哪个分类」
+ * 不再成立，指纹变了旧缓存自然失效。
+ */
+export function categoryTreeFingerprint(categories: readonly Category[]): string {
+  const rows = categories
+    .map((category) => [category.id, category.name, category.parentId ?? '', String(category.order)].join('|'))
+    .sort()
+  return sha1Hex(rows.join('\n')).slice(0, 12)
+}
+
+/** 这条缓存能不能用在当前模型与分类树上；弃权记录不参与命中 */
+export function cacheEntryMatches(record: AiSuggestion, meta: CacheMatchMeta): boolean {
+  return (
+    record.categoryId !== null &&
+    record.model === meta.model &&
+    (record.tree ?? '') === meta.tree
+  )
+}
+
+export function serializeSuggestions(
+  suggestions: readonly AiSuggestion[],
+  meta?: CacheMatchMeta,
+): string {
   // 弃权不落缓存：模型说「不知道」不是结论，下次有分类树更新时应该重新问
   return suggestions
     .filter((item) => item.categoryId !== null)
-    .map((item) => JSON.stringify(item))
+    .map((item) => {
+      const payload: Record<string, unknown> = {
+        ...item,
+        v: CACHE_VERSION,
+        model: meta?.model ?? item.model,
+      }
+      const tree = meta?.tree ?? item.tree ?? ''
+      if (tree !== '') payload.tree = tree
+      return JSON.stringify(payload)
+    })
     .join('\n')
 }
 
@@ -38,6 +84,9 @@ export function serializeSuggestions(suggestions: AiSuggestion[]): string {
 function isSuggestion(value: unknown): value is AiSuggestion {
   if (value === null || typeof value !== 'object') return false
   const record = value as Record<string, unknown>
+
+  // 版本对齐：无版本号 / 版本不符的老记录整体作废，不顶替新结果
+  if (record.v !== CACHE_VERSION) return false
 
   if (typeof record.merchantKey !== 'string' || record.merchantKey === '') return false
   if (typeof record.flowType !== 'string') return false

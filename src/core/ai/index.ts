@@ -12,10 +12,14 @@ export { buildMenu } from './menu'
 export { buildClassifyPrompt } from './prompt'
 export { parseClassifyResponse } from './parse'
 export {
+  cacheEntryMatches,
+  categoryTreeFingerprint,
+  CACHE_VERSION,
   parseSuggestionCache,
   serializeSuggestions,
   suggestionKey,
 } from './cache'
+export type { CacheMatchMeta } from './cache'
 export { aiClassifyTxns } from './classify'
 export { applySuggestions } from './apply'
 export { ChatRun } from './chat-run'

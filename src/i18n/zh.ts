@@ -164,6 +164,10 @@ export const ZH = {
   'settings.ai.local.noKey': '本地服务无需密钥，确认服务已启动即可',
   'settings.ai.share.name': '共享 bz Reader 的 AI 配置',
   'settings.ai.share.desc': '自己没配好时借用 bz Reader 填好的那一份；只读，不会写回它',
+  'settings.ai.cache.clear.name': '清空 AI 缓存',
+  'settings.ai.cache.clear.desc': '删掉按旧模型 / 旧分类树留下的分类建议；下次 AI 分类重新生成，不影响已入库账目',
+  'settings.ai.cache.clear.btn': '清空缓存',
+  'settings.ai.cache.clear.done': 'AI 缓存已清空',
 
   // ── 设置页 · 账单信箱 ───────────────────────────────────
   'settings.inbox.enable.name': '启用自动导入',

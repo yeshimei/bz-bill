@@ -908,6 +908,22 @@ function renderAiSection(host: HTMLElement, plugin: BzBillPlugin): void {
     /* 最大输出 token 不再给用户调：按服务商 / 模型取官方最大档即可。
        旧的 aiMaxTokensOverrides 兼容读取仍留在 resolveMaxTokens 里，不删数据。 */
 
+    new Setting(body)
+      .setName(t('settings.ai.cache.clear.name'))
+      .setDesc(t('settings.ai.cache.clear.desc'))
+      .addButton((button) => {
+        button.setButtonText(t('settings.ai.cache.clear.btn'))
+        button.onClick(async () => {
+          button.setDisabled(true)
+          try {
+            await plugin.clearAiCache()
+            new Notice(t('settings.ai.cache.clear.done'))
+          } finally {
+            button.setDisabled(false)
+          }
+        })
+      })
+
     /* 思考档位也不给用户调：各服务商的默认值已够用。
        旧的 aiThinkingOverrides 兼容读取仍留在 providers 里，不删数据。 */
 
