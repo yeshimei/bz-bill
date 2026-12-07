@@ -83,10 +83,10 @@ const PARSER_VERSION = 'm0'
 const MIN_CLASSIFY_CONFIDENCE = 0.5
 
 /**
- * 指纹命中（L2）拿不到候选分时的兜底置信度。
+ * 指纹命中（L2 / 批内指纹）的判定置信度。
  *
  * 必须低于 0.75：指纹按分钟粒度，命中只代表「疑似重复」，
- * 不能靠高置信度把它推进绿色区。
+ * 不能靠高置信度把它推进绿色区。候选分只用来展示相似度，不参与判定。
  */
 const FINGERPRINT_SUSPECT_CONFIDENCE = 0.5
 
@@ -229,7 +229,11 @@ function decideFor(
   if (match !== undefined && match.kind === 'candidate') {
     const scores = match.candidates.map((candidate) => candidate.score)
     const confidence =
-      scores.length > 0 ? Math.max(...scores) : FINGERPRINT_SUSPECT_CONFIDENCE
+      match.by === 'fingerprint'
+        ? FINGERPRINT_SUSPECT_CONFIDENCE
+        : scores.length > 0
+          ? Math.max(...scores)
+          : FINGERPRINT_SUSPECT_CONFIDENCE
     return {
       ...base,
       action: 'unknown',

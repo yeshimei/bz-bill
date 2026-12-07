@@ -41,8 +41,7 @@ export interface MatchCandidate {
  *
  * 两者互斥，至少有一个。
  *
- * `by: 'fingerprint'` 只为将来具备「按指纹反查条目」能力的 Repo 预留；
- * 当前实现里指纹只会产出 candidate，绝不会判 duplicate。
+ * `by: 'fingerprint'` 当前不会产出：指纹只会产出 candidate，绝不判 duplicate。
  */
 export interface DuplicateOutcome {
   kind: 'duplicate'
@@ -54,13 +53,21 @@ export interface DuplicateOutcome {
 /**
  * 疑似重复，必须进黄色区让用户显式处理。
  *
- * - `candidates`：命中的已入库条目；指纹命中（L2）或批内指纹命中时为空数组
+ * - `candidates`：命中的已入库条目。指纹命中（L2）回填 `findByFingerprint`
+ *   反查到的那一条；反查不到（索引里只剩指纹）或批内指纹命中时为空数组
  * - `txnId`：批内指纹命中时指向同批次更早的 txn
  */
 export interface CandidateOutcome {
   kind: 'candidate'
   candidates: MatchCandidate[]
   txnId?: string
+  /**
+   * `'fingerprint'` 表示命中来自指纹（L2 或批内指纹）。
+   *
+   * 指纹截到分钟，只能说明「疑似重复」；候选分仍是相似度，
+   * 但判定置信度不能按它抬升（见 `import.ts` 的 FINGERPRINT_SUSPECT_CONFIDENCE）。
+   */
+  by?: 'fingerprint'
 }
 
 export type MatchOutcome = DuplicateOutcome | CandidateOutcome | { kind: 'none' }
@@ -87,6 +94,14 @@ interface ScoredCandidate {
   candidate: MatchCandidate
   /** 仅用于同分排序，不对外暴露 */
   dayDiff: number
+}
+
+/** 一笔 txn 与一条已入库条目在 L3 各维度上的接近程度 */
+interface Similarity {
+  timeDiffMs: number
+  days: number
+  amountDiff: number
+  merchantSimilarity: number
 }
 
 // ============================================================
@@ -194,6 +209,40 @@ function buildReason(days: number, amountDiff: number, similarity: number): stri
   return t('match.fuzzy', { time: timeText, amount: amountText, score: similarity.toFixed(2) })
 }
 
+/** 时间/金额/商户三个维度的一次计算。日期不可解析时返回 null。 */
+function similarityOf(txn: Txn, entry: Entry): Similarity | null {
+  const txnMs = timeOf(txn)
+  const entryMs = timeOf(entry)
+  if (txnMs === null || entryMs === null) return null
+
+  const timeDiffMs = Math.abs(txnMs - entryMs)
+  return {
+    timeDiffMs,
+    days: timeDiffMs / DAY_MS,
+    amountDiff: Math.abs(txn.amountCents - entry.amountCents),
+    merchantSimilarity: merchantSimilarity(merchantOf(txn), merchantOf(entry)),
+  }
+}
+
+/** 按 L3 的权重把接近程度折算成候选。L2 指纹回填候选也走这一套，分数口径一致。 */
+function buildCandidate(entry: Entry, sim: Similarity, opts: ResolvedOptions): MatchCandidate {
+  const timeScore = opts.dayWindow > 0 ? Math.max(0, 1 - sim.days / opts.dayWindow) : 1
+  const amountScore =
+    opts.amountToleranceCents > 0
+      ? Math.max(0, 1 - sim.amountDiff / opts.amountToleranceCents)
+      : 1
+
+  const score = round3(
+    WEIGHT_MERCHANT * sim.merchantSimilarity + WEIGHT_AMOUNT * amountScore + WEIGHT_TIME * timeScore,
+  )
+
+  return {
+    entryId: entry.id,
+    score,
+    reason: buildReason(sim.days, sim.amountDiff, sim.merchantSimilarity),
+  }
+}
+
 /**
  * 单笔 txn 与单个 entry 的 L3 比对。不满足任一条返回 null。
  *
@@ -202,37 +251,14 @@ function buildReason(days: number, amountDiff: number, similarity: number): stri
 function evaluate(txn: Txn, entry: Entry, opts: ResolvedOptions): ScoredCandidate | null {
   if (entry.sourceRef.source !== txn.sourceRef.source) return null
 
-  const txnMs = timeOf(txn)
-  const entryMs = timeOf(entry)
-  if (txnMs === null || entryMs === null) return null
-
-  const timeDiffMs = Math.abs(txnMs - entryMs)
-  if (timeDiffMs > opts.dayWindow * DAY_MS) return null
-
-  const amountDiff = Math.abs(txn.amountCents - entry.amountCents)
-  if (amountDiff > opts.amountToleranceCents) return null
-
-  const similarity = merchantSimilarity(merchantOf(txn), merchantOf(entry))
+  const sim = similarityOf(txn, entry)
+  if (sim === null) return null
+  if (sim.timeDiffMs > opts.dayWindow * DAY_MS) return null
+  if (sim.amountDiff > opts.amountToleranceCents) return null
   // 阈值是开区间：必须严格大于
-  if (!(similarity > opts.merchantThreshold)) return null
+  if (!(sim.merchantSimilarity > opts.merchantThreshold)) return null
 
-  const days = timeDiffMs / DAY_MS
-  const timeScore = opts.dayWindow > 0 ? Math.max(0, 1 - days / opts.dayWindow) : 1
-  const amountScore =
-    opts.amountToleranceCents > 0 ? Math.max(0, 1 - amountDiff / opts.amountToleranceCents) : 1
-
-  const score = round3(
-    WEIGHT_MERCHANT * similarity + WEIGHT_AMOUNT * amountScore + WEIGHT_TIME * timeScore,
-  )
-
-  return {
-    candidate: {
-      entryId: entry.id,
-      score,
-      reason: buildReason(days, amountDiff, similarity),
-    },
-    dayDiff: days,
-  }
+  return { candidate: buildCandidate(entry, sim, opts), dayDiff: sim.days }
 }
 
 // ============================================================
@@ -352,7 +378,12 @@ export async function matchTxns(
     if (dedupKey === '' && fingerprint !== '') {
       const earlier = batch.findFingerprint(fingerprint)
       if (earlier !== undefined) {
-        outcomes.set(txn.id, { kind: 'candidate', candidates: [], txnId: earlier })
+        outcomes.set(txn.id, {
+          kind: 'candidate',
+          candidates: [],
+          txnId: earlier,
+          by: 'fingerprint',
+        })
         continue
       }
       batch.rememberFingerprint(fingerprint, txn.id)
@@ -368,10 +399,17 @@ export async function matchTxns(
     }
 
     // -------- repo L2：指纹只作候选，绝不硬判重复 --------
-    // 指纹截到分钟，同分钟同额同商户的两笔不同消费会撞在一起；
-    // Repo 也没有按指纹反查 entry 的能力，所以只能进黄色区等用户判断。
+    // 指纹截到分钟，同分钟同额同商户的两笔不同消费会撞在一起，所以只能进
+    // 黄色区等用户判断；同时用 findByFingerprint 回填命中的已入库条目，
+    // 审核页才能展开「跟哪条重了」（design §24）。
     if (fingerprint !== '' && (await repo.hasFingerprint(fingerprint))) {
-      outcomes.set(txn.id, { kind: 'candidate', candidates: [] })
+      const hit = await repo.findByFingerprint(fingerprint)
+      const sim = hit === null ? null : similarityOf(txn, hit)
+      outcomes.set(txn.id, {
+        kind: 'candidate',
+        candidates: hit === null || sim === null ? [] : [buildCandidate(hit, sim, options)],
+        by: 'fingerprint',
+      })
       continue
     }
 

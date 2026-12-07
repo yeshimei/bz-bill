@@ -1120,6 +1120,10 @@ describe('P0-2 指纹分钟粒度碰撞不能硬判重复', () => {
     expect(decision.dropReason).toBeUndefined()
     expect(decision.action).toBe('unknown')
     expect(decision.issueGroup).toBe('dup_suspect')
+    // 指纹只代表「疑似重复」：候选分再高，判定置信度也必须留在 0.5
+    expect(decision.confidence).toBe(0.5)
+    // L2 指纹命中也要回填候选，审核页才能展开「跟哪条重了」
+    expect(decision.candidates).toEqual([`e_${firstTxn.id}`])
 
     decision.action = 'accept'
     confirmAll(second.decisions)

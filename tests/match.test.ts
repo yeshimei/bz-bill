@@ -139,10 +139,10 @@ describe('matchTxns L1 强 ID', () => {
     const repo = await makeRepo([entry], ['fp-l1b'])
 
     const txn = makeTxn({ id: 'txn-l1b', dedupKey: '   ', fingerprint: 'fp-l1b' })
-    expect((await matchTxns([txn], repo)).get('txn-l1b')).toEqual({
-      kind: 'candidate',
-      candidates: [],
-    })
+    const candidates = candidatesOf((await matchTxns([txn], repo)).get('txn-l1b'))
+
+    expect(candidates).toHaveLength(1)
+    expect(candidates[0]).toMatchObject({ entryId: 'entry-l1b', score: 1 })
   })
 })
 
@@ -151,7 +151,7 @@ describe('matchTxns L1 强 ID', () => {
 // ============================================================
 
 describe('matchTxns L2 指纹', () => {
-  it('dedupKey 为 null 但 fingerprint 相同 → candidate（空候选），不是 duplicate', async () => {
+  it('dedupKey 为 null 但 fingerprint 相同 → candidate 指向已入库条目，不是 duplicate', async () => {
     const entry = makeEntry({ id: 'entry-l2', dedupKey: 'alipay|T-2001', fingerprint: 'fp-shared' })
     const repo = await makeRepo([entry], ['fp-shared'])
 
@@ -167,8 +167,13 @@ describe('matchTxns L2 指纹', () => {
     })
 
     const outcome = (await matchTxns([txn], repo)).get('txn-l2')
-    expect(outcome).toEqual({ kind: 'candidate', candidates: [] })
-    expect(outcome).not.toHaveProperty('entryId')
+    const candidates = candidatesOf(outcome)
+
+    expect(outcome?.kind).not.toBe('duplicate')
+    expect(candidates).toHaveLength(1)
+    // 商户完全不同、差 5 天、金额相同：0.5*0 + 0.3*1 + 0.2*0 = 0.3
+    expect(candidates[0]).toMatchObject({ entryId: 'entry-l2', score: 0.3 })
+    expect(candidates[0]?.reason.length).toBeGreaterThan(0)
   })
 
   it('指纹相同即命中，不要求指纹索引里有该条目本身', async () => {
@@ -177,6 +182,7 @@ describe('matchTxns L2 指纹', () => {
     expect((await matchTxns([txn], repo)).get('txn-l2b')).toEqual({
       kind: 'candidate',
       candidates: [],
+      by: 'fingerprint',
     })
   })
 
@@ -208,7 +214,42 @@ describe('matchTxns L2 指纹', () => {
 
     const outcome = (await matchTxns([txn], repo)).get('txn-same-minute')
     expect(outcome?.kind).not.toBe('duplicate')
-    expect(outcome).toEqual({ kind: 'candidate', candidates: [] })
+    const candidates = candidatesOf(outcome)
+
+    expect(candidates.map((candidate) => candidate.entryId)).toEqual(['entry-same-minute'])
+    // 差 35 秒：时间分接近满、金额与商户全同，round3 后为 1
+    expect(candidates[0]?.score).toBe(1)
+  })
+
+  // L2 回填候选不依赖 hasFingerprint 的布尔值：Repo 的指纹反查给出哪条，
+  // 候选就应该是哪条，审核页才能展开「跟哪条重了」。
+  it('L2 用 findByFingerprint 回填候选：entryId / score / reason 来自命中的条目', async () => {
+    const entry = makeEntry({
+      id: 'entry-l2-fake',
+      date: '2026-03-14',
+      occurredAt: '2026-03-14T10:00:00+08:00',
+      amountCents: 3200,
+      fingerprint: 'fp-fake',
+    })
+    const repo = await makeRepo([])
+    vi.spyOn(repo, 'hasFingerprint').mockResolvedValue(true)
+    const findByFingerprint = vi.spyOn(repo, 'findByFingerprint').mockResolvedValue(entry)
+
+    const txn = makeTxn({
+      id: 'txn-l2-fake',
+      dedupKey: '',
+      fingerprint: 'fp-fake',
+      date: '2026-03-15',
+      occurredAt: '2026-03-15T10:00:00+08:00',
+    })
+    const candidates = candidatesOf((await matchTxns([txn], repo)).get('txn-l2-fake'))
+
+    expect(findByFingerprint).toHaveBeenCalledWith('fp-fake')
+    expect(candidates).toHaveLength(1)
+    expect(candidates[0]?.entryId).toBe('entry-l2-fake')
+    // 同商户、同金额、差 1 天：0.5*1 + 0.3*1 + 0.2*(1-1/3) = 0.933
+    expect(candidates[0]?.score).toBe(0.933)
+    expect(candidates[0]?.reason.length).toBeGreaterThan(0)
   })
 })
 
@@ -482,7 +523,9 @@ describe('matchTxns 整体行为', () => {
       by: 'dedupKey',
       entryId: 'entry-mix-l1',
     })
-    expect(result.get('txn-mix-l2')).toEqual({ kind: 'candidate', candidates: [] })
+    expect(
+      candidatesOf(result.get('txn-mix-l2')).map((candidate) => candidate.entryId),
+    ).toEqual(['entry-mix-l2'])
     expect(candidatesOf(result.get('txn-mix-l3')).map((candidate) => candidate.entryId)).toEqual([
       'entry-mix-l3',
     ])
@@ -564,6 +607,7 @@ describe('matchTxns 批内去重', () => {
       kind: 'candidate',
       candidates: [],
       txnId: 'txn-n1',
+      by: 'fingerprint',
     })
   })
 
