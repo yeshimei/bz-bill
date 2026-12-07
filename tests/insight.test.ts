@@ -171,6 +171,18 @@ describe('buildLedgerDigest', () => {
     expect(digest).not.toContain('e_1')
     expect(digest.length).toBeLessThan(3000)
   })
+
+  it('净退款月在摘要里如实写「净退款」，不把负净额报成正数支出', () => {
+    const data = [
+      entry('2026-03-02', 2_000, 'expense', '早餐', 'cat_food'),
+      entry('2026-03-04', 5_000, 'refund', '早餐', 'cat_food'),
+    ]
+    const summary = summarizeEntries(data, { now: NOW })
+    const digest = buildLedgerDigest(summary)
+
+    expect(digest).toContain('净退款 30.00')
+    expect(digest).not.toContain('净支出 30.00')
+  })
 })
 
 describe('buildAskMessages', () => {

@@ -22,6 +22,8 @@ export const EN: Record<MsgKey, string> = {
   'common.joinColon': '{a}: {b}',
   'common.unknown': 'Unknown',
   'common.loading': 'Loading…',
+  'netExpense.spent': 'spent {amount}',
+  'netExpense.refund': 'refunded {amount}',
 
   // ── confirm dialog ──────────────────────────────────────
   'confirm.delete.title': 'Delete this entry?',

@@ -9,6 +9,7 @@
 import { locale, t } from '../../i18n/strings'
 import { currentCurrency } from '../ledger/currency'
 import { centsToYuan } from '../normalize/money'
+import { netExpenseOf } from './net-expense'
 import { summarizeEntries } from './summary'
 
 import type { Entry } from '../model/types'
@@ -69,29 +70,42 @@ export function buildLedgerDigest(
     `区间 ${summary.range.from} ~ ${summary.range.to}，共 ${summary.entryCount} 笔，` +
       `有支出的 ${summary.activeDays} 天`,
   )
+  // 净退款月如实写「净退款」：负净额不能取绝对值报成正数支出
+  const net = netExpenseOf(summary.netExpenseCents)
+  const netLabel = net.isRefundMonth ? '净退款' : '净支出'
+  const avgText =
+    summary.avgDailyCents < 0
+      ? `-${centsToYuan(summary.avgDailyCents)}`
+      : centsToYuan(summary.avgDailyCents)
   lines.push(
     `支出 ${centsToYuan(summary.expenseCents)} 元，退款 ${centsToYuan(
       summary.refundCents,
-    )} 元，净支出 ${centsToYuan(summary.netExpenseCents)} 元，` +
-      `收入 ${centsToYuan(summary.incomeCents)} 元，日均净支出 ${centsToYuan(
-        summary.avgDailyCents,
-      )} 元`,
+    )} 元，${netLabel} ${net.amount} 元，` +
+      `收入 ${centsToYuan(summary.incomeCents)} 元，日均净支出 ${avgText} 元`,
   )
 
   if (summary.months.length > 0) {
     const recent = summary.months.slice(-12)
     lines.push(
       `按月（净支出）：${recent
-        .map((month) => `${month.month} ${centsToYuan(month.netCents)}（${month.count} 笔）`)
+        .map((month) => {
+          const monthNet =
+            month.netCents < 0 ? `-${centsToYuan(month.netCents)}` : centsToYuan(month.netCents)
+          return `${month.month} ${monthNet}（${month.count} 笔）`
+        })
         .join('；')}`,
     )
   }
 
   if (summary.currentMonth !== undefined) {
     const month = summary.currentMonth
-    const parts = [`本月 ${month.month} 净支出 ${centsToYuan(month.netCents)} 元`]
+    const monthNet = netExpenseOf(month.netCents)
+    const parts = [
+      `本月 ${month.month} ${monthNet.isRefundMonth ? '净退款' : '净支出'} ${monthNet.amount} 元`,
+    ]
     if (summary.previousMonth !== undefined) {
-      parts.push(`上月净支出 ${centsToYuan(summary.previousMonth.netCents)} 元`)
+      const prevNet = netExpenseOf(summary.previousMonth.netCents)
+      parts.push(`上月${prevNet.isRefundMonth ? '净退款' : '净支出'} ${prevNet.amount} 元`)
     }
     if (summary.momRatio !== undefined) {
       parts.push(`环比 ${summary.momRatio >= 0 ? '+' : ''}${Math.round(summary.momRatio * 100)}%`)

@@ -22,6 +22,8 @@ export const ZH = {
   'common.joinColon': '{a}：{b}',
   'common.unknown': '未知',
   'common.loading': '加载中…',
+  'netExpense.spent': '花了 {amount}',
+  'netExpense.refund': '退回来 {amount}',
 
   // ── 二次确认弹窗 ───────────────────────────────────────
   'confirm.delete.title': '删除这一笔？',

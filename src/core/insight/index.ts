@@ -7,6 +7,8 @@
  */
 
 export { monthShift, summarizeEntries } from './summary'
+export { netExpenseOf } from './net-expense'
+export type { NetExpense } from './net-expense'
 export type {
   AnomalyItem,
   AnomalyKind,

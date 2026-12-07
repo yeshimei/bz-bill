@@ -70,4 +70,25 @@ describe('toMonthlyReport', () => {
     const md = toMonthlyReport([entry({ merchant: 'A|B' })], '2026-11')
     expect(md).toContain('A\\|B')
   })
+
+  it('退款大于支出的净退款月，净额行如实写「退回来」，不取绝对值冒充支出', () => {
+    const md = toMonthlyReport(
+      [
+        entry({ id: 'e1', amountCents: 2_000, merchant: '早餐' }),
+        entry({
+          id: 'r1',
+          amountCents: 5_000,
+          direction: 'in',
+          flowType: 'refund',
+          merchant: '早餐',
+          date: '2026-11-05',
+          occurredAt: '2026-11-05T12:00:00+08:00',
+        }),
+      ],
+      '2026-11',
+    )
+
+    expect(md).toContain('退回来 30.00')
+    expect(md).not.toContain('| 净支出 | 30.00')
+  })
 })

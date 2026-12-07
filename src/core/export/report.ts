@@ -10,7 +10,7 @@
 
 import { t } from '../../i18n/strings'
 import { currencyUnit } from '../ledger/currency'
-import { summarizeEntries } from '../insight'
+import { netExpenseOf, summarizeEntries } from '../insight'
 import { centsToYuan } from '../normalize/money'
 
 import { escapeMarkdownCell } from './format'
@@ -74,7 +74,11 @@ export function toMonthlyReport(
   lines.push('| --- | --- |')
   lines.push(`| ${t('flow.expense')} | ${amountText(summary.expenseCents)} |`)
   lines.push(`| ${t('exp.report.refundDeduct')} | ${amountText(summary.refundCents)} |`)
-  lines.push(`| ${t('exp.col.netTotal')} | ${amountText(summary.netExpenseCents)} |`)
+  // 净退款月不能把负净额取绝对值写成支出：与分析页 / AI 摘要 / 首页同一口径
+  const net = netExpenseOf(summary.netExpenseCents)
+  lines.push(
+    `| ${t('exp.col.netTotal')} | ${net.text} ${currencyUnit()} |`,
+  )
   lines.push(`| ${t('flow.income')} | ${amountText(summary.incomeCents)} |`)
   lines.push(`| ${t('exp.report.avgDaily')} | ${amountText(summary.avgDailyCents)} |`)
   lines.push('')
