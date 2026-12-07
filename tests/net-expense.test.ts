@@ -14,7 +14,6 @@ describe('netExpenseOf', () => {
     const net = netExpenseOf(166_000)
 
     expect(net.isRefundMonth).toBe(false)
-    expect(net.netCents).toBe(166_000)
     expect(net.amount).toBe('1660.00')
     expect(net.text).toBe('花了 1660.00')
   })
@@ -23,7 +22,6 @@ describe('netExpenseOf', () => {
     const net = netExpenseOf(-3_000)
 
     expect(net.isRefundMonth).toBe(true)
-    expect(net.netCents).toBe(-3_000)
     expect(net.amount).toBe('30.00')
     expect(net.text).toBe('退回来 30.00')
     expect(net.text).not.toContain('-')

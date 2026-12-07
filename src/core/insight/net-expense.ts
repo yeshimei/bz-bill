@@ -12,8 +12,6 @@ import { centsToYuan } from '../normalize/money'
 export interface NetExpense {
   /** true：净退款月（退款 > 支出），`amount` 是退回金额的绝对值 */
   isRefundMonth: boolean
-  /** 净额原数（分），负数表示净退款；不参与展示拼接，留给需要判号的调用方 */
-  netCents: number
   /** 渲染好的金额文本（绝对值，两位小数），不含单位 */
   amount: string
   /** 完整措辞：正「花了 {amount}」，负「退回来 {amount}」 */
@@ -35,14 +33,12 @@ export function netExpenseOf(
   if (cents < 0) {
     return {
       isRefundMonth: true,
-      netCents: cents,
       amount,
       text: t('netExpense.refund', { amount }),
     }
   }
   return {
     isRefundMonth: false,
-    netCents: cents,
     amount,
     text: t('netExpense.spent', { amount }),
   }

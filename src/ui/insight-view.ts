@@ -9,7 +9,7 @@
  */
 
 import { buildChartPayload } from '../core/chart'
-import { netExpenseOf, summarizeEntries } from '../core/insight'
+import { summarizeEntries } from '../core/insight'
 import { analyzeDeep, type DeepInsight, type MerchantDepthItem } from '../core/insight/deep'
 import { detectSubscriptions } from '../core/insight/subscriptions'
 import type { SubscriptionCadence } from '../core/insight/subscriptions'
@@ -21,7 +21,7 @@ import { currencyUnit } from '../core/ledger/currency'
 import { can } from '../license/entitlement'
 import type BzBillPlugin from '../main'
 import { renderChart } from './chart'
-import { formatCents } from './format'
+import { formatCents, formatNetExpense } from './format'
 import { button, createPage, emptyState, pageHead, section } from './kit'
 import { Pane, type ShellHost } from './pane'
 import { openUnlock } from './unlock-modal'
@@ -249,7 +249,7 @@ export class InsightPane extends Pane {
         : t('insight.kpi.allRange')
 
     // 净退款月写成「退回来」，不取绝对值冒充支出；与月报 / AI 摘要 / 首页同一口径
-    const net = netExpenseOf(summary.netExpenseCents, (abs) => formatCents(abs))
+    const net = formatNetExpense(summary.netExpenseCents)
     this.kpi(
       grid,
       t('insight.kpi.net'),
