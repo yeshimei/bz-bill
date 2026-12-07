@@ -43,3 +43,21 @@ export function categoryDisplayName(category: { id: string; name: string }): str
 export function accountDisplayName(account: { id: string; name: string }): string {
   return builtinAccountName(account.id) ?? account.name
 }
+
+/**
+ * 账户展示名解析：给定账户记录列表与条目上的 fromAccountId，返回界面可读名。
+ *
+ * 记录缺失时：内置账户按当前语言取名字；其余退回「未识别」，
+ * 绝不把 `acct_xxx` 这类内部 ID 亮给用户。
+ */
+export function accountLabelOf(
+  accounts: readonly { id: string; name: string }[],
+  accountId: string,
+): string {
+  const record = accounts.find((account) => account.id === accountId)
+  if (record !== undefined) return accountDisplayName(record)
+
+  // 旧账本里遗留过不带前缀的 `external`，与 `acct_external` 同指未识别
+  const normalized = accountId === 'external' ? 'acct_external' : accountId
+  return builtinAccountName(normalized) ?? t('settings.account.kind.external')
+}

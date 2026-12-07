@@ -16,9 +16,10 @@ import { BUILTIN_CATEGORIES } from '../core/classify'
 import { buildEntryPatch, parseTagText } from '../core/entry/edit'
 import type { EntryEditDraft } from '../core/entry/edit'
 import { centsToYuan } from '../core/normalize/money'
-import type { Category, Entry } from '../core/model/types'
+import type { Account, Category, Entry } from '../core/model/types'
 import type BzBillPlugin from '../main'
 import { t } from '../i18n/strings'
+import { accountLabelOf } from '../i18n/labels'
 import { currencySymbol, currencyUnit } from '../core/ledger/currency'
 import { categoryIcon } from './category-icons'
 import { confirmAction } from './confirm-modal'
@@ -31,7 +32,7 @@ export class BillDetailModal extends Modal {
   private readonly onSaved: () => void
   private lightbox: HTMLElement | null = null
   private lightboxKeyHandler: ((event: KeyboardEvent) => void) | null = null
-  private accountName: string | null = null
+  private accounts: Account[] = []
 
   constructor(app: App, plugin: BzBillPlugin, entry: Entry, onSaved: () => void) {
     super(app)
@@ -44,11 +45,9 @@ export class BillDetailModal extends Modal {
     this.modalEl.addClass('bz-detail-modal', 'bz-sheet')
     this.contentEl.addClass('bz-entry', 'bz-detail')
     try {
-      const accounts = await this.plugin.repo.listAccounts()
-      this.accountName =
-        accounts.find((account) => account.id === this.entry.fromAccountId)?.name ?? null
+      this.accounts = await this.plugin.repo.listAccounts()
     } catch {
-      this.accountName = null
+      this.accounts = []
     }
     this.render()
   }
@@ -269,11 +268,7 @@ export class BillDetailModal extends Modal {
   private renderMeta(root: HTMLElement, entry: Entry): void {
     const rows: [string, string][] = [
       [t('detail.meta.source'), sourceName(entry.sourceRef.source)],
-      [
-        t('detail.meta.account'),
-        this.accountName ??
-          (entry.fromAccountId === 'external' ? t('settings.account.kind.external') : entry.fromAccountId),
-      ],
+      [t('detail.meta.account'), accountLabelOf(this.accounts, entry.fromAccountId)],
       [t('detail.meta.batch'), entry.sourceRef.batchId],
       [t('detail.meta.row'), String(entry.sourceRef.rowNo)],
     ]
