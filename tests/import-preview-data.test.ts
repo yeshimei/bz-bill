@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest'
 
 import { previewOf, formatBytes, reduceChoice } from '../src/ui/import-preview-data'
 
+import type { ParseInput, ParseResult, Parser } from '../src/core/model/types'
+
 const CSV = [
   '支付宝交易记录明细查询',
   '账号:[test@example.com]',
@@ -82,6 +84,30 @@ describe('reduceChoice', () => {
       ),
     ).toEqual({ source: 'bank', options: { amountSign: 'positive-out' } })
   })
+
+  it('保留 decimalComma / delimiter 新选项，不被判空删掉', () => {
+    expect(reduceChoice(undefined, { options: { decimalComma: true, delimiter: ';' } })).toEqual({
+      options: { decimalComma: true, delimiter: ';' },
+    })
+  })
+
+  it('叠加新选项时已有的日期序 / 符号约定不丢', () => {
+    expect(
+      reduceChoice(
+        { options: { dayOrder: 'dmy', amountSign: 'positive-out' } },
+        {
+          options: {
+            dayOrder: 'dmy',
+            amountSign: 'positive-out',
+            decimalComma: true,
+            delimiter: ';',
+          },
+        },
+      ),
+    ).toEqual({
+      options: { dayOrder: 'dmy', amountSign: 'positive-out', decimalComma: true, delimiter: ';' },
+    })
+  })
 })
 
 describe('previewOf forcedSource', () => {
@@ -112,5 +138,41 @@ describe('previewOf forcedSource', () => {
     expect(info.guessed).toBe('bank')
     expect(info.rows).toHaveLength(0)
     expect(info.note).not.toBe('')
+  })
+})
+
+describe('previewOf 解析选项透传', () => {
+  it('decimalComma / delimiter 原样传给选中的解析器', async () => {
+    const seen: ParseInput[] = []
+    const stub: Parser = {
+      id: 'generic',
+      sniff: () => 0.9,
+      async parse(input: ParseInput): Promise<ParseResult> {
+        seen.push(input)
+        return { source: 'generic', confidence: 0.9, records: [], warnings: [], failedRows: [] }
+      },
+    }
+
+    await previewOf(
+      { name: 'eu.csv', bytes: new TextEncoder().encode('a;b\n1;2') },
+      [stub],
+      { decimalComma: true, delimiter: ';' },
+      'generic',
+    )
+
+    expect(seen[0]?.options).toEqual({ decimalComma: true, delimiter: ';' })
+  })
+
+  it('分号分隔 + 德式小数的表在选项下被救回', async () => {
+    const csv = 'Date;Description;Amount\n03/04/2026;BLUE BOTTLE;6,50'
+    const info = await previewOf(
+      { name: 'eu.csv', bytes: new TextEncoder().encode(csv) },
+      undefined,
+      { delimiter: ';', decimalComma: true },
+      'generic',
+    )
+
+    expect(info.rows).toHaveLength(1)
+    expect(info.rows[0]?.fields['金额(元)']).toBe('6.50')
   })
 })

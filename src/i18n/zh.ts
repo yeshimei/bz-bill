@@ -1316,7 +1316,7 @@ export const ZH = {
   'src.saved': '已保存为「{name}」，下次同一份导出会自动认出。',
   'src.needName': '请先填名称',
   'preview.opt.title': '解析选项',
-  'preview.opt.hint': '这俩读错就是整批反向：先看清首行对不对，再确认导入。',
+  'preview.opt.hint': '读错就是整批反向：先看清首行对不对，再确认导入。',
   'preview.opt.dayOrder': '日期顺序',
   'preview.opt.sign': '金额符号',
   'warn.currency.foreign': '有 {n} 笔是外币且没有汇率，先不计入合计；填了汇率才会进统计。',  'warn.ofx.noRows': '这份 OFX 里没有找到交易记录',  'src.preset.title': '预设来源',

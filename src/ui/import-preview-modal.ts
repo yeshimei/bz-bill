@@ -51,6 +51,14 @@ const COLUMN_FIELDS: readonly { key: string; labelKey: MsgKey }[] = [
 /** 平台专属解析器的表头是固定的，不提供列覆盖 */
 const FIXED_PARSERS: ReadonlySet<string> = new Set(['alipay', 'wechat'])
 
+/** 分隔符取值 → i18n key（与来源编辑器下拉同一份口径） */
+const DELIMITER_OPTION_LABEL: Record<'auto' | ',' | ';' | '\t', MsgKey> = {
+  auto: 'src.delimiter.auto',
+  ',': 'src.delimiter.comma',
+  ';': 'src.delimiter.semicolon',
+  '\t': 'src.delimiter.tab',
+}
+
 export class ImportPreviewModal extends Modal {
   private readonly files: PreviewFile[]
   private readonly onConfirm: (choices: Map<string, ImportChoice>) => void
@@ -363,7 +371,7 @@ export class ImportPreviewModal extends Modal {
     }
   }
 
-  /** 解析选项：日期顺序 / 金额符号（判错就是整批反向，必须在主流程里） */
+  /** 解析选项：日期顺序 / 金额符号 / 小数写法 / 分隔符（判错就是整批反向，必须在主流程里） */
   private renderOptions(parent: HTMLElement, info: PreviewInfo): void {
     if (info.headers.length <= 1) return
 
@@ -396,6 +404,32 @@ export class ImportPreviewModal extends Modal {
     sign.value = this.optionsOf(info.fileName)?.amountSign ?? 'negative-out'
     sign.addEventListener('change', () => {
       this.setOption(info.fileName, 'amountSign', sign.value as ParseOptions['amountSign'])
+    })
+
+    const decWrap = grid.createDiv({ cls: 'bz-preview-col' })
+    decWrap.createSpan({ cls: 'bz-preview-col-label', text: t('src.decimal') })
+    const dec = decWrap.createEl('select', { cls: 'bz-preview-col-select' })
+    for (const value of ['us', 'eu'] as const) {
+      const option = dec.createEl('option', { text: t(`src.decimal.${value}`) })
+      option.value = value
+    }
+    dec.value = this.optionsOf(info.fileName)?.decimalComma === true ? 'eu' : 'us'
+    dec.addEventListener('change', () => {
+      this.setOption(info.fileName, 'decimalComma', dec.value === 'eu')
+    })
+
+    const delimWrap = grid.createDiv({ cls: 'bz-preview-col' })
+    delimWrap.createSpan({ cls: 'bz-preview-col-label', text: t('src.delimiter') })
+    const delim = delimWrap.createEl('select', { cls: 'bz-preview-col-select' })
+    for (const value of ['auto', ',', ';', '\t'] as const) {
+      const option = delim.createEl('option', {
+        text: t(DELIMITER_OPTION_LABEL[value]),
+      })
+      option.value = value
+    }
+    delim.value = this.optionsOf(info.fileName)?.delimiter ?? 'auto'
+    delim.addEventListener('change', () => {
+      this.setOption(info.fileName, 'delimiter', delim.value as ParseOptions['delimiter'])
     })
   }
 
