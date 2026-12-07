@@ -22,6 +22,8 @@ const SPEND =
   '2026-11-10 14:19:23,日用百货,某店,/,夹克,支出,122.57,花呗,交易成功,T1,,\t,,'
 const REFUND =
   '2026-11-17 18:18:09,退款,某店,/,退款-夹克,不计收支,122.57,花呗,退款成功,T2,,\t,,'
+const CLOSED_SPEND =
+  '2026-11-10 14:19:23,日用百货,某店,/,夹克,支出,122.57,花呗,交易关闭,T1,,\t,,'
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
 
@@ -63,6 +65,40 @@ describe('支付宝 2026 退款回执', () => {
     expect(totalsOf(entries).expenseCents).toBe(12257)
     expect(totalsOf(entries).refundCents).toBe(12257)
     expect(totalsOf(entries).netExpenseCents).toBe(0)
+  })
+
+  it('原支出交易关闭 + 退款回执：两条都删除（同生共死）', async () => {
+    const result = await importBytes(
+      {
+        fileName: '支付宝交易明细.csv',
+        bytes: bytes([HEADER_2026, CLOSED_SPEND, REFUND].join('\n')),
+      },
+      new MemoryRepo(),
+      { parsers: [new AlipayParser()], now: () => '2026-11-28T00:00:00.000Z' },
+    )
+
+    expect(result.decisions).toHaveLength(2)
+    expect(result.decisions[0]?.action).toBe('drop')
+    expect(result.decisions[0]?.dropReason).toBe('closed')
+    // 原支出作废了，退款回执也不能单独留着冲减别的支出
+    expect(result.decisions[1]?.action).toBe('drop')
+    expect(result.decisions[1]?.dropReason).toBe('refunded')
+    expect(result.stats.drop).toBe(2)
+  })
+
+  it('本批没有对应原支出时保留退款回执，交给 refund/pair 挂接', async () => {
+    const result = await importBytes(
+      {
+        fileName: '支付宝交易明细.csv',
+        bytes: bytes([HEADER_2026, REFUND].join('\n')),
+      },
+      new MemoryRepo(),
+      { parsers: [new AlipayParser()], now: () => '2026-11-28T00:00:00.000Z' },
+    )
+
+    expect(result.txns[0]?.flowType).toBe('refund')
+    expect(result.decisions[0]?.action).toBe('accept')
+    expect(result.decisions[0]?.dropReason).toBeUndefined()
   })
 
   it('老版「成功退款（元）」列保持老口径：整笔按 refunded 删除', async () => {

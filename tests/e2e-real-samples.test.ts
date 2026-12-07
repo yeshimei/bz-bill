@@ -5,6 +5,8 @@ import { createDefaultParsers } from '../src/core/ingest/index'
 import { tierOf } from '../src/core/review/index'
 import { importBytes } from '../src/core/pipeline/index'
 import { MemoryRepo } from '../src/core/store/index'
+import { entryFromTxn } from '../src/core/entry/from-txn'
+import { totalsOf } from '../src/core/ledger/stats'
 
 /**
  * 真实账单端到端回归。
@@ -84,7 +86,7 @@ describe.skipIf(!HAS_SAMPLE)('真实微信账单 → 完整管线', () => {
 })
 
 describe.skipIf(!HAS_ALIPAY_SAMPLE)('真实支付宝 2026 账单 → 完整管线', () => {
-  it('141 笔全部解析，退款回执保留为 refund', async () => {
+  it('141 笔全部解析，退款回执和原支出同生共死', async () => {
     const bytes = new Uint8Array(readFileSync(ALIPAY_SAMPLE))
     const result = await importBytes(
       { fileName: '支付宝交易明细(20260827-20261127).csv', bytes },
@@ -101,10 +103,30 @@ describe.skipIf(!HAS_ALIPAY_SAMPLE)('真实支付宝 2026 账单 → 完整管�
     // 不能再按 transfer + refunded 整笔删掉（P1-5）
     const refunds = result.txns.filter((txn) => txn.flowType === 'refund')
     expect(refunds).toHaveLength(9)
+
+    // 金额 > 0 的退款回执，原支出都是「交易关闭」并被删 → 回执一并删除；
+    // 3 笔 0 元回执的原支出是「支付成功」（0 元先用后付/0 元订单），按
+    // 「原支出 accept 则保留」的规则留下，不影响净额。
     for (const refund of refunds) {
       const decision = result.decisions.find((item) => item.txnId === refund.id)
-      expect(decision?.action).toBe('accept')
-      expect(decision?.dropReason).toBeUndefined()
+      if (refund.amountCents > 0) {
+        expect(decision?.action).toBe('drop')
+        expect(decision?.dropReason).toBe('refunded')
+      } else {
+        expect(decision?.action).toBe('accept')
+      }
     }
+
+    // 净支出回到 1963.25 元：9 笔退款回执不再凭空冲减
+    const accepted = new Set(
+      result.decisions.filter((decision) => decision.action === 'accept').map((decision) => decision.txnId),
+    )
+    const entries = result.txns
+      .filter((txn) => accepted.has(txn.id))
+      .map((txn) => entryFromTxn(txn, '2026-11-28T00:00:00.000Z'))
+    const totals = totalsOf(entries)
+    expect(totals.expenseCents).toBe(196325)
+    expect(totals.refundCents).toBe(0)
+    expect(totals.netExpenseCents).toBe(196325)
   })
 })

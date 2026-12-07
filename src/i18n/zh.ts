@@ -1383,6 +1383,7 @@ export const ZH = {
   'reason.suspectDup': '疑似重复，待确认',
   'reason.unknownMerchant': '商户未识别，分类待确认',
   'reason.refundKept': '已退款，同批有退款入账，保留以冲平',
+  'reason.refundReceiptVoid': '原支出已作废，退款回执一并忽略',
   'ai.abstain': 'AI 认不出这个商户，请手动指定分类',
   'ai.reason.same': 'AI 也认为是 {label}',
   'ai.reason.change': 'AI 建议改为 {label}',

@@ -319,6 +319,75 @@ function reconcilePairedRefunds(txns: Txn[], decisions: Decision[]): void {
   }
 }
 
+/**
+ * 退款回执必须和原支出同生共死（P1-5）。
+ *
+ * 2026 版支付宝的退款回执（不计收支 + 退款成功）是独立一行。原支出在同一
+ * 批里被删（交易关闭 / 已退款）时，回执再单独冲减就等于凭空多出一笔退款；
+ * 只有原支出被保留（交易成功，已收货后退款）或不在本批（之前批次已入库）
+ * 时才留下回执，交给 refund/pair 挂接。
+ */
+function reconcileRefundReceipts(txns: Txn[], decisions: Decision[]): void {
+  const expensesByAmount = new Map<number, number[]>()
+  for (let index = 0; index < txns.length; index += 1) {
+    const txn = txns[index]
+    if (txn === undefined || txn.flowType !== 'expense') continue
+    const list = expensesByAmount.get(txn.amountCents)
+    if (list === undefined) expensesByAmount.set(txn.amountCents, [index])
+    else list.push(index)
+  }
+  if (expensesByAmount.size === 0) return
+
+  /** 一笔支出只能配一笔退款：同额的多笔支出不能都被同一条回执抵掉 */
+  const paired = new Set<number>()
+  for (let index = 0; index < txns.length; index += 1) {
+    const refund = txns[index]
+    const decision = decisions[index]
+    if (refund === undefined || decision === undefined) continue
+    if (refund.flowType !== 'refund' || decision.action === 'drop') continue
+    if (refund.merchantKey === '') continue
+
+    const candidates = expensesByAmount.get(refund.amountCents) ?? []
+    /**
+     * 先找被保留的支出：同额两笔支出时，reconcilePairedRefunds 已经判定
+     * 其中一笔是这条退款的原支出并留下它，回执必须跟着那笔走，不能再
+     * 去配另一笔被删的同额支出。
+     */
+    const pick = (keptOnly: boolean): number => {
+      let best = -1
+      let bestDate = ''
+      for (const expenseIndex of candidates) {
+        if (paired.has(expenseIndex)) continue
+        const expense = txns[expenseIndex]
+        if (expense === undefined) continue
+        if (!merchantsMatch(expense.merchantKey, refund.merchantKey)) continue
+        if (expense.date > refund.date) continue
+        const kept = decisions[expenseIndex]?.action !== 'drop'
+        if (keptOnly && !kept) continue
+        // 退款通常对应最近的一笔消费；同一天取后出现的那行
+        if (best < 0 || expense.date >= bestDate) {
+          best = expenseIndex
+          bestDate = expense.date
+        }
+      }
+      return best
+    }
+    let best = pick(true)
+    if (best < 0) best = pick(false)
+    if (best < 0) continue
+    paired.add(best)
+    if (decisions[best]?.action !== 'drop') continue
+
+    decisions[index] = {
+      ...decision,
+      action: 'drop',
+      dropReason: 'refunded',
+      confidence: 0.9,
+      reasonText: t('reason.refundReceiptVoid'),
+    }
+  }
+}
+
 // ============================================================
 // 批次
 // ============================================================
@@ -641,6 +710,8 @@ export async function importRecords(
 
   // 成对退款在同一批里出现时，支出行不能删（见 reconcilePairedRefunds 注释）
   reconcilePairedRefunds(txns, decisions)
+  // 原支出在本批被删时，退款回执一并删除（同生共死，P1-5）
+  reconcileRefundReceipts(txns, decisions)
 
   // 用户上次在审核页亲手定过的，这一批直接照办。
   //

@@ -1388,6 +1388,7 @@ export const EN: Record<MsgKey, string> = {
   'reason.suspectDup': 'Looks like a duplicate; needs confirmation',
   'reason.unknownMerchant': 'Merchant not recognised; category needs confirmation',
   'reason.refundKept': 'Already refunded — kept to offset the refund in the same batch',
+  'reason.refundReceiptVoid': 'Original spend was voided; the refund receipt is ignored too',
   'ai.abstain': 'AI could not tell what this merchant is; pick a category yourself',
   'ai.reason.same': 'AI agrees it is {label}',
   'ai.reason.change': 'AI suggests changing to {label}',
