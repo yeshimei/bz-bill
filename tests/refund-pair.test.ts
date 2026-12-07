@@ -140,6 +140,56 @@ describe('pairRefunds', () => {
     expect(pairs[0]?.expenseId).toBe('e1')
   })
 
+  // P1-7：账本里已挂 refundOf 的退款必须占额度，否则每次全表重跑都会
+  // 把新退款挂到已经退满的支出上，父行净额变负。
+  it('账本里已挂的退款占用额度：已退 8000 后，5000 的退款不再配到同一笔支出', () => {
+    const pairs = pairRefunds([
+      entry('e1', { amountCents: 10000 }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 8000,
+        date: '2026-11-03',
+        refundOf: 'e1',
+      }),
+      entry('r2', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 5000,
+        date: '2026-11-04',
+      }),
+    ])
+
+    expect(pairs).toEqual([])
+  })
+
+  it('已挂 8000 的支出只能再配 2000：正好用满，超 1 分的不配', () => {
+    const pairs = pairRefunds([
+      entry('e1', { amountCents: 10000 }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 8000,
+        date: '2026-11-03',
+        refundOf: 'e1',
+      }),
+      entry('r3', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 2000,
+        date: '2026-11-04',
+      }),
+      entry('r4', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 1,
+        date: '2026-11-05',
+      }),
+    ])
+
+    expect(pairs).toEqual([{ refundId: 'r3', expenseId: 'e1', amountCents: 2000, score: 0.2 }])
+  })
+
   it('同名桶里只有超期支出时，仍能配到包含名的近期支出', () => {
     // 真实账本：拼多多平台商户还有 9 月的旧支出，退款 11-05 只能配 10-25 的「拼多多」
     const pairs = pairRefunds([

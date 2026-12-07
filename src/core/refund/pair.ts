@@ -9,10 +9,12 @@
  * 规则刻意保守：
  * - 同商户（merchantKey 精确相等），不做模糊匹配；
  * - 退款日期不早于消费日期，且不超过 30 天；
- * - 退款金额不超过消费金额（支持部分退款，一笔支出可被多次退）。
+ * - 退款金额不超过消费金额（支持部分退款，一笔支出可被多次退）；
+ *   账本里已经挂好 `refundOf` 的退款同样占额度，全表重跑也不会超额冲销。
  */
 
 import type { Entry } from '../model/types'
+import { fitsRefundQuota } from './attach'
 
 export interface RefundPair {
   refundId: string
@@ -55,9 +57,11 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
 
   const expensesByMerchant = new Map<string, Entry[]>()
   const expenses: Entry[] = []
+  const expenseById = new Map<string, Entry>()
   for (const entry of entries) {
     if (entry.flowType !== 'expense') continue
     expenses.push(entry)
+    expenseById.set(entry.id, entry)
     const list = expensesByMerchant.get(entry.merchantKey)
     if (list) list.push(entry)
     else expensesByMerchant.set(entry.merchantKey, [entry])
@@ -66,6 +70,14 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
   const pairs: RefundPair[] = []
   /** 每笔支出已经配掉的金额：一笔支出可以被多笔部分退款各配一次，但总和不能超过原额 */
   const matchedByExpense = new Map<string, number>()
+  // 账本里已经挂好的退款同样占额度。main.ts 每次入库后都会对全表重跑，
+  // 不把已有 refundOf 算进来，新退款就会挂到已经退满的支出上（P1-7）。
+  for (const refund of entries) {
+    if (refund.flowType !== 'refund') continue
+    const expenseId = refund.refundOf ?? ''
+    if (expenseId === '' || !expenseById.has(expenseId)) continue
+    matchedByExpense.set(expenseId, (matchedByExpense.get(expenseId) ?? 0) + refund.amountCents)
+  }
   for (const refund of entries) {
     if (refund.flowType !== 'refund') continue
     if (refund.refundOf !== undefined && refund.refundOf !== '') continue
@@ -90,7 +102,7 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
       const elapsed = refundMs - expenseMs
       if (elapsed < 0 || elapsed > windowMs) continue
       const already = matchedByExpense.get(expense.id) ?? 0
-      if (already + refund.amountCents > expense.amountCents) continue
+      if (!fitsRefundQuota(expense, already, refund.amountCents)) continue
 
       const diff = expense.amountCents - already - refund.amountCents
       const days = elapsed / DAY_MS
