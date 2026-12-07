@@ -33,7 +33,7 @@ import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
 import { restoreDroppedRecords } from '../core/review/restore'
 import { renderIgnoredList } from './ignored-list'
 import { AutoList } from './autolist'
-import { BILLS_BATCH } from './list-window'
+import { autolistStart, BILLS_BATCH } from './list-window'
 import type BzBillPlugin from '../main'
 import { BillDetailModal, fillCategoryOptions } from './bill-detail-modal'
 import { bindClickAway, type ClickAway } from './click-away'
@@ -941,13 +941,16 @@ export class BillsPane extends Pane {
     }
     let sentinelEl: HTMLElement | null = null
     paintUnits(units.slice(0, BILLS_BATCH))
-    if (units.length > BILLS_BATCH) {
+    const start = autolistStart(units.length, BILLS_BATCH)
+    if (start !== null) {
       const sentinel = section.createDiv({ cls: 'bz-auto-sentinel' })
+      // 后续批次要插在哨兵前面：不赋值的话新行会落到哨兵后面，顺序被打乱
+      sentinelEl = sentinel
       this.listAutos.push(new AutoList<BillUnit>({
         host: section,
         sentinel,
         items: units,
-        start: BILLS_BATCH,
+        start,
         batch: BILLS_BATCH,
         render: paintUnits,
       }))
