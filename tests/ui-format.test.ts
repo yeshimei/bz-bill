@@ -11,6 +11,7 @@ import {
   dropReasonText,
   formatCents,
   formatDay,
+  formatNetExpense,
   formatShortTime,
   formatSigned,
   sourceName,
@@ -46,6 +47,24 @@ describe('formatCents', () => {
   it('negative 为 true 时在绝对值前加一个负号', () => {
     expect(formatCents(12800, true)).toBe('-128.00')
     expect(formatCents(-12800, true)).toBe('-128.00')
+  })
+})
+
+describe('formatNetExpense', () => {
+  it('正净额：说成「花了」，金额带千分位', () => {
+    const net = formatNetExpense(166_000)
+
+    expect(net.isRefundMonth).toBe(false)
+    expect(net.text).toBe('花了 1,660.00')
+  })
+
+  it('净退款月：说成「退回来」，金额取绝对值但不冒充支出', () => {
+    const net = formatNetExpense(-3_000)
+
+    expect(net.isRefundMonth).toBe(true)
+    expect(net.amount).toBe('30.00')
+    expect(net.text).toBe('退回来 30.00')
+    expect(net.text).not.toContain('-')
   })
 })
 

@@ -15,7 +15,7 @@ import { t } from '../i18n/strings'
 import { currencyUnit } from '../core/ledger/currency'
 import type BzBillPlugin from '../main'
 import { BillDetailModal } from './bill-detail-modal'
-import { formatCents, formatSigned } from './format'
+import { formatCents, formatNetExpense, formatSigned } from './format'
 import {
   HOME_ACTION_MODULE_IDS,
   type HomeModuleId,
@@ -96,10 +96,12 @@ export class HomePane extends Pane {
   }
 
   private renderHead(page: HTMLElement, totals: Totals, total: number): void {
+    // 净退款月标题强调「退回来」，与分析页 / 月报 / AI 摘要同一口径
+    const net = formatNetExpense(totals.netExpenseCents)
     pageHead(page, {
       eyebrow: t('home.eyebrow', { n: total }),
       title: `${t('home.title')} `,
-      accent: `${formatCents(totals.netExpenseCents)}${t('common.period')}`,
+      accent: `${net.text}${t('common.period')}`,
       lede: t('home.lede', {
         income: formatCents(totals.incomeCents),
         count: totals.count,
@@ -190,6 +192,9 @@ export class HomePane extends Pane {
 
     /* 「本月支出」是主卡，永远显示；其余三张可按设置关掉。
        列宽按可见张数切换（data-visible），免得固定四列留出空洞。 */
+    const net = formatNetExpense(totals.netExpenseCents)
+    const avgCents = days > 0 ? Math.round(totals.netExpenseCents / days) : 0
+    const avg = formatNetExpense(avgCents)
     const cards: {
       module?: HomeModuleId
       label: string
@@ -200,7 +205,7 @@ export class HomePane extends Pane {
       {
         module: undefined,
         label: t('home.kpi.expense'),
-        value: formatCents(totals.netExpenseCents),
+        value: net.text,
         hint: t('home.kpi.expenseHint', { count: totals.count, days }),
         hero: true,
       },
@@ -222,7 +227,7 @@ export class HomePane extends Pane {
       {
         module: 'avg',
         label: t('home.kpi.avg'),
-        value: formatCents(days > 0 ? Math.round(totals.netExpenseCents / days) : 0),
+        value: avg.text,
         hint: t('home.kpi.avgHint'),
       },
     ]

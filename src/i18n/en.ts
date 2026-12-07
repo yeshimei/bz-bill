@@ -271,7 +271,7 @@ export const EN: Record<MsgKey, string> = {
 
   // ── home ────────────────────────────────────────────────
   'home.eyebrow': 'bz bill · total: {n}',
-  'home.title': 'Spent this month',
+  'home.title': 'This month',
   'home.lede': 'Income {income} {cur} this month ({count} in total).',
   'home.empty.title': 'Your ledger is empty',
   'home.empty.desc': 'Import an Alipay or WeChat export, or just paste a payment screenshot. A monthly overview appears here once you import.',

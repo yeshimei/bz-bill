@@ -269,7 +269,7 @@ export const ZH = {
 
   // ── 主面板 ──────────────────────────────────────────────
   'home.eyebrow': 'bz bill · 账本共 {n} 笔',
-  'home.title': '这个月花了',
+  'home.title': '这个月',
   'home.lede': '收入 {income} {cur}，本月 {count} 笔。',
   'home.empty.title': '账本还是空的',
   'home.empty.desc': '导入一份支付宝 / 微信导出的账单，或者直接截一张付款图。导入后这里会显示本月概览。',

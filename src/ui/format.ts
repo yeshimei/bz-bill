@@ -1,4 +1,5 @@
 import { customSourceName } from '../core/ingest/source-names'
+import { netExpenseOf, type NetExpense } from '../core/insight'
 import type { BuiltinSourceId, DropReason, FlowType, SourceId } from '../core/model/types'
 import { localeTag, t, type MsgKey } from '../i18n/strings'
 
@@ -18,6 +19,11 @@ export function formatSigned(cents: number, flowType: FlowType): string {
   if (flowType === 'refund') return `+${formatCents(cents)}`
   if (flowType === 'transfer') return formatCents(cents)
   return `-${formatCents(cents)}`
+}
+
+/** 净支出措辞（UI 口径，金额带千分位）；判定与措辞委托 core 同一函数 */
+export function formatNetExpense(cents: number): NetExpense {
+  return netExpenseOf(cents, (abs) => formatCents(abs))
 }
 
 /** 2026-11-12T23:38:21+08:00 → 11-12 23:38 */
