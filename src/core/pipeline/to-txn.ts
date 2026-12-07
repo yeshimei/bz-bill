@@ -16,6 +16,7 @@ import {
   parseDateTime,
   resolveFlowType,
 } from '../normalize'
+import { isRefundedStatus } from '../normalize/flow'
 import { resolveAccount } from '../account/resolve'
 import { toHalfWidth } from '../normalize/text'
 import { currentCurrency } from '../ledger/currency'
@@ -297,7 +298,20 @@ export function rawToTxn(raw: RawRecord, source: SourceId, ctx: ToTxnContext): T
   const isPartialRefund = refundedCents > 0 && refundedCents < amountCents
   const sourceStatus = isFullRefund ? FULL_REFUND_STATUS : rawStatus
 
-  const { flowType: resolvedFlowType } = resolveFlowType(flowRaw, sourceStatus)
+  /**
+   * 2026 版支付宝不再导出「成功退款（元）」列，退款回执写成
+   * 「不计收支 + 退款成功」。老版有该列时仍按旧口径整笔冲销删除；
+   * 新版没有该列，退款行必须留下当 refund 冲减原支出，否则原支出
+   * 仍是「交易成功」时净支出虚高（评审 P1-5）。
+   */
+  const hasRefundColumn = map.refundAmount.some((alias) => index.has(canonKey(alias)))
+  const isRefundReceipt =
+    !hasRefundColumn &&
+    toHalfWidth(flowRaw).trim() === '不计收支' &&
+    isRefundedStatus(rawStatus)
+  const { flowType: resolvedFlowType } = isRefundReceipt
+    ? { flowType: 'refund' as const }
+    : resolveFlowType(flowRaw, sourceStatus)
 
   // 微信的个人转账/收款在「收/支」列上与真实商户消费长得一样，必须再按
   // 「交易类型」纠一次，否则会被算进收支统计。
@@ -310,7 +324,8 @@ export function rawToTxn(raw: RawRecord, source: SourceId, ctx: ToTxnContext): T
   const externalId = optional(pick(index, map.externalId)) ?? null
   // direction 是钱的**实际流向**，与 flowType 解耦：个人收款（+920.00）虽然
   // 不计收支，钱确实是进来的，仍为 'in'。平台没写方向时按「出」兜底。
-  const direction: Direction = toHalfWidth(flowRaw).trim() === '收入' ? 'in' : 'out'
+  const direction: Direction =
+    toHalfWidth(flowRaw).trim() === '收入' || isRefundReceipt ? 'in' : 'out'
   const accountId = ctx.accountId ?? FALLBACK_ACCOUNT_ID
 
   const tags: string[] = []

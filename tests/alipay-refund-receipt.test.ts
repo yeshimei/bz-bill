@@ -1,0 +1,84 @@
+/**
+ * 支付宝 2026 版退款回执：`不计收支 + 退款成功`，且没有「成功退款（元）」列。
+ *
+ * 老版导出把退款写在「成功退款（元）」列，整笔冲销靠那一列；2026 版改成了
+ * 独立的退款回执行。仍按 transfer 删掉的话，退款不会进账本：原支出还是
+ * 「交易成功」时，净支出就虚高了（评审 P1-5）。
+ */
+
+import { describe, expect, it } from 'vitest'
+
+import { AlipayParser } from '../src/core/ingest/alipay'
+import { totalsOf } from '../src/core/ledger/stats'
+import { importBytes } from '../src/core/pipeline/index'
+import { rawToTxn } from '../src/core/pipeline/to-txn'
+import { entryFromTxn } from '../src/core/entry/from-txn'
+import { MemoryRepo } from '../src/core/store'
+
+const HEADER_2026 =
+  '交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注,'
+
+const SPEND =
+  '2026-11-10 14:19:23,日用百货,某店,/,夹克,支出,122.57,花呗,交易成功,T1,,\t,,'
+const REFUND =
+  '2026-11-17 18:18:09,退款,某店,/,退款-夹克,不计收支,122.57,花呗,退款成功,T2,,\t,,'
+
+const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
+
+describe('支付宝 2026 退款回执', () => {
+  it('归一化：退款行是 refund、方向为入账，不是被删的 transfer', async () => {
+    const parsed = await new AlipayParser().parse(
+      { fileName: '支付宝交易明细.csv', bytes: bytes([HEADER_2026, SPEND, REFUND].join('\n')) },
+      'b1',
+    )
+    expect(parsed.failedRows).toEqual([])
+    expect(parsed.records).toHaveLength(2)
+
+    const spend = rawToTxn(parsed.records[0]!, 'alipay', { batchId: 'b1' })
+    const refund = rawToTxn(parsed.records[1]!, 'alipay', { batchId: 'b1' })
+
+    expect(spend?.flowType).toBe('expense')
+    expect(spend?.sourceStatus).toBe('交易成功')
+    expect(refund?.flowType).toBe('refund')
+    expect(refund?.direction).toBe('in')
+    expect(refund?.amountCents).toBe(12257)
+  })
+
+  it('原支出交易成功 + 退款回执：退款行保留，净支出为 0 而不是虚高', async () => {
+    const result = await importBytes(
+      {
+        fileName: '支付宝交易明细.csv',
+        bytes: bytes([HEADER_2026, SPEND, REFUND].join('\n')),
+      },
+      new MemoryRepo(),
+      { parsers: [new AlipayParser()], now: () => '2026-11-28T00:00:00.000Z' },
+    )
+
+    expect(result.txns).toHaveLength(2)
+    expect(result.decisions.map((decision) => decision.action)).toEqual(['accept', 'accept'])
+
+    const entries = result.txns.map((txn) =>
+      entryFromTxn(txn, '2026-11-28T00:00:00.000Z'),
+    )
+    expect(totalsOf(entries).expenseCents).toBe(12257)
+    expect(totalsOf(entries).refundCents).toBe(12257)
+    expect(totalsOf(entries).netExpenseCents).toBe(0)
+  })
+
+  it('老版「成功退款（元）」列保持老口径：整笔按 refunded 删除', async () => {
+    const legacyHeader =
+      '交易号,商家订单号,交易创建时间,付款时间,最近修改时间,交易来源地,类型,交易对方,商品名称,金额（元）,收/支,交易状态,服务费（元）,成功退款（元）,备注,资金状态'
+    const legacyRow =
+      'T9,M9,2026-11-26 17:54:25,2026-11-26 17:54:25,2026-11-26 17:54:25,其他,即时到账交易,某店,夹克,122.57,支出,交易成功,0.00,122.57,,已支出'
+
+    const result = await importBytes(
+      { fileName: 'alipay_record.csv', bytes: bytes([legacyHeader, legacyRow].join('\n')) },
+      new MemoryRepo(),
+      { parsers: [new AlipayParser()], now: () => '2026-11-28T00:00:00.000Z' },
+    )
+
+    expect(result.decisions).toHaveLength(1)
+    expect(result.decisions[0]?.action).toBe('drop')
+    expect(result.decisions[0]?.dropReason).toBe('refunded')
+  })
+})

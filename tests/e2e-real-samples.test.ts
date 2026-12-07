@@ -15,6 +15,9 @@ import { MemoryRepo } from '../src/core/store/index'
 const SAMPLE = 'samples/wechat-2026-11.xlsx'
 const HAS_SAMPLE = existsSync(SAMPLE)
 
+const ALIPAY_SAMPLE = 'samples/支付宝交易明细(20260827-20261127).csv'
+const HAS_ALIPAY_SAMPLE = existsSync(ALIPAY_SAMPLE)
+
 describe.skipIf(!HAS_SAMPLE)('真实微信账单 → 完整管线', () => {
   it('62 笔全部解析，关键判定符合预期', async () => {
     const bytes = new Uint8Array(readFileSync(SAMPLE))
@@ -77,5 +80,31 @@ describe.skipIf(!HAS_SAMPLE)('真实微信账单 → 完整管线', () => {
       .filter((txn) => accepted.has(txn.id) && txn.flowType === 'refund')
       .reduce((sum, txn) => sum + txn.amountCents, 0)
     expect(spending - refunded).toBe(90_549)
+  })
+})
+
+describe.skipIf(!HAS_ALIPAY_SAMPLE)('真实支付宝 2026 账单 → 完整管线', () => {
+  it('141 笔全部解析，退款回执保留为 refund', async () => {
+    const bytes = new Uint8Array(readFileSync(ALIPAY_SAMPLE))
+    const result = await importBytes(
+      { fileName: '支付宝交易明细(20260827-20261127).csv', bytes },
+      new MemoryRepo(),
+      { parsers: createDefaultParsers(), now: () => '2026-11-28T00:00:00.000Z' },
+    )
+
+    // 样本开头自带「共141笔记录」，解析后一笔不少、一行不坏
+    expect(result.stats.total).toBe(141)
+    expect(result.failedRows).toEqual([])
+    expect(result.txns).toHaveLength(141)
+
+    // 2026 版没有「成功退款（元）」列：9 笔退款回执按 refund 入账，
+    // 不能再按 transfer + refunded 整笔删掉（P1-5）
+    const refunds = result.txns.filter((txn) => txn.flowType === 'refund')
+    expect(refunds).toHaveLength(9)
+    for (const refund of refunds) {
+      const decision = result.decisions.find((item) => item.txnId === refund.id)
+      expect(decision?.action).toBe('accept')
+      expect(decision?.dropReason).toBeUndefined()
+    }
   })
 })
