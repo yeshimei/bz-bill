@@ -734,7 +734,8 @@ describe('JsonlRepo 文件布局与持久化', () => {
     expect(second[1]).toBe(first[1])
   })
 
-  it('root 及子目录不存在时会自动创建', async () => {    const base = await getTmpBase()
+  it('root 及子目录不存在时会自动创建', async () => {
+    const base = await getTmpBase()
     tmpCase += 1
     const root = join(base, `nested-${tmpCase}`, 'deep', 'root')
     const repo = new JsonlRepo(root, new NodeFilePort())
