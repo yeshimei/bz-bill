@@ -163,7 +163,8 @@ export class GenericParser implements Parser {
     /** 日期顺序按整列判一次（年在外才需要）；英文表头默认月在前 */
     const dayOrder = resolveDayOrder(
       sampleTimes(rows, headerIndex, timeColumn),
-      input.options?.dayOrder ?? (looksLatin(headers) ? 'mdy' : undefined),
+      input.options?.dayOrder,
+      looksLatin(headers) ? 'mdy' : undefined,
     )
     const decimalComma = input.options?.decimalComma === true
 

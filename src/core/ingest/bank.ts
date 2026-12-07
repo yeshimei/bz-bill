@@ -161,8 +161,8 @@ export class BankParser implements Parser {
     }
     const dayOrder = resolveDayOrder(
       dateSamples,
-      input.options?.dayOrder ??
-        (looksLatin(rows[header.headerIndex] ?? []) ? 'mdy' : undefined),
+      input.options?.dayOrder,
+      looksLatin(rows[header.headerIndex] ?? []) ? 'mdy' : undefined,
     )
     const decimalComma = input.options?.decimalComma === true
 
@@ -270,6 +270,10 @@ export class BankParser implements Parser {
 
       const status = cellAt(cells, columns.get('交易状态'))
       if (status !== '') fields['交易状态'] = status
+
+      // 原币：解析器只做透传，大小写与折算交给 to-txn（design §27）
+      const currency = cellAt(cells, columns.get('币种'))
+      if (currency !== '') fields['币种'] = currency
 
       records.push({ batchId, rowNo, fields, rawText: cells.join(',').slice(0, 500) })
     }

@@ -27,6 +27,18 @@ export function canonHeader(raw: string): string {
 /** 统一字段名 → 该字段可能出现的列名（按优先级） */
 export type AliasMap = Record<string, readonly string[]>
 
+/**
+ * 只允许整串精确命中的别名。
+ *
+ * `Details` / `Type` 是通用英文列名，包含匹配会把 `Extended Details`
+ * 当成收支列，整份账单因此被判成「不计收支」；`State` 会被
+ * `Appears On Your Statement As` 命中（`Statement` 开头就是 `State`）。
+ * 它们的词义太泛，只认表头原文与别名完全相等。
+ */
+const EXACT_ONLY_ALIASES: ReadonlySet<string> = new Set(
+  ['Details', 'Type', 'State'].map((alias) => canonHeader(alias)),
+)
+
 export interface HeaderMatch {
   /** 表头在 rows 里的下标 */
   headerIndex: number
@@ -120,6 +132,7 @@ export function matchColumns(header: string[], aliases: AliasMap): Map<string, n
       for (const alias of list) {
         const needle = canonHeader(alias)
         if (needle === '' || needle.length <= bestLength) continue
+        if (EXACT_ONLY_ALIASES.has(needle)) continue
         if (cell.includes(needle)) {
           best = index
           bestLength = needle.length
@@ -286,6 +299,8 @@ export const APP_ALIASES: AliasMap = {
     'Payment Method',
   ],
   交易类型: ['交易类型', '业务类型', '类型', '交易场景', 'Transaction Type'],
+  // 原币：与本位币不同时 to-txn 会标出来，汇总不再按 1:1 计入（design §27）
+  币种: ['币种', 'Currency', 'Currency Code', '货币'],
 }
 
 /**
@@ -380,6 +395,8 @@ export const BANK_ALIASES: AliasMap = {
   ],
   备注: ['备注', '附言', '说明', 'Notes', 'Note'],
   交易状态: ['交易状态', '状态', 'Status', 'State', 'Cleared'],
+  // 原币：与本位币不同时 to-txn 会标出来，汇总不再按 1:1 计入（design §27）
+  币种: ['币种', 'Currency', 'Currency Code', '货币'],
 }
 
 /**

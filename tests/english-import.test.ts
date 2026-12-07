@@ -11,6 +11,7 @@ import { BankParser } from '../src/core/ingest/bank'
 import { GenericParser } from '../src/core/ingest/generic'
 import { createDefaultParsers } from '../src/core/ingest/index'
 import { sniffSource } from '../src/core/ingest/sniff'
+import { rawToTxn } from '../src/core/pipeline/to-txn'
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
 
@@ -94,5 +95,82 @@ describe('Revolut CSV（ISO 日期时间、德式小数开关）', () => {
     expect(result.records[0]?.fields['金额(元)']).toBe('6.50')
     expect(result.records[0]?.fields['收/支']).toBe('支出')
     expect(result.records[0]?.fields['交易时间']).toBe('2026-03-04 10:12:00')
+  })
+})
+
+describe('Amex 信用卡 CSV（Extended Details / Appears On Your Statement As）', () => {
+  const csv = [
+    'Date,Extended Details,Appears On Your Statement As,Description,Amount',
+    '03/04/2026,REF 123456,BLUE BOTTLE COFFEE,BLUE BOTTLE COFFEE,6.50',
+  ].join('\n')
+
+  it('收/支不被 Extended Details 抢走，整笔按支出处理', async () => {
+    const result = await new GenericParser().parse(
+      { fileName: 'amex-card.csv', bytes: bytes(csv) },
+      'b1',
+    )
+    expect(result.failedRows).toEqual([])
+    expect(result.records).toHaveLength(1)
+    expect(result.records[0]?.fields['收/支']).toBe('支出')
+
+    const txn = rawToTxn(result.records[0]!, 'generic', { batchId: 'b1' })
+    expect(txn?.flowType).toBe('expense')
+    expect(txn?.merchant).toBe('BLUE BOTTLE COFFEE')
+  })
+
+  it('“Appears On Your Statement As” 不被当成交易状态列', async () => {
+    const result = await new GenericParser().parse(
+      { fileName: 'amex-card.csv', bytes: bytes(csv) },
+      'b1',
+    )
+    expect(result.records[0]?.fields['交易状态']).toBeUndefined()
+  })
+
+  it('同时有 Details 列时以 Details 为准，不被 Extended Details 覆盖', async () => {
+    const withDetails = [
+      'Date,Details,Extended Details,Description,Amount',
+      '03/04/2026,CREDIT,REF 999,PAYMENT RECEIVED,6.50',
+    ].join('\n')
+
+    const result = await new GenericParser().parse(
+      { fileName: 'amex-card-2.csv', bytes: bytes(withDetails) },
+      'b1',
+    )
+    expect(result.records[0]?.fields['收/支']).toBe('收入')
+  })
+})
+
+describe('英式账单 dd/mm：整列判定优先于英文表头的 mdy 默认', () => {
+  it('通用解析器把 03/04/2026 读成 4 月 3 日', async () => {
+    const csv = [
+      'Date,Description,Amount',
+      '03/04/2026,BRITISH SHOP,10.00',
+      '25/12/2026,CHRISTMAS SHOP,20.00',
+    ].join('\n')
+
+    const result = await new GenericParser().parse(
+      { fileName: 'uk-bank.csv', bytes: bytes(csv) },
+      'b1',
+    )
+    expect(result.failedRows).toEqual([])
+    expect(result.records).toHaveLength(2)
+    expect(result.records[0]?.fields['交易时间']).toBe('2026-04-03 00:00:00')
+    expect(result.records[1]?.fields['交易时间']).toBe('2026-12-25 00:00:00')
+  })
+
+  it('银行解析器同样按整列判定（含 25/12/2026 这一行）', async () => {
+    const csv = [
+      'Date,Description,Debit,Credit',
+      '03/04/2026,BRITISH SHOP,10.00,',
+      '25/12/2026,CHRISTMAS SHOP,20.00,',
+    ].join('\n')
+
+    const result = await new BankParser().parse(
+      { fileName: 'uk-bank.csv', bytes: bytes(csv) },
+      'b1',
+    )
+    expect(result.failedRows).toEqual([])
+    expect(result.records[0]?.fields['交易时间']).toBe('2026-04-03 00:00:00')
+    expect(result.records[1]?.fields['交易时间']).toBe('2026-12-25 00:00:00')
   })
 })

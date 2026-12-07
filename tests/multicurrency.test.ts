@@ -10,6 +10,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { baseCentsOf, setCurrency } from '../src/core/ledger/currency'
 import { categoryBuckets, totalsOf } from '../src/core/ledger/stats'
 import { summarizeEntries } from '../src/core/insight/summary'
+import { BankParser } from '../src/core/ingest/bank'
+import { GenericParser } from '../src/core/ingest/generic'
 import { rawToTxn } from '../src/core/pipeline/to-txn'
 import type { Entry, RawRecord } from '../src/core/model/types'
 
@@ -125,5 +127,44 @@ describe('to-txn · 币种通道', () => {
       rawText: '...',
     }
     expect(rawToTxn(raw, 'manual', { batchId: 'b1' })?.currency).toBeUndefined()
+  })
+})
+
+describe('解析器 · 币种列', () => {
+  const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
+
+  it('通用英文导出的 Currency 列原样写成「币种」', async () => {
+    const csv = [
+      'Type,Started Date,Description,Amount,Currency',
+      'CARD_PAYMENT,2026-03-04 10:12:00,Blue Bottle,6.50,USD',
+    ].join('\n')
+
+    const result = await new GenericParser().parse(
+      { fileName: 'revolut.csv', bytes: bytes(csv) },
+      'b1',
+    )
+    expect(result.failedRows).toEqual([])
+    expect(result.records[0]?.fields['币种']).toBe('USD')
+
+    const txn = rawToTxn(result.records[0]!, 'generic', { batchId: 'b1' })
+    expect(txn?.currency).toBe('USD')
+    expect(txn?.originalAmountCents).toBe(650)
+    expect(txn?.amountCents).toBe(650)
+  })
+
+  it('银行流水的 Currency 列同样识别', async () => {
+    const csv = [
+      'Date,Description,Debit,Credit,Currency',
+      '03/04/2026,STARBUCKS,5.75,,USD',
+    ].join('\n')
+
+    const result = await new BankParser().parse(
+      { fileName: 'citi.csv', bytes: bytes(csv) },
+      'b1',
+    )
+    expect(result.records[0]?.fields['币种']).toBe('USD')
+
+    const txn = rawToTxn(result.records[0]!, 'bank', { batchId: 'b1' })
+    expect(txn?.currency).toBe('USD')
   })
 })

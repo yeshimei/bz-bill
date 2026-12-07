@@ -12,16 +12,27 @@ import { locale } from '../../i18n/strings'
 /**
  * 决定这份文件的日期顺序。
  *
- * 优先级：调用方指定 → 整列可唯一判定 → 界面语言默认（英文 mdy，中文不猜）。
+ * 优先级：调用方指定（`options.dayOrder`）→ 整列可唯一判定 →
+ * 表头语言兜底 → 界面语言默认（英文 mdy，中文不猜）。
+ *
+ * `looksLatin` 只能当**兜底**，不能塞进 `requested`：它一旦被当成显式指定，
+ * `detectDayOrder` 就永远不执行，英式 `03/04/2026` 会被读成 3 April，
+ * 同一列里的 `25/12/2026` 还会直接被判非法。
+ *
  * 中文环境回到 `auto`：中文账单几乎都是年在前，年在外且全 ≤12 的文件
  * 强行套一个顺序只会把账记错，宁可让那几行失败并在预览里提示。
  */
-export function resolveDayOrder(values: readonly string[], requested?: DayOrder): DayOrder {
+export function resolveDayOrder(
+  values: readonly string[],
+  requested?: DayOrder,
+  fallback?: DayOrder,
+): DayOrder {
   if (requested !== undefined && requested !== 'auto') return requested
 
   const detected = detectDayOrder(values)
   if (detected !== null) return detected
 
+  if (fallback !== undefined && fallback !== 'auto') return fallback
   return locale() === 'en' ? 'mdy' : 'auto'
 }
 
