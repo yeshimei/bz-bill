@@ -174,13 +174,12 @@ export class GenericParser implements Parser {
     let inferredFlow = 0
 
     /**
-     * 坏行也要留原文：审核页「看没看懂的 N 行」靠 rawText 告诉用户哪行错了，
-     * 规格还要求「原始行全部保留（含归一化失败的行），映射修好后可以重放」。
-     * fields 留空，避免这条记录被当成可归一化的一笔再次走审核管线。
+     * 坏行只记行号进 failedRows，不进 records：records 只装可归一化的好行，
+     * 与支付宝 / 微信 / 银行 / 自建各解析器口径一致。原始行的回放由失败行
+     * 列表按行号兜底；坏行混进 records 会让「全部行失败」的判断永远不成立。
      */
-    const failRow = (rowNo: number, cells: string[]): void => {
+    const failRow = (rowNo: number): void => {
       failedRows.push(rowNo)
-      records.push({ batchId, rowNo, fields: {}, rawText: cells.join(',').slice(0, 500) })
     }
 
     for (let index = headerIndex + 1; index < rows.length; index += 1) {
@@ -188,7 +187,7 @@ export class GenericParser implements Parser {
       const rowNo = index + 1
 
       if (isBlankRow(cells)) {
-        failRow(rowNo, cells)
+        failRow(rowNo)
         continue
       }
 
@@ -201,7 +200,7 @@ export class GenericParser implements Parser {
       // 时间列缺失：整行对不上（导出里常见「合计」行）
       const timeText = fields['交易时间']
       if (timeText === undefined || timeText === '') {
-        failRow(rowNo, cells)
+        failRow(rowNo)
         continue
       }
       // xlsx 的时间可能是纯数字序列号（如 46338.5），它没有 / - : 年月日，
@@ -213,7 +212,7 @@ export class GenericParser implements Parser {
         if (converted !== null) {
           fields['交易时间'] = converted
         } else if (/^\d+(?:\.\d+)?$/.test(rawTime)) {
-          failRow(rowNo, cells)
+          failRow(rowNo)
           serialProblems += 1
           if (serialProblems <= 5) {
             warnings.push(t('warn.row.timeOutOfRange', { line: rowNo, value: rawTime }))
@@ -228,7 +227,7 @@ export class GenericParser implements Parser {
       // 2026.03.02 / 02.11.2026 / Nov 2, 2026 都会被白名单误杀。
       const rawTime = fields['交易时间'] ?? ''
       if (!/\d/.test(rawTime) || /合计|小计|总计/.test(rawTime)) {
-        failRow(rowNo, cells)
+        failRow(rowNo)
         continue
       }
 
@@ -236,7 +235,7 @@ export class GenericParser implements Parser {
       // 下游 to-txn 没有「这份文件哪一位是月」的上下文
       const normalizedTime = normalizeDateText(rawTime, dayOrder)
       if (normalizedTime === null) {
-        failRow(rowNo, cells)
+        failRow(rowNo)
         dateProblems += 1
         if (dateProblems <= 5) {
           warnings.push(t('warn.row.dateFormat', { line: rowNo, value: rawTime }))
@@ -246,7 +245,7 @@ export class GenericParser implements Parser {
       fields['交易时间'] = normalizedTime
 
       if (fields['金额(元)'] === undefined || fields['金额(元)'] === '') {
-        failRow(rowNo, cells)
+        failRow(rowNo)
         continue
       }
 
@@ -254,7 +253,7 @@ export class GenericParser implements Parser {
       // 负号一律在解析器里消掉，不交给 to-txn（它会当坏行丢掉）
       const parsedAmount = parseAmountToCents(fields['金额(元)'] ?? '', { decimalComma })
       if (parsedAmount === null) {
-        failRow(rowNo, cells)
+        failRow(rowNo)
         amountProblems += 1
         if (amountProblems <= 5) warnings.push(t('warn.row.emptyAmount', { line: rowNo }))
         continue

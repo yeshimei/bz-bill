@@ -44,8 +44,24 @@ describe('GenericParser 接受不常见日期写法', () => {
     )
 
     expect(result.failedRows).toEqual([2])
-    // 坏行只留原文，不带任何可归一化的字段
-    expect(result.records.every((record) => Object.keys(record.fields).length === 0)).toBe(true)
+    // 坏行只进 failedRows，不占 records：records 只装可归一化的好行
+    expect(result.records).toEqual([])
+  })
+
+  it('全部行都失败时给出「全部 N 行无法识别」提示，而不是静默 0 笔', async () => {
+    const csv = [
+      '交易时间,交易对方,金额(元),收/支',
+      '合计,商户,12.34,支出',
+      '小计,商户,5.00,支出',
+    ].join('\n')
+    const result = await new GenericParser().parse(
+      { fileName: 'dates.csv', bytes: bytes(csv) },
+      'b1',
+    )
+
+    expect(result.records).toEqual([])
+    expect(result.failedRows).toEqual([2, 3])
+    expect(result.warnings.join('\n')).toContain('都无法识别')
   })
 
   it('看不懂的日期写法给出可读 warning，而不是只报「统一失败」', async () => {

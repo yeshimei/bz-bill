@@ -77,9 +77,8 @@ describe('通用 App 账单解析', () => {
     ].join('\r\n')
     const parsed = await new GenericParser().parse(inputOf('x.csv', csv), 'b1')
 
-    // 坏行也留一条空 fields 的原始记录，供审核页回放；好行仍只有一笔。
-    expect(parsed.records.filter((record) => Object.keys(record.fields).length > 0)).toHaveLength(1)
-    expect(parsed.records.find((record) => record.rowNo === 3)?.rawText).toBe('合计,,12.50')
+    // 坏行只进 failedRows，records 只装可归一化的好行
+    expect(parsed.records).toHaveLength(1)
     expect(parsed.failedRows).toEqual([3])
   })
 
@@ -287,7 +286,7 @@ describe('importRecords', () => {
   })
 })
 
-/* 自审自修：坏行的空字段原始记录只用于回放，不能再被归一化一次，
+/* 自审自修：解析器已记进 failedRows 的行不能再被归一化一遍，
    否则用户会同时看到解析器的具体提示和「第 N 行无法归一化」的笼统告警。 */
 describe('坏行原始记录不重复告警', () => {
   it('解析器已记 failedRows 的行不再进 unnormalized', async () => {
@@ -304,7 +303,8 @@ describe('坏行原始记录不重复告警', () => {
 
     expect(result.failedRows).toEqual([3])
     expect(result.warnings.some((warning) => warning.includes('无法归一化'))).toBe(false)
+    // 坏行不进 records，落库的原始行里也没有第 3 行
     const raw = await repo.getRawRecords(result.batch.id)
-    expect(raw.find((record) => record.rowNo === 3)?.rawText).toBe('合计,,12.50,支出')
+    expect(raw.some((record) => record.rowNo === 3)).toBe(false)
   })
 })
