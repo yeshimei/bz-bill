@@ -61,11 +61,18 @@ export async function applyChanges(
     const becameRefund = isRefundedStatus(afterStatus ?? '')
 
     if (change.kind === 'status_changed' && (afterFlow === 'refund' || becameRefund)) {
-      // 幂等：同一份账单反复导入再应用，不能每次都加一条冲销。
-      // 必须全库按 refundOf 查，不能按 entry.batchId 过滤——重新导入后
-      // 原条目的 batchId 会变，按批查就找不到之前那条冲销，净额被双重冲减。
+      // 幂等与累计口径：全库按 refundOf 查已有的冲销（不能按 entry.batchId 过滤——
+      // 重新导入后原条目的 batchId 会变，按批查就找不到之前那条冲销，净额被双重冲减）。
+      // 部分退款先冲了一部分，后来平台改成全额退款时，不能因为「已有冲销」就整条跳过：
+      // 只按退款金额累计，补还没冲销的差额；已冲够就幂等跳过。退款额下调时也不回删
+      // 已有冲销（历史账不动，design §8.5）。
       const siblings = await repo.listEntries()
-      if (siblings.some((item) => item.refundOf === entry.id)) {
+      const existingRefunds = siblings.filter((item) => item.refundOf === entry.id)
+      const reversedCents = existingRefunds.reduce((sum, item) => sum + item.amountCents, 0)
+      const targetCents = afterAmount ?? entry.amountCents
+      const gapCents = targetCents - reversedCents
+
+      if (gapCents <= 0) {
         await repo.updateChange(change.id, { state: 'applied' })
         applied += 1
         continue
@@ -73,10 +80,10 @@ export async function applyChanges(
 
       const refund: Entry = {
         ...entry,
-        id: `e_refund_${change.id}`,
+        id: `e_refund_${change.id}_${existingRefunds.length + 1}`,
         date: afterDate ?? entry.date,
         occurredAt: afterOccurredAt ?? entry.occurredAt,
-        amountCents: afterAmount ?? entry.amountCents,
+        amountCents: gapCents,
         direction: 'in',
         flowType: 'refund',
         refundOf: entry.id,

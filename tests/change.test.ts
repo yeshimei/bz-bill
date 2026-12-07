@@ -149,4 +149,70 @@ describe('applyChanges', () => {
     const stored = (await repo.listChanges()).find((item) => item.id === change.id)!
     expect((await applyChanges(repo, [stored])).applied).toBe(0)
   })
+
+  function refundChange(id: string, amountCents: number): ChangeRecord {
+    return {
+      id,
+      entryId: 'e1',
+      batchId: 'b2',
+      kind: 'status_changed',
+      before: { amountCents: 10000, sourceStatus: '支付成功' },
+      after: {
+        amountCents,
+        flowType: 'refund',
+        sourceStatus: '退款成功',
+        date: '2026-11-01',
+        occurredAt: '2026-11-01T12:00:00+08:00',
+      },
+      detectedAt: '2026-11-01T00:00:00.000Z',
+      state: 'detected',
+    }
+  }
+
+  async function refundsOf(repo: MemoryRepo): Promise<Entry[]> {
+    return (await repo.listEntries()).filter((item) => item.flowType === 'refund')
+  }
+
+  it('部分退款后改为全额退款 → 按累计口径补一条差额冲销', async () => {
+    const repo = new MemoryRepo()
+    await repo.appendEntries([entry()])
+
+    await applyChanges(repo, [refundChange('chg_partial', 3000)])
+    const partial = await refundsOf(repo)
+    expect(partial).toHaveLength(1)
+    expect(partial[0]?.amountCents).toBe(3000)
+
+    // 平台后来把这笔标成全额退款：已冲销 3000，还应补 7000，不能整条跳过
+    await applyChanges(repo, [refundChange('chg_full', 10000)])
+    const refunds = await refundsOf(repo)
+    expect(refunds).toHaveLength(2)
+    const toppedUp = refunds.find((item) => item.amountCents === 7000)
+    expect(toppedUp?.refundOf).toBe('e1')
+    expect(refunds.reduce((sum, item) => sum + item.amountCents, 0)).toBe(10000)
+  })
+
+  it('退款金额更新（3000 → 5000）→ 只补 2000 差额', async () => {
+    const repo = new MemoryRepo()
+    await repo.appendEntries([entry()])
+
+    await applyChanges(repo, [refundChange('chg_first', 3000)])
+    await applyChanges(repo, [refundChange('chg_updated', 5000)])
+
+    const refunds = await refundsOf(repo)
+    expect(refunds).toHaveLength(2)
+    expect(refunds.map((item) => item.amountCents).sort((a, b) => a - b)).toEqual([2000, 3000])
+    expect(refunds.reduce((sum, item) => sum + item.amountCents, 0)).toBe(5000)
+  })
+
+  it('已冲销金额达到本次退款额 → 不再新增（幂等）', async () => {
+    const repo = new MemoryRepo()
+    await repo.appendEntries([entry()])
+
+    await applyChanges(repo, [refundChange('chg_first', 3000)])
+    await applyChanges(repo, [refundChange('chg_again', 3000)])
+
+    const refunds = await refundsOf(repo)
+    expect(refunds).toHaveLength(1)
+    expect(refunds[0]?.amountCents).toBe(3000)
+  })
 })
