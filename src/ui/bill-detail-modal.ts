@@ -25,11 +25,12 @@ import { categoryIcon } from './category-icons'
 import { confirmAction } from './confirm-modal'
 import { flowName, formatCents, sourceName } from './format'
 import { button, combobox, type ComboOption } from './kit'
+import { notifySaved } from './saved-notify'
 
 export class BillDetailModal extends Modal {
   private readonly plugin: BzBillPlugin
   private readonly entry: Entry
-  private readonly onSaved: () => void
+  private readonly notify: () => void
   private lightbox: HTMLElement | null = null
   private lightboxKeyHandler: ((event: KeyboardEvent) => void) | null = null
   private accounts: Account[] = []
@@ -38,7 +39,7 @@ export class BillDetailModal extends Modal {
     super(app)
     this.plugin = plugin
     this.entry = entry
-    this.onSaved = onSaved
+    this.notify = notifySaved(plugin, onSaved)
   }
 
   override async onOpen(): Promise<void> {
@@ -223,7 +224,7 @@ export class BillDetailModal extends Modal {
             await this.plugin.repo.updateEntry(entry.id, result.patch ?? {})
             new Notice(t('detail.notice.saved'))
             this.close()
-            this.onSaved()
+            this.notify()
           } catch (error) {
             errors.empty()
             errors.removeClass('bz-hidden')
@@ -309,7 +310,7 @@ export class BillDetailModal extends Modal {
       await this.plugin.repo.removeEntries([this.entry.id])
       new Notice(t('detail.notice.deleted'))
       this.close()
-      this.onSaved()
+      this.notify()
     } catch (error) {
       new Notice(t('detail.notice.deleteFail', { reason: error instanceof Error ? error.message : String(error) }))
     }
