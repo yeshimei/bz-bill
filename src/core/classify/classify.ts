@@ -10,7 +10,7 @@
 
 import { MERCHANT_DICT } from './dict'
 import type { MerchantDictEntry } from './dict'
-import { matchRule } from './rules'
+import { matchRuleOf } from './rules'
 
 import type { Rule, Txn } from '../model/types'
 
@@ -223,9 +223,10 @@ export function classifyTransaction(
     return result
   }
 
-  // 用户规则：只有 categorize 动作才产出分类
-  const rule = matchRule(txn, rules)
-  if (rule !== null && rule.action === 'categorize') {
+  // 用户规则：只有 categorize 动作才产出分类。这里必须按动作取规则，
+  // 同一个商户身上可能还挂着「删除」「改名」规则，一把抓会拿到不相关的那个。
+  const rule = matchRuleOf(txn, rules, 'categorize')
+  if (rule !== null) {
     const ruleCategoryId = rule.categoryId?.trim()
     if (ruleCategoryId !== undefined && ruleCategoryId !== '') {
       const result: ClassifyResult = { categoryId: ruleCategoryId, confidence: 0.98, origin: 'rule' }

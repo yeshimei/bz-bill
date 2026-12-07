@@ -1066,6 +1066,8 @@ async function renderAccounts(
 function ruleActionLabel(action: Rule['action']): string {
   if (action === 'drop') return t('settings.rules.action.drop')
   if (action === 'mark_transfer') return t('settings.rules.action.transfer')
+  if (action === 'keep') return t('settings.rules.action.keep')
+  if (action === 'rename_merchant') return t('settings.rules.action.rename')
   return t('settings.rules.action.categorize')
 }
 

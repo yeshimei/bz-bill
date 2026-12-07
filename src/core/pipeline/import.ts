@@ -18,6 +18,7 @@ import { matchTxns } from '../match'
 import { resolveFlowType } from '../normalize'
 import { isRefundedStatus } from '../normalize/flow'
 import { merchantsMatch } from '../refund/pair'
+import { applyUserRules } from '../review/apply-rules'
 import { tierOf } from '../review'
 import { rawToTxn } from './to-txn'
 
@@ -610,6 +611,20 @@ export async function importRecords(
 
   // 成对退款在同一批里出现时，支出行不能删（见 reconcilePairedRefunds 注释）
   reconcilePairedRefunds(txns, decisions)
+
+  // 用户上次在审核页亲手定过的，这一批直接照办。
+  //
+  // 放在所有系统推断之后：退款配对会把「已退款」的支出改回录入，
+  // 但用户如果明确设过「这个商户的账要删」，那就该听用户的。
+  // 命中的判定置 confirmed，用户不必再滑一遍。
+  for (let index = 0; index < decisions.length; index += 1) {
+    const decision = decisions[index]
+    const txn = txns[index]
+    if (decision === undefined || txn === undefined) continue
+    const applied = applyUserRules(txn, decision, rules)
+    if (applied.txn !== txn) Object.assign(txn, applied.txn)
+    decisions[index] = applied.decision
+  }
 
   const failedRows = [...failed].sort((a, b) => a - b)
   const stats: ImportStats = {

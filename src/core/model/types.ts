@@ -421,8 +421,18 @@ export type RuleScope =
 export interface Rule {
   id: string
   scope: RuleScope
-  /** 命中的动作 */
-  action: 'categorize' | 'drop' | 'mark_transfer'
+  /**
+   * 命中的动作。
+   *
+   * `keep` 是 `drop` 的反向：用户不认同「这类账该洗掉」，要它继续录入。
+   * 没有这个动作，橙档的「留」只能改当前这一笔，下一批同样的账又会被删一遍。
+   *
+   * `rename_merchant` 记的是「这个商户名显示成另一个名字」，用于账单原文
+   * 商户名不可读（一串订单号、平台内部代号）时的一次性改名。
+   */
+  action: 'categorize' | 'drop' | 'mark_transfer' | 'keep' | 'rename_merchant'
+  /** `rename_merchant` 的目标名；其余动作为空 */
+  renameTo?: string
   categoryId?: string
   /**
    * 二级分类。只对 `categorize` 有意义。

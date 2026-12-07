@@ -6,9 +6,14 @@
 
 import type { Rule, RuleScope, Txn } from '../model/types'
 
-/** keyword / regex 的匹配文本：merchant + description + note。 */
+/**
+ * keyword / regex 的匹配文本：merchant + description + note + 订单号。
+ *
+ * 订单号也要算进来：审核页给「没有商户名」的账记规则时，唯一稳定的身份
+ * 就是订单号，不把它放进可搜文本，那条规则永远命中不了。
+ */
 function searchableText(txn: Txn): string {
-  return [txn.merchant, txn.description, txn.note]
+  return [txn.merchant, txn.description, txn.note, txn.externalId ?? '']
     .filter((part): part is string => typeof part === 'string' && part.length > 0)
     .join(' ')
 }
@@ -80,4 +85,17 @@ export function matchRule(txn: Txn, rules: Rule[]): Rule | null {
     if (scopeMatches(rule.scope, txn, text)) return rule
   }
   return null
+}
+
+/**
+ * 只在这个动作的规则里找。
+ *
+ * 一个商户身上可以同时挂着「分类」「删除」「改名」几条规则，各管一件事。
+ * 用 `matchRule` 一把抓，取回来的那条可能不是调用方要的动作——
+ * 分类器拿到一条 `drop` 规则就会当成「没规则」，用户的分类设置白做。
+ */
+export function matchRuleOf(txn: Txn, rules: Rule[], action: Rule['action']): Rule | null {
+  const forAction = rules.filter((rule) => rule.action === action)
+  if (forAction.length === 0) return null
+  return matchRule(txn, forAction)
 }

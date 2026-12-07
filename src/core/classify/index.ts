@@ -8,6 +8,6 @@
 export { BUILTIN_CATEGORIES, getCategoryById, getChildCategories } from './builtin-categories'
 export { MERCHANT_DICT } from './dict'
 export type { MerchantDictEntry } from './dict'
-export { matchRule } from './rules'
+export { matchRule, matchRuleOf } from './rules'
 export { classifyTransaction } from './classify'
 export type { ClassifyResult } from './classify'

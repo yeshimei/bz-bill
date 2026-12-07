@@ -6,7 +6,12 @@
 
 /* 设计 token 收在 .bz-page / .bz-entry / .bz-settings 里，值一律取自 Obsidian
    的主题变量：页面底色不自己铺，文字与细线跟随当前主题，明暗两套皮肤都不需要
-   再各写一份硬编码颜色。强调色是品牌色，只有它按明暗切换。 */
+   再各写一份硬编码颜色。强调色是品牌色，只有它按明暗切换。
+
+   `.modal.bz-rv-sheet` 也要算进来：审核页的编辑弹窗是 Obsidian Modal，
+   DOM 挂在 body 下，不在 .bz-page 里面，不注册这套变量的话弹窗里的
+   边框、底色、强调色全是空的。 */
+.modal.bz-rv-sheet,
 .bz-page,
 .bz-entry,
 .bz-settings,
@@ -71,6 +76,7 @@
   -webkit-font-smoothing: antialiased;
 }
 
+.theme-dark .modal.bz-rv-sheet,
 .theme-dark .bz-page,
 .theme-dark .bz-entry,
 .theme-dark .bz-settings,
@@ -11916,3 +11922,1053 @@ body.is-mobile .bz-confirm-foot .bz-btn {
   height: 44px;
   font-size: 15px;
 }
+
+/* ==========================================================================
+   审核页 · 三段布局（原型 review-mobile-v5 一比一）
+   --------------------------------------------------------------------------
+   屏幕拆成三段，底栏永远贴在屏幕底部，不再靠 sticky：
+
+     .bz-rv-top     flex:none   标题 + 搜索 + 三档标签
+     .bz-rv-scroll  flex:1      唯一滚动区，只画当前一档
+     .bz-rv-bottom  flex:none   进度 + 提交
+
+   sticky 的底栏还是滚动内容的一部分，内容短的时候会跟着往上跑，
+   长的时候滚到底也会漂——这就是用户说的「底部框没有固定」。
+   三段 flex 之后底栏压根不在滚动区里，长短都不动。
+   ========================================================================== */
+
+.bz-rv [hidden] {
+  display: none !important;
+}
+
+/* 审核 pane 不再自己滚：滚动交给里面的 .bz-rv-scroll */
+.bz-pane.bz-review-pane.is-active {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.bz-page.bz-rv-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.bz-rv {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+}
+
+/* ── 顶部固定区 ── */
+
+.bz-rv-top {
+  position: relative;
+  flex: none;
+  padding: 14px 16px 0;
+  background: var(--bz-paper);
+  border-bottom: 1px solid var(--bz-line-soft);
+}
+
+.bz-rv-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.bz-rv-title {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--bz-ink);
+}
+
+.bz-rv-sub {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--bz-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bz-rv-more {
+  flex: none;
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--bz-line);
+  background: var(--bz-surface);
+  color: var(--bz-muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bz-rv-more:hover {
+  background: var(--bz-surface-soft);
+  color: var(--bz-ink-2);
+}
+
+.bz-rv-menu {
+  position: absolute;
+  top: 52px;
+  right: 12px;
+  z-index: 30;
+  min-width: 176px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--bz-line);
+  background: var(--bz-surface);
+  box-shadow: var(--bz-shadow-md);
+}
+
+.bz-rv-menu-item {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--bz-ink);
+  font-size: 14px;
+  line-height: 1.3;
+  cursor: pointer;
+  user-select: none;
+}
+
+.bz-rv-menu-item:hover {
+  background: var(--bz-surface-soft);
+}
+
+.bz-rv-menu-sep {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--bz-line);
+}
+
+.bz-rv-menu-item.is-danger {
+  color: var(--bz-danger);
+}
+
+/* ── 搜索 ── */
+
+.bz-rv-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 38px;
+  padding: 0 12px;
+  margin-bottom: 9px;
+  border-radius: 11px;
+  border: 1px solid var(--bz-line);
+  background: var(--bz-surface-soft);
+  color: var(--bz-faint);
+}
+
+.bz-rv-search:focus-within {
+  border-color: color-mix(in srgb, var(--bz-accent) 45%, var(--bz-line));
+  background: var(--bz-surface);
+}
+
+.bz-rv-search svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.bz-rv-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--bz-ink);
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+  box-shadow: none;
+  -webkit-appearance: none;
+}
+
+.bz-rv-search input::placeholder {
+  color: var(--bz-faint);
+}
+
+.bz-rv-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.bz-rv-search-clear {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bz-line);
+  color: var(--bz-ink-2);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* ── 三档标签：等分，选中反白 ── */
+
+.bz-rv-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 -16px;
+  padding: 0 16px 10px;
+}
+
+.bz-rv-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 48px;
+  padding: 0 6px;
+  border-radius: 11px;
+  border: 1px solid var(--bz-line);
+  background: transparent;
+  color: var(--bz-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bz-rv-tab b {
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.15;
+  color: var(--bz-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-rv-tab span {
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.bz-rv-tab.is-on {
+  background: var(--bz-ink);
+  border-color: var(--bz-ink);
+  color: color-mix(in srgb, var(--bz-paper) 68%, transparent);
+}
+
+.bz-rv-tab.is-on b {
+  color: var(--bz-paper);
+}
+
+/* 某档清零：数字变绿，标签仍可点（要能回去看） */
+.bz-rv-tab.is-clear b,
+.bz-rv-tab.is-on.is-clear b {
+  color: var(--bz-accent);
+}
+
+/* ── 唯一滚动区 ── */
+
+.bz-rv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 14px 16px 18px;
+}
+
+.bz-rv-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* 档内抬头：标题、说明、批量操作各占一行，不互相挤 */
+.bz-rv-pane-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.bz-rv-pane-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--bz-ink);
+}
+
+.bz-rv-pane-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  flex: none;
+  background: var(--bz-warn);
+}
+
+.bz-rv-pane-mark.is-info {
+  background: var(--bz-info);
+}
+
+.bz-rv-pane-mark.is-ok {
+  background: var(--bz-accent);
+}
+
+.bz-rv-pane-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--bz-muted);
+}
+
+.bz-rv-pane-bulk {
+  flex: none;
+  height: 38px;
+  margin-top: 4px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+/* 整档两个方向的按钮并排 */
+.bz-rv-bulk-pair {
+  display: flex;
+  gap: 8px;
+}
+
+.bz-rv-bulk-pair .bz-rv-pane-bulk {
+  flex: 1;
+}
+
+/* 卡里的「展开 N 笔」：默认收起明细，一屏能看四五张卡 */
+.bz-rv-expand {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--bz-muted);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* 搜索结果条 */
+.bz-rv-result {
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: var(--bz-accent-deep);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 商户卡 / 理由卡 ── */
+
+.bz-rv-card {
+  margin: 0 0 9px;
+  padding: 12px 13px 11px;
+  border-radius: var(--bz-r-md);
+  border: 1px solid var(--bz-line);
+  background: var(--bz-surface-soft);
+}
+
+.bz-rv-card.is-done {
+  border-color: color-mix(in srgb, var(--bz-accent) 34%, var(--bz-line));
+  background: color-mix(in srgb, var(--bz-accent-soft) 46%, var(--bz-surface));
+}
+
+.bz-rv-card.is-risky {
+  border-color: color-mix(in srgb, var(--bz-warn) 34%, var(--bz-line));
+  background: color-mix(in srgb, var(--bz-warn-soft) 42%, var(--bz-surface));
+}
+
+.bz-rv-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bz-rv-card-name {
+  min-width: 0;
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--bz-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bz-rv-card-when {
+  flex: none;
+  font-size: 12px;
+  color: var(--bz-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-rv-card-sums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.bz-rv-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--bz-surface);
+  border: 1px solid var(--bz-line);
+  font-size: 12px;
+  color: var(--bz-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bz-rv-sum b {
+  font-weight: 600;
+  color: var(--bz-ink-2);
+}
+
+.bz-rv-sum.is-refund {
+  background: var(--bz-accent-soft);
+  border-color: transparent;
+}
+
+.bz-rv-sum.is-refund b {
+  color: var(--bz-accent-deep);
+}
+
+.bz-rv-sum.is-warn {
+  background: var(--bz-warn-soft);
+  border-color: transparent;
+}
+
+.bz-rv-sum.is-warn b {
+  color: var(--bz-warn);
+}
+
+.bz-rv-card-warn {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--bz-warn-soft);
+  color: var(--bz-warn);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.bz-rv-card-ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.bz-rv-card-ops .bz-pill {
+  flex: 1;
+  height: 36px;
+  font-size: 14px;
+  border-radius: 9px;
+}
+
+.bz-rv-card-ops .bz-btn {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13.5px;
+}
+
+/* 组内「现在：删 N · 留 M」 */
+.bz-rv-card-tally {
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--bz-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-rv-card-tally b {
+  color: var(--bz-warn);
+  font-weight: 600;
+}
+
+/* ── 明细行 ── */
+
+.bz-rv-lines {
+  margin-top: 10px;
+  border-top: 1px dashed var(--bz-line);
+  padding-top: 4px;
+}
+
+.bz-rv-lrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bz-rv-lrow .bz-rv-line {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 橙档每笔右侧的「删 / 留」开关 */
+.bz-rv-toss {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--bz-warn) 30%, var(--bz-line));
+  background: var(--bz-warn-soft);
+  color: var(--bz-warn);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bz-rv-toss.is-keep {
+  border-color: color-mix(in srgb, var(--bz-accent) 34%, var(--bz-line));
+  background: var(--bz-accent-soft);
+  color: var(--bz-accent-deep);
+}
+
+/* 分批加载：一组几百笔也不一次建完 DOM */
+.bz-rv-more-lines {
+  display: block;
+  width: 100%;
+  margin: 6px 0 2px;
+  padding: 9px 0;
+  border: 1px dashed var(--bz-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--bz-muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.bz-rv-more-lines:hover {
+  background: var(--bz-surface);
+  color: var(--bz-ink-2);
+}
+
+.bz-rv-line {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto 8px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.bz-rv-line:hover,
+.bz-rv-line:focus-visible {
+  background: var(--bz-surface);
+  outline: none;
+}
+
+.bz-rv-line-time {
+  color: var(--bz-faint);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.bz-rv-line-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bz-rv-line-title {
+  font-size: 13.5px;
+  color: var(--bz-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 有退款 / 有风险的行，标题单独上色，扫一眼能挑出来 */
+.bz-rv-line-title.is-refund {
+  color: var(--bz-accent-deep);
+}
+
+.bz-rv-line-title.is-warn {
+  color: var(--bz-warn);
+}
+
+.bz-rv-line-sub {
+  font-size: 11.5px;
+  color: var(--bz-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 副标题里夹一个动作按钮（退款挂接）：不能让它把行撑宽 */
+.bz-rv-line-sub-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bz-rv-line-link {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--bz-accent-deep);
+  font: inherit;
+  font-size: 11.5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.bz-rv-line-amount {
+  font-weight: 600;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--bz-ink);
+}
+
+.bz-rv-line-amount.is-in {
+  color: var(--bz-accent);
+}
+
+/* 右侧一个淡淡的 ›，只提示「点得开」，不抢眼 */
+.bz-rv-line-chev {
+  color: var(--bz-line-soft);
+  font-size: 15px;
+  line-height: 1;
+  text-align: right;
+}
+
+.bz-rv-line:hover .bz-rv-line-chev {
+  color: var(--bz-muted);
+}
+
+.bz-rv-lines-foot {
+  padding: 7px 2px 3px;
+  font-size: 12px;
+  color: var(--bz-faint);
+}
+
+/* 搜到某一笔时，卡片上的批量操作会连带改掉没命中的账，先收起 */
+.bz-rv-searching .bz-rv-card-ops {
+  display: none;
+}
+
+/* ── AI 认商户：黄档抬头下一行，不占地方 ── */
+
+.bz-rv-ai {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: -4px 0 11px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--bz-accent-soft);
+}
+
+.bz-rv-ai-btn {
+  flex: none;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--bz-accent) 34%, transparent);
+  background: var(--bz-surface);
+  color: var(--bz-accent-deep);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bz-rv-ai-hint {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--bz-muted);
+}
+
+/* ── 空档 / 搜不到 ── */
+
+.bz-rv-empty {
+  padding: 48px 12px;
+  text-align: center;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--bz-faint);
+}
+
+.bz-rv-empty b {
+  color: var(--bz-accent-deep);
+  font-weight: 600;
+}
+
+/* ── 固定底栏：不在滚动区里，永远贴屏幕底 ── */
+
+.bz-rv-bottom {
+  flex: none;
+  padding: 9px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: var(--bz-paper);
+  border-top: 1px solid var(--bz-line);
+}
+
+.bz-rv-bottom-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--bz-line);
+  overflow: hidden;
+}
+
+.bz-rv-bottom-bar i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--bz-accent);
+  transition: width 0.25s ease;
+}
+
+.bz-rv-bottom-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.bz-rv-bottom-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--bz-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-rv-bottom-text b {
+  color: var(--bz-ink-2);
+  font-weight: 600;
+}
+
+.bz-rv-submit {
+  flex: none;
+  height: 44px;
+  padding: 0 18px;
+  font-size: 15px;
+  border-radius: 11px;
+}
+
+/* ==========================================================================
+   审核页 · 编辑弹窗（手机上的底部 sheet）
+   --------------------------------------------------------------------------
+   走 Obsidian 自己的 Modal，只把容器改成「贴底、无内边距」。
+   自己造 overlay 的话，返回键、焦点陷阱、键盘避让都得重写一遍。
+   ========================================================================== */
+
+.modal.bz-rv-sheet {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+/* Obsidian 自带的关闭按钮在右上角浮着，和弹窗自己的 × 叠成两个；
+   留弹窗里那个（圆底、位置随头像一行动） */
+.modal.bz-rv-sheet .modal-close-button {
+  display: none;
+}
+
+.modal.bz-rv-sheet .modal-content.bz-rv-modal-card {  position: relative;
+  width: 100%;
+  max-width: 100%;
+  max-height: 88%;
+  margin: 0;
+  padding: 0;
+  border-radius: 18px 18px 0 0;
+  background: var(--bz-paper);
+  box-shadow: 0 -12px 40px -18px rgba(0, 0, 0, 0.4);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: bz-rv-sheet-up 0.22s ease;
+}
+
+/* 旧的自绘遮罩留着没用，弹窗改用 Obsidian 的 .modal-bg 了 */
+
+@keyframes bz-rv-sheet-up {
+  from {
+    transform: translateY(18px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.bz-rv-modal-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 10px;
+  border-bottom: 1px solid var(--bz-line-soft);
+}
+
+.bz-rv-modal-title {
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--bz-ink);
+}
+
+.bz-rv-modal-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--bz-muted);
+}
+
+.bz-rv-modal-x {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bz-surface-soft);
+  color: var(--bz-muted);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bz-rv-modal-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 6px;
+  scrollbar-width: none;
+}
+
+.bz-rv-modal-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.bz-rv-field {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 12px;
+}
+
+.bz-rv-field-row {
+  display: flex;
+  gap: 10px;
+}
+
+.bz-rv-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12px;
+  color: var(--bz-muted);
+}
+
+.bz-rv-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--bz-line);
+  background: var(--bz-surface-soft);
+  color: var(--bz-ink);
+  font-family: inherit;
+  font-size: 15px;
+  outline: none;
+  box-shadow: none;
+}
+
+.bz-rv-input:focus {
+  border-color: color-mix(in srgb, var(--bz-accent) 45%, var(--bz-line));
+  background: var(--bz-surface);
+}
+
+select.bz-rv-input {
+  appearance: none;
+  cursor: pointer;
+}
+
+/* 只读信息块：订单号、支付方式、状态 */
+.bz-rv-meta {
+  margin: 2px 0 8px;
+  padding: 10px 11px;
+  border-radius: 9px;
+  background: var(--bz-surface-soft);
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--bz-muted);
+}
+
+.bz-rv-meta b {
+  color: var(--bz-ink-2);
+  font-weight: 550;
+}
+
+.bz-rv-meta-row {
+  display: flex;
+  gap: 8px;
+}
+
+.bz-rv-meta-key {
+  flex: none;
+  width: 56px;
+  color: var(--bz-faint);
+}
+
+.bz-rv-meta-val {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.bz-rv-modal-foot {
+  flex: none;
+  display: flex;
+  gap: 9px;
+  padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--bz-line-soft);
+}
+
+.bz-rv-modal-foot .bz-btn {
+  flex: 1;
+  height: 44px;
+  font-size: 15px;
+  border-radius: 11px;
+}
+
+/* 记住规则的那一行提示：勾上之后同类账不再问 */
+.bz-rv-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 12px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--bz-accent-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--bz-accent-deep);
+  cursor: pointer;
+}
+
+.bz-rv-remember input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+/* ==========================================================================
+   桌面端：同一套结构，尺寸放大一档
+   --------------------------------------------------------------------------
+   桌面屏幕宽，页边和字号按桌面的尺子给；布局三段一个像素都不变，
+   底栏照样在滚动区外面。
+   ========================================================================== */
+
+body:not(.is-mobile) .bz-rv-top {
+  padding: 18px 24px 0;
+}
+
+body:not(.is-mobile) .bz-rv-tabs {
+  margin: 0 -24px;
+  padding: 0 24px 11px;
+}
+
+body:not(.is-mobile) .bz-rv-scroll {
+  padding: 16px 24px 22px;
+}
+
+body:not(.is-mobile) .bz-rv-bottom {
+  padding: 10px 24px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+body:not(.is-mobile) .bz-rv-card {
+  padding: 14px 16px 13px;
+}
+
+body:not(.is-mobile) .bz-rv-line {
+  grid-template-columns: 74px minmax(0, 1fr) auto 8px;
+  min-height: 50px;
+}
+
+body:not(.is-mobile) .bz-rv-line-title {
+  font-size: 14px;
+}
+
+body:not(.is-mobile) .bz-rv-line-sub,
+body:not(.is-mobile) .bz-rv-line-time {
+  font-size: 12px;
+}
+
+body:not(.is-mobile) .bz-rv-line-amount {
+  font-size: 14px;
+}
+
+body:not(.is-mobile) .bz-rv-modal-card {
+  width: min(520px, calc(100% - 48px)) !important;
+  max-height: 82%;
+  border-radius: 16px !important;
+  margin: 0 auto 48px !important;
+}
+
+body:not(.is-mobile) .bz-rv-modal-foot {
+  padding-bottom: 14px;
+}
+
+

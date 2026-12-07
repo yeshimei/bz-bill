@@ -1,0 +1,92 @@
+/**
+ * 审核页明细行的「两行文字」怎么拼。
+ *
+ * 用户原话是「这种不能显示更有意义的信息吗」——原来那一行只有
+ * `XP22251222161003467270280…` 这样的订单号。现在按这个优先级取：
+ *
+ *   1. 平台状态里有「退款」→ 直接把状态写出来（这类账最容易看漏）
+ *   2. 商户名跟卡头不一样 → 写商户名（一张卡里混了别家，得让人看见）
+ *   3. 有订单号 → 只取末四位（够定位，又不占满一行）
+ *   4. 状态里有「到账」→ 写状态
+ *   5. 都不行 → 分类名
+ *
+ * 纯函数，只依赖传入的 txn / decision / 卡名 / 分类名。
+ */
+
+import type { Decision, ReviewAction, Txn } from '../core/model/types'
+import { t } from '../i18n/strings'
+
+import { formatCents, formatShortTime } from './format'
+
+export interface ReviewLineModel {
+  txnId: string
+  /** `12-31 09:03` */
+  dateText: string
+  title: string
+  sub: string
+  amountText: string
+  isIncome: boolean
+  /** 退款行：标题上色，扫一眼能挑出来 */
+  isWarn: boolean
+  action: ReviewAction
+  /** 退款行手动挂接的按钮文案；不传表示这一行没有挂接入口 */
+  refundLink?: string
+}
+
+export interface LineModelInput {
+  txn: Txn
+  decision: Decision
+  /** 卡头显示的名字；行里的商户名跟它一样就不再重复 */
+  ownerName: string
+  /** categoryId 解析出来的中文名，解析不出来传空串 */
+  categoryLabel: string
+}
+
+/** 平台状态里带「退款」的都算退款行，包括「部分退款(¥37.52)」 */
+export function isRefundLine(txn: Txn): boolean {
+  return /退款/.test(txn.sourceStatus ?? '')
+}
+
+function titleOf(input: LineModelInput): string {
+  const { txn, ownerName, categoryLabel } = input
+  const state = txn.sourceStatus ?? ''
+
+  if (isRefundLine(txn)) return state
+
+  const who = txn.merchant.trim()
+  if (who !== '' && who !== ownerName) return who
+
+  const order = typeof txn.externalId === 'string' ? txn.externalId.trim() : ''
+  if (order !== '') return t('revi.line.orderTail', { tail: order.slice(-4) })
+
+  if (/到账/.test(state)) return state
+
+  return categoryLabel !== '' ? categoryLabel : '—'
+}
+
+function subOf(txn: Txn): string {
+  const pay = (txn.payMethod ?? '').trim()
+  if (pay !== '') return pay
+
+  const type = (txn.tradeType ?? '').trim()
+  // 「其他」等于没说，不占这一行
+  return type !== '' && type !== '其他' ? type : ''
+}
+
+export function lineModel(input: LineModelInput): ReviewLineModel {
+  const { txn, decision } = input
+  const income = txn.flowType === 'income' || txn.flowType === 'refund'
+
+  return {
+    txnId: txn.id,
+    dateText: formatShortTime(txn.occurredAt),
+    title: titleOf(input),
+    sub: subOf(txn),
+    // 金额带 ¥：这一行没有表头，光一个「1.21」看不出是钱。
+    // 支出不带负号，靠颜色和位置区分，跟原型一致。
+    amountText: `${income ? '+' : ''}¥${formatCents(txn.amountCents)}`,
+    isIncome: income,
+    isWarn: isRefundLine(txn),
+    action: decision.action,
+  }
+}
