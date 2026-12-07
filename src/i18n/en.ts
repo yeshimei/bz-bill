@@ -110,8 +110,6 @@ export const EN: Record<MsgKey, string> = {
   'settings.keepRaw.desc': 'Raw rows older than this are cleaned up on startup. Committed entries are untouched; batches still waiting for review are never cleaned.',
   'settings.reviewBatch.name': 'Entries per review batch',
   'settings.reviewBatch.desc': 'When an import has hundreds of entries, the review page shows one batch at a time. Default 100, range 50–200. Entries from the same merchant stay together, so batches drift a little around the number.',
-  'settings.attachmentDir.name': 'Attachment folder',
-  'settings.attachmentDir.desc': 'Screenshots and receipt images are stored here inside the vault and shown on the bill detail page. Leave empty for bz-bill-attachments.',
 
   // ── settings · AI ───────────────────────────────────────
   'settings.ai.note':

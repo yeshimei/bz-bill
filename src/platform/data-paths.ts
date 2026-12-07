@@ -38,11 +38,6 @@ export function legacyStoreDirOf(configDir: string): string {
 /** 一次性布局迁移的完成标记；旧目录被同步工具复活时靠它兜底 */
 export const LAYOUT_MARKER = `${DATA_ROOT}/.layout-v1`
 
-/** 旧版散在库根的两个目录；归一化时当作「跟随数据容器」处理 */
-export function isScatteredLegacyDir(dir: string): boolean {
-  return dir === 'bz-bill-inbox' || dir === 'bz-bill-attachments'
-}
-
 /**
  * 收口径：反斜杠转正、去首尾斜杠、拒绝绝对路径 / 上跳 / 点目录 / 重复斜杠。
  * 空值回默认容器——监听库根或写到库外都是拿用户数据冒险。

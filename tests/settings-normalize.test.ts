@@ -26,7 +26,6 @@ const good: BzBillSettings = {
   aiCustomApiKey: 'sk-2',
   aiCustomProtocol: 'anthropic',
   inboxEnabled: false,
-  inboxDir: 'my-inbox',
   homeHidden: ['import', 'avg'],
   licenseKey: 'BZB2.abc.def',
   licenseActivatedAt: 1700000000000,
@@ -48,7 +47,6 @@ describe('坏输入夹回默认', () => {
   it('缺字段时用默认值补齐，不产生 undefined', () => {
     const out = normalizeSettings({ language: 'zh' })
     expect(out.language).toBe('zh')
-    expect(out.inboxDir).toBe(DEFAULT_SETTINGS.inboxDir)
     expect(out.aiCustomProtocol).toBe(DEFAULT_SETTINGS.aiCustomProtocol)
   })
 
@@ -67,14 +65,6 @@ describe('坏输入夹回默认', () => {
     expect(normalizeSettings({ keepRawDays: 0 }).keepRawDays).toBe(0)
   })
 
-  it('库内相对目录：绝对路径 / 盘符 / .. / 空串一律回默认', () => {
-    for (const bad of ['C:\\账单', '/tmp/x', '../out', '', '   ', 'a/../../b']) {
-      expect(normalizeSettings({ inboxDir: bad }).inboxDir).toBe(DEFAULT_SETTINGS.inboxDir)
-      expect(normalizeSettings({ attachmentDir: bad }).attachmentDir).toBe(DEFAULT_SETTINGS.attachmentDir)
-    }
-    expect(normalizeSettings({ inboxDir: '账单/信箱' }).inboxDir).toBe('账单/信箱')
-  })
-
   it('数据容器：坏值回 bz-bill，合法值原样保留', () => {
     expect(normalizeSettings({}).dataRoot).toBe('bz-bill')
     expect(normalizeSettings({ dataRoot: '账单/数据' }).dataRoot).toBe('账单/数据')
@@ -83,11 +73,13 @@ describe('坏输入夹回默认', () => {
     }
   })
 
-  it('旧版散在库根的目录名当作「跟随数据容器」', () => {
-    expect(normalizeSettings({ inboxDir: 'bz-bill-inbox' }).inboxDir).toBe('')
-    expect(normalizeSettings({ attachmentDir: 'bz-bill-attachments' }).attachmentDir).toBe('')
-    /* 用户自己取的同名目录不在这里，别误伤——只有完整旧默认值才映射 */
-    expect(normalizeSettings({ inboxDir: '收件箱' }).inboxDir).toBe('收件箱')
+  it('inboxDir / attachmentDir 死配置不再进结果：旧 data.json 里的值被丢掉', () => {
+    const out = normalizeSettings({
+      inboxDir: 'my-inbox',
+      attachmentDir: 'my-attachments',
+    }) as unknown as Record<string, unknown>
+    expect('inboxDir' in out).toBe(false)
+    expect('attachmentDir' in out).toBe(false)
   })
 
   it('布尔字段只认 true / false', () => {

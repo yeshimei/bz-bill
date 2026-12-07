@@ -110,8 +110,6 @@ export const ZH = {
   'settings.keepRaw.desc': '超过这个天数的原始行会在启动时自动清理；已入库的账不受影响，待审批次不清理',
   'settings.reviewBatch.name': '每批审核条数',
   'settings.reviewBatch.desc': '一次导入几百笔时，审核页每次只显示这一批；默认 100，可填 50–200。同一商户尽量不拆到两批，实际每批会在数字附近浮动。',
-  'settings.attachmentDir.name': '票据附件目录',
-  'settings.attachmentDir.desc': '截图 / 收据原图保存在库内这个文件夹；账单详情页直接显示。留空用 bz-bill-attachments',
 
   // ── 设置页 · AI ─────────────────────────────────────────
   'settings.ai.note':

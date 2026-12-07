@@ -9,7 +9,6 @@ import {
   attachmentDirOf,
   backupDirOf,
   inboxDirOf,
-  isScatteredLegacyDir,
   normalizeDataRoot,
   storeDirOf,
 } from '../src/platform/data-paths'
@@ -44,11 +43,5 @@ describe('数据容器路径', () => {
     for (const bad of ['/', '', '..', '../x', 'a/../b', '/abs', '.obsidian/x', 'a//b']) {
       expect(normalizeDataRoot(bad)).toBe(DEFAULT_DATA_ROOT)
     }
-  })
-
-  it('认得出旧版散在库根的两个目录', () => {
-    expect(isScatteredLegacyDir('bz-bill-inbox')).toBe(true)
-    expect(isScatteredLegacyDir('bz-bill-attachments')).toBe(true)
-    expect(isScatteredLegacyDir('收件箱')).toBe(false)
   })
 })

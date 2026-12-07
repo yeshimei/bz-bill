@@ -11,7 +11,6 @@ import type { CustomSourceProfile } from '../core/ingest/profile'
 import { normalizeHomeHidden, type HomeModuleId } from './home-modules'
 import {
   DEFAULT_DATA_ROOT,
-  isScatteredLegacyDir,
   normalizeDataRoot,
 } from '../platform/data-paths'
 
@@ -58,11 +57,8 @@ export interface BzBillSettings {
   dataRoot: string
   /** 账单信箱：监听库内文件夹，落进去自动导入；空串 = 跟随数据容器 */
   inboxEnabled: boolean
-  inboxDir: string
   /** 信箱导入后自动跑一轮 AI 认商户（会花 token） */
   inboxAutoAi: boolean
-  /** 截图/收据附件的库内目录；空串 = 跟随数据容器 */
-  attachmentDir: string
   /** 已激活的码原文（data.json 是真相；localStorage 只是兜底） */
   licenseKey: string
   /** 激活时刻（毫秒，0 = 没激活过） */
@@ -102,9 +98,7 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   aiShareReader: false,
   dataRoot: DEFAULT_DATA_ROOT,
   inboxEnabled: true,
-  inboxDir: '',
   inboxAutoAi: true,
-  attachmentDir: '',
   licenseKey: '',
   licenseActivatedAt: 0,
   revokedMark: null,
@@ -155,31 +149,6 @@ function reviewBatchSizeOf(value: unknown): number {
   if (value < MIN_REVIEW_BATCH) return MIN_REVIEW_BATCH
   if (value > MAX_REVIEW_BATCH) return MAX_REVIEW_BATCH
   return value
-}
-
-/**
- * 库内目录：只收相对路径。
- *
- * 绝对路径（`C:\账单`、`/tmp/x`）会让插件往库外写；`..` 能爬出去。空串也回默认，
- * 否则监听根目录、把整库都当信箱。
- */
-function vaultDir(value: unknown, fallback: string): string {
-  const text = str(value, '')
-  if (text === '') return fallback
-  if (text.startsWith('/') || text.startsWith('\\')) return fallback
-  if (/^[A-Za-z]:/.test(text)) return fallback
-  const parts = text.split('/')
-  if (parts.some((part) => part === '..' || part === '')) return fallback
-  return text
-}
-
-/**
- * 旧版默认目录名（bz-bill-inbox / bz-bill-attachments）等价于「跟随容器」；
- * 老用户从 data.json 读回来不会继续把文件散在库根。
- */
-function followRootDir(value: unknown): string {
-  const text = str(value, '')
-  return isScatteredLegacyDir(text) ? '' : vaultDir(text, '')
 }
 
 /** 键值表：只留字符串值，空键丢掉 */
@@ -322,9 +291,7 @@ export function normalizeSettings(raw: unknown): BzBillSettings {
     aiShareReader: bool(d.aiShareReader, DEFAULT_SETTINGS.aiShareReader),
     dataRoot: normalizeDataRoot(typeof d.dataRoot === 'string' ? d.dataRoot : ''),
     inboxEnabled: bool(d.inboxEnabled, DEFAULT_SETTINGS.inboxEnabled),
-    inboxDir: followRootDir(d.inboxDir),
     inboxAutoAi: bool(d.inboxAutoAi, DEFAULT_SETTINGS.inboxAutoAi),
-    attachmentDir: followRootDir(d.attachmentDir),
     licenseKey: str(d.licenseKey, ''),
     licenseActivatedAt:
       typeof d.licenseActivatedAt === 'number' && Number.isFinite(d.licenseActivatedAt)
