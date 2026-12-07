@@ -14,7 +14,7 @@
  */
 
 import type { Entry } from '../model/types'
-import { pairRefunds } from './pair'
+import { pairRefunds, type RefundPair } from './pair'
 
 export interface RefundGroup {
   expense: Entry
@@ -31,7 +31,11 @@ export interface RefundGrouping {
   externalParents: Map<string, Entry>
 }
 
-export function groupRefunds(entries: Entry[], allEntries: Entry[] = entries): RefundGrouping {
+export function groupRefunds(
+  entries: Entry[],
+  allEntries: Entry[] = entries,
+  pairs?: RefundPair[],
+): RefundGrouping {
   const expenseById = new Map<string, Entry>()
   for (const entry of allEntries) {
     if (entry.flowType === 'expense') expenseById.set(entry.id, entry)
@@ -70,10 +74,11 @@ export function groupRefunds(entries: Entry[], allEntries: Entry[] = entries): R
   }
 
   // 旧数据 / 手录的退款可能还没有 refundOf：用同一套确定性规则现算补一次。
-  // 配对要在全账本里算，否则跨月的父行找不到。
+  // 配对要在全账本里算，否则跨月的父行找不到。调用方可以传入缓存好的配对
+  // 结果（列表重绘时复用）；不传才当场对全表跑一遍。
   const pendingById = new Map(pending.map((entry) => [entry.id, entry]))
   const paired = new Set<string>()
-  for (const pair of pairRefunds(allEntries)) {
+  for (const pair of pairs ?? pairRefunds(allEntries)) {
     const refund = pendingById.get(pair.refundId)
     if (refund === undefined) continue
     const parent = expenseById.get(pair.expenseId)

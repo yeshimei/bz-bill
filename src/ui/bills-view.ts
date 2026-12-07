@@ -27,6 +27,8 @@ import {
   type BillUnit,
   type BillUnitFilter,
 } from '../core/refund/units'
+import { RefundPairCache } from '../core/refund/cache'
+import { pairRefunds } from '../core/refund/pair'
 import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
 import { restoreDroppedRecords } from '../core/review/restore'
 import { renderIgnoredList } from './ignored-list'
@@ -157,6 +159,8 @@ export class BillsPane extends Pane {
   private ignoredAutos: { destroy: () => void }[] = []
   /** 首次进入账单页是否已经做过「自动落到最近有账月份」，只做一次，不跟用户抢翻页 */
   private anchoredOnce = false
+  /** 退款配对结果缓存：条目没变时重绘不重跑全表配对 */
+  private refundCache = new RefundPairCache()
 
   /** 年视图里收起了哪些月，key 形如 `2026-11` */
   private foldedMonths = new Set<string>()
@@ -324,6 +328,7 @@ export class BillsPane extends Pane {
       if (result.added > 0) {
         // 恢复的两行正好凑成一对退款时，支出那行要留住，跟提交路径同口径
         await this.plugin.pairRefundsNow()
+        this.refundCache.invalidate()
         void this.plugin.refreshViews()
       }
       new Notice(
@@ -857,7 +862,8 @@ export class BillsPane extends Pane {
 
   /** 当前区间 + 分类 + 方向 + 搜索之后的展示单元，按主条目时间倒序 */
   private currentUnits(periodEntries: Entry[]): BillUnit[] {
-    const units = buildBillUnits(periodEntries, this.allEntries).filter((unit) =>
+    const pairs = this.refundCache.pairsFor(this.allEntries, pairRefunds)
+    const units = buildBillUnits(periodEntries, this.allEntries, pairs).filter((unit) =>
       unitEntries(unit).some((entry) => this.entryPassesFilters(entry)),
     )
     const filter: BillUnitFilter = this.filter === 'ignored' ? 'all' : this.filter
@@ -1384,6 +1390,7 @@ export class BillsPane extends Pane {
           await this.plugin.repo.updateEntries(
             [...this.selected].map((id) => ({ id, patch })),
           )
+          this.refundCache.invalidate()
           new Notice(t('bills.batch.renamed', { n: this.selected.size, name: picked.name }))
           this.selected.clear()
           this.selectMode = false

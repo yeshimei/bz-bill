@@ -10,6 +10,7 @@
 
 import type { Entry } from '../model/types'
 import { groupRefunds } from './group'
+import type { RefundPair } from './pair'
 
 export type BillUnit =
   | { kind: 'expense'; expense: Entry; refunds: Entry[] }
@@ -81,8 +82,12 @@ function primaryAt(unit: BillUnit): string {
   return unit.transfer.occurredAt
 }
 
-export function buildBillUnits(entries: Entry[], allEntries: Entry[] = entries): BillUnit[] {
-  const grouped = groupRefunds(entries, allEntries)
+export function buildBillUnits(
+  entries: Entry[],
+  allEntries: Entry[] = entries,
+  pairs?: RefundPair[],
+): BillUnit[] {
+  const grouped = groupRefunds(entries, allEntries, pairs)
   const units: BillUnit[] = []
 
   for (const entry of entries) {
