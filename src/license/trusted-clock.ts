@@ -34,10 +34,9 @@ export const CLOCK_TOLERANCE_MS = 30 * 60 * 1000;
 /**
  * 高水位允许领先「当前系统时间」的上限（2026-11-28，与 Reader 同口径）。
  *
- * 用户把系统时间调到未来一次，锚点就永远停在那里——改回来以后所有带到期
- * 日的码仍被判过期，而且没有重置入口。90 天足够容纳时区/NTP 的正常偏差。
- * 有服务器时间作证时例外：用户本来就把时钟调慢了，服务器锚点领先本地是
- * 正常现象，不能当成脏数据丢掉。
+ * 领先超过这个幅度的锚点视为可疑；但没有服务器时间佐证时不许拉低 seenAt
+ * （见 load()），只能保留到联网拿服务器时间校准。90 天足够容纳时区 / NTP
+ * 的正常偏差。
  */
 export const CLOCK_MAX_AHEAD_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -113,18 +112,12 @@ function load(): ClockState {
   } catch {
     /* 坏 JSON 当没记录：宁可少一层防护，也不能让授权判定抛错 */
   }
-  /* 脏锚点自愈（2026-11-28，与 Reader 同口径）：上次把系统时间调到未来
-     留下的高水位，在时钟改回来之后必须作废，否则用户永久被锁在「已过期」。
-     判据是「领先当前时间超过上限」且「没有可信的服务器锚点作证」。 */
+  /* 脏锚点口径（2026-12-08 收窄）：领先当前时间超过上限的高水位，
+     没有 serverAt 佐证时**不往下拉 seenAt**。旧逻辑会把它重置成当前时间，
+     「时钟调快 → 重启 → 调回」两轮就能洗掉高水位、让过期码复活。
+     现在原样保留领先锚点，只能靠联网拿服务器时间校准（noteServerTime 只往上顶）。 */
   const now = Date.now();
   const maxAhead = now + CLOCK_MAX_AHEAD_MS;
-  if (state.seenAt > maxAhead) {
-    const witnessed = state.serverAt > 0 && state.seenAt <= state.serverAt + CLOCK_MAX_AHEAD_MS;
-    if (!witnessed) {
-      state.seenAt =
-        state.serverAt > 0 && state.serverAt <= maxAhead ? Math.max(state.serverAt, now) : now;
-    }
-  }
   if (state.serverAt > maxAhead) state.serverAt = 0;
   cache = state;
   return cache;
