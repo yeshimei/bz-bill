@@ -919,8 +919,8 @@ function renderAiSection(host: HTMLElement, plugin: BzBillPlugin): void {
         button.onClick(async () => {
           button.setDisabled(true)
           try {
-            await plugin.clearAiCache()
-            new Notice(t('settings.ai.cache.clear.done'))
+            const ok = await plugin.clearAiCache()
+            new Notice(ok ? t('settings.ai.cache.clear.done') : t('settings.ai.cache.clear.fail'))
           } finally {
             button.setDisabled(false)
           }

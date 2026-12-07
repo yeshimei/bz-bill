@@ -170,6 +170,7 @@ export const EN: Record<MsgKey, string> = {
   'settings.ai.cache.clear.desc': 'Removes suggestions cached under an older model or category tree. The next AI run regenerates them; saved entries are unaffected.',
   'settings.ai.cache.clear.btn': 'Clear cache',
   'settings.ai.cache.clear.done': 'AI cache cleared',
+  'settings.ai.cache.clear.fail': 'The cache file could not be deleted; reload the plugin and try again.',
 
   // ── settings · inbox ────────────────────────────────────
   'settings.inbox.enable.name': 'Enable auto import',

@@ -168,6 +168,7 @@ export const ZH = {
   'settings.ai.cache.clear.desc': '删掉按旧模型 / 旧分类树留下的分类建议；下次 AI 分类重新生成，不影响已入库账目',
   'settings.ai.cache.clear.btn': '清空缓存',
   'settings.ai.cache.clear.done': 'AI 缓存已清空',
+  'settings.ai.cache.clear.fail': '缓存文件没删掉，重开插件后再试一次',
 
   // ── 设置页 · 账单信箱 ───────────────────────────────────
   'settings.inbox.enable.name': '启用自动导入',
