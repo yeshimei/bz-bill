@@ -1,6 +1,6 @@
 import { Notice } from 'obsidian'
 
-import { toCsv, toJson, toMarkdown } from '../core/export/index'
+import { entriesForExport, toCsv, toJson, toMarkdown, type ExportScope } from '../core/export/index'
 import { toMonthlyReport } from '../core/export/report'
 import {
   anchorOf,
@@ -515,7 +515,7 @@ export class BillsPane extends Pane {
       element.setAttribute('aria-label', text)
       element.setAttribute('title', text)
     }
-    action(t('bills.btn.export'), 'download', () => void this.exportAll())
+    action(t('bills.btn.export'), 'download', () => void this.exportAll('view'))
     action(t('bills.btn.report'), 'receipt', () => void this.exportReport())
     action(t('nav.insight'), 'chart', () => void this.host.go('insight'), true)
 
@@ -539,7 +539,17 @@ export class BillsPane extends Pane {
         run()
       })
     }
-    item(t('bills.btn.export'), 'download', () => void this.exportAll())
+    const viewCount = this.currentUnits(this.periodEntries).flatMap(unitEntries).length
+    item(
+      t('bills.btn.exportView', { n: viewCount }),
+      'download',
+      () => void this.exportAll('view'),
+    )
+    item(
+      t('bills.btn.exportAll', { n: this.allEntries.length }),
+      'download',
+      () => void this.exportAll('all'),
+    )
     item(t('bills.btn.report'), 'receipt', () => void this.exportReport())
     item(t('nav.insight'), 'chart', () => void this.host.go('insight'))
 
@@ -1448,20 +1458,17 @@ export class BillsPane extends Pane {
     }
   }
 
-  private async exportAll(entries?: Entry[]): Promise<void> {
-    const all = entries ?? (await this.plugin.repo.listEntries())
+  private async exportAll(scope: ExportScope): Promise<void> {
+    const all = await this.plugin.repo.listEntries()
 
-    // 「导出」导的是当前看到的东西：期间、搜索、收支方向、分类筛选全部生效。
-    // 想导全库就切到「全部」维度、清空搜索与分类筛选。
-    const scoped =
-      entries === undefined
-        ? this.currentUnits(
-            all.filter((entry) => {
-              const range = rangeOf(this.dim, this.anchor)
-              return entry.date >= range.from && entry.date <= range.to
-            }),
-          ).flatMap(unitEntries)
-        : all
+    // 当前视图：期间、搜索、收支方向、分类筛选全部生效；全库备份则绕过这些，
+    // 把所有期间的条目都带上。两个入口在菜单上分别标了各自的笔数。
+    const range = rangeOf(this.dim, this.anchor)
+    const periodEntries = all.filter(
+      (entry) => entry.date >= range.from && entry.date <= range.to,
+    )
+    const view = this.currentUnits(periodEntries).flatMap(unitEntries)
+    const scoped = entriesForExport(all, view, scope)
 
     if (scoped.length === 0) {
       new Notice(t('bills.notice.noExport'))
@@ -1494,6 +1501,7 @@ export class BillsPane extends Pane {
             schemaVersion: 1,
             exportedAt: new Date().toISOString(),
             appVersion: this.plugin.manifest.version,
+            scope,
           }),
         )
       } else {

@@ -524,6 +524,8 @@ export const EN: Record<MsgKey, string> = {
   'bills.head.accent': ', you spent {amount} last month.',
   'bills.head.lede': 'Daily average over days with spending is {avg} {cur}; income {income} {cur}, net {balance} {cur}. Grouped by month below — searchable, clickable, editable.',
   'bills.btn.export': 'Export',
+  'bills.btn.exportView': 'Current view ({n} entries)',
+  'bills.btn.exportAll': 'Whole ledger ({n} entries)',
   'bills.btn.report': 'Monthly report',
   'bills.list.emptyTitle': 'Nothing matches',
   'bills.list.emptyDesc': 'Try another keyword, or switch the filter back to "All".',

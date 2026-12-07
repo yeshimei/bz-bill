@@ -522,6 +522,8 @@ export const ZH = {
   'bills.head.accent': '，最近这个月花了 {amount}。',
   'bills.head.lede': '按有支出的日子算日均 {avg} {cur}；收入 {income} {cur}，结余 {balance} {cur}。下面按月分组，可搜索、可点开改。',
   'bills.btn.export': '导出',
+  'bills.btn.exportView': '当前视图（{n} 笔）',
+  'bills.btn.exportAll': '全库（{n} 笔）',
   'bills.btn.report': '月报',
   'bills.list.emptyTitle': '没有匹配的记录',
   'bills.list.emptyDesc': '换个关键词，或者把上面的筛选切回「全部」。',

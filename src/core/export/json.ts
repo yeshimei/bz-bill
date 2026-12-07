@@ -11,10 +11,15 @@ import { t } from '../../i18n/strings'
 /** 当前导出格式版本。字段结构不兼容变更时 +1。 */
 export const SCHEMA_VERSION = 1
 
+/** 导出范围：`view` 当前视图（期间/筛选/搜索生效），`all` 全库备份 */
+export type ExportScope = 'view' | 'all'
+
 export interface JsonExportMeta {
   schemaVersion: number
   exportedAt: string
   appVersion: string
+  /** 这份 JSON 是当前视图还是全库备份；旧备份没有此字段 */
+  scope?: ExportScope
 }
 
 export function toJson(entries: Entry[], meta: JsonExportMeta): string {
@@ -73,10 +78,18 @@ function parseMeta(value: unknown): JsonExportMeta {
     throw new Error(t('err.json.appVersion'))
   }
 
+  const scope = readOptionalEnum<ExportScope>(
+    value,
+    'scope',
+    'meta',
+    new Set(['view', 'all']),
+  )
+
   return {
     schemaVersion: version,
     exportedAt: value.exportedAt,
     appVersion: value.appVersion,
+    ...(scope === undefined ? {} : { scope }),
   }
 }
 
