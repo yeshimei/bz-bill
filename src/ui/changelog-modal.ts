@@ -65,7 +65,7 @@ export class ChangelogModal extends Modal {
 
   override onOpen(): void {
     this.untrack = trackModal(this)
-    this.modalEl.addClass('bz-chg-note', 'bz-sp-skin')
+    this.modalEl.addClass('bz-chg-note', 'bz-sp-skin', 'bz-sheet')
     this.modalEl.addClass('bz-overlay-popup')
     /* 宿主自带的 × 和自绘的 × 并排像关不掉。observer 持续清理，
        不管原生按钮何时插入都只留自绘那一颗。 */

@@ -85,7 +85,7 @@ export class ImportPreviewModal extends Modal {
 
   override async onOpen(): Promise<void> {
     this.untrack = trackModal(this)
-    this.modalEl.addClass('bz-preview-modal')
+    this.modalEl.addClass('bz-preview-modal', 'bz-sheet')
     this.contentEl.addClass('bz-entry', 'bz-preview')
     this.renderLoading()
 

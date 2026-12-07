@@ -104,7 +104,7 @@ export class SourceEditorModal extends Modal {
   override onOpen(): void {
     this.contentEl.empty()
     this.contentEl.addClass('bz-source-editor')
-    this.modalEl.addClass('bz-source-editor-modal')
+    this.modalEl.addClass('bz-source-editor-modal', 'bz-sheet')
     this.titleEl.setText(this.draft.name === '' ? t('src.title.new') : t('src.title.edit'))
 
     const desc = this.contentEl.createDiv({ cls: 'bz-preview-note' })

@@ -4313,8 +4313,11 @@ button.bz-year-month-enter {
 
 /* --------------------------------------------------------------------------
    输入控件：不要任何焦点激活的轮廓（用户要求）
-   Obsidian 核心与主题会给 input / textarea / select 的 :focus 套一圈焦点环，
+   Obsidian 核心与主题会给 input / textarea / select 的 :focus 套一圈焦点环
+   （app.css 里是 `input[type="search"]:focus-visible` 这类，权重 0,2,1），
    各组件已经按需压过；这里再兜一层，以后新加的输入框也自动生效。
+   `.bz-shell` 是五个页面的外壳，`.bz-sheet` 是手机上的底部抽屉弹窗；
+   两个容器一封，插件里所有输入框都覆盖到了。
    复选框、单选框不在范围内（它们本来就不该有输入轮廓）。
    -------------------------------------------------------------------------- */
 
@@ -4323,7 +4326,9 @@ button.bz-year-month-enter {
 .bz-chat-view :is(input, textarea, select):is(:focus, :focus-visible),
 .bz-settings :is(input, textarea, select):is(:focus, :focus-visible),
 .bz-home :is(input, select):is(:focus, :focus-visible),
-.bz-insight :is(input, select):is(:focus, :focus-visible) {
+.bz-insight :is(input, select):is(:focus, :focus-visible),
+.bz-shell :is(input, textarea, select):is(:focus, :focus-visible),
+.bz-sheet :is(input, textarea, select):is(:focus, :focus-visible) {
   outline: none;
   box-shadow: none;
 }
@@ -4718,7 +4723,10 @@ button.bz-year-month-enter {
 }
 
 .bz-batch-select {
-  max-width: 420px;
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
 }
 
 .bz-batch-list {
@@ -12735,22 +12743,77 @@ body.is-mobile .bz-confirm-foot .bz-btn {
 }
 
 /* ==========================================================================
+   弹窗 · 手机上的底部抽屉（bill 所有弹窗共用）
+   --------------------------------------------------------------------------
+   `.bz-sheet` 加在 Obsidian 的 `.modal` 上，只改容器形态：贴底、全宽、
+   上圆角、从底部升起。内容区（`.modal-content`）与各弹窗自己的内边距、
+   滚动区都不动；桌面端不命中，仍是居中卡片。
+   贴底靠的是把 `.modal-container` 改成底对齐，而不是给 `.modal` 加固定高度，
+   这样内容短的确认框不会撑成半屏空白。
+   ========================================================================== */
+
+body.is-mobile .modal-container:has(.modal.bz-sheet) {
+  align-items: flex-end;
+  padding: 0;
+}
+
+body.is-mobile .modal.bz-sheet {
+  /* 支持窗、更新日志这类自带「fixed + 居中」定位，在抽屉里要退回归 flex 排；
+     否则 fixed 会脱离容器，贴着视口顶边而不是屏幕底 */
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  width: 100% !important;
+  max-width: 100% !important;
+  max-height: 88dvh !important;
+  margin: 0;
+  /* 底部留出 Home 条的高度，按钮不至于贴着屏幕边缘 */
+  padding: 0 0 env(safe-area-inset-bottom, 0px);
+  border: 0;
+  border-radius: 18px 18px 0 0 !important;
+  overflow: hidden;
+  animation: bz-sheet-up 0.22s ease;
+}
+
+/* 各弹窗自带头部内容，Obsidian 那条只装一个关闭按钮的空标题条会白占 40px；
+   压掉它的高度，卡片从顶部直接开始。带 titleEl 的两个弹窗在下面撑回来。 */
+body.is-mobile .modal.bz-sheet > .modal-header {
+  flex: none;
+  height: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+body.is-mobile .modal.bz-sheet:is(.bz-model-picker, .bz-source-editor-modal) > .modal-header {
+  height: auto;
+  padding: 24px 20px 16px;
+}
+
+/* 各弹窗自己写的 max-height 是按「居中卡片」算的，在抽屉里会把底部按钮顶出去；
+   交给 flex 收缩，内容区本来就是 overflow-y: auto，多出来的自然滚动。 */
+body.is-mobile .modal.bz-sheet > .modal-content {
+  max-height: none;
+  min-height: 0;
+}
+
+/* ==========================================================================
    审核页 · 编辑弹窗（手机上的底部 sheet）
    --------------------------------------------------------------------------
    走 Obsidian 自己的 Modal，只把容器改成「贴底、无内边距」。
    自己造 overlay 的话，返回键、焦点陷阱、键盘避让都得重写一遍。
    ========================================================================== */
 
-.modal.bz-rv-sheet {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding: 0;
-}
-
 /* Obsidian 自带的关闭按钮在右上角浮着，和弹窗自己的 × 叠成两个；
    留弹窗里那个（圆底、位置随头像一行动） */
 .modal.bz-rv-sheet .modal-close-button {
+  display: none;
+}
+
+/* 那条只装关闭按钮的空标题条还占着 40px 高度，会在卡片顶上多出一条白边 */
+.modal.bz-rv-sheet > .modal-header {
   display: none;
 }
 
@@ -12990,11 +13053,20 @@ body:not(.is-mobile) .bz-rv-line-amount {
   font-size: 14px;
 }
 
+/* 桌面上不贴底，但外层 `.modal` 的默认内边距与背景会把卡片缩窄一圈、底部再留一条白，
+   看起来像套了两层卡片；这里让外层透明并让出宽度，卡片自己居中画圆角 */
+body:not(.is-mobile) .modal.bz-rv-sheet {
+  width: min(520px, calc(100% - 48px));
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 body:not(.is-mobile) .bz-rv-modal-card {
-  width: min(520px, calc(100% - 48px)) !important;
+  width: 100% !important;
   max-height: 82%;
   border-radius: 16px !important;
-  margin: 0 auto 48px !important;
+  margin: 0 !important;
 }
 
 body:not(.is-mobile) .bz-rv-modal-foot {

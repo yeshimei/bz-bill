@@ -34,7 +34,7 @@ export class AccountBalanceModal extends Modal {
   }
 
   override onOpen(): void {
-    this.modalEl.addClass('bz-detail-modal')
+    this.modalEl.addClass('bz-detail-modal', 'bz-sheet')
     this.contentEl.addClass('bz-entry', 'bz-detail')
     this.render()
   }

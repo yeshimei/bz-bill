@@ -26,7 +26,7 @@ export class ReviewInfoModal extends Modal {
   }
 
   override onOpen(): void {
-    this.modalEl.addClass('bz-rv-sheet')
+    this.modalEl.addClass('bz-rv-sheet', 'bz-sheet')
     this.contentEl.addClass('bz-rv-modal-card')
     this.render()
   }

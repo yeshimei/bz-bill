@@ -38,7 +38,7 @@ export class AnnouncementModal extends Modal {
 
   override onOpen(): void {
     this.untrack = trackModal(this)
-    this.modalEl.addClass('bz-announce-modal', 'bz-sp-skin', 'bz-overlay-popup')
+    this.modalEl.addClass('bz-announce-modal', 'bz-sp-skin', 'bz-overlay-popup', 'bz-sheet')
     this.unhideNativeClose = hideNativeClose(this.modalEl)
     this.contentEl.empty()
 

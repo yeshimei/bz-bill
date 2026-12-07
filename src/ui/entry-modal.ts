@@ -152,7 +152,7 @@ export class EntryModal extends Modal {
       this.tab = 'manual'
       this.fellBackToManual = true
     }
-    this.modalEl.addClass('bz-entry-modal')
+    this.modalEl.addClass('bz-entry-modal', 'bz-sheet')
     this.contentEl.addClass('bz-entry')
     document.addEventListener('paste', this.pasteHandler)
     document.addEventListener('keydown', this.escapeHandler, true)

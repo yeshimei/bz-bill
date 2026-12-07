@@ -102,7 +102,7 @@ export class SupportModal extends Modal {
 
   override onOpen(): void {
     this.untrack = trackModal(this)
-    this.modalEl.addClass('bz-rw-modal')
+    this.modalEl.addClass('bz-rw-modal', 'bz-sheet')
     this.modalEl.addClass('bz-overlay-popup')
     /* 移动端全屏：宿主给弹层内联了 maxWidth，CSS 压不过；在下一帧补一次内联覆盖 */
     if (window.innerWidth <= 768) {
