@@ -28,6 +28,7 @@ import { fetchProviderModels, testAiConnection } from '../platform/ai-service'
 import { resetReaderAiCache } from '../platform/reader-ai-share'
 import { computeAccountBalance } from '../core/account/balance'
 import { renderSourceList } from './settings-sources'
+import { orderedBatches } from './batch-history'
 import {
   HOME_ACTION_MODULE_IDS,
   HOME_KPI_MODULE_IDS,
@@ -981,7 +982,7 @@ async function renderBatchHistory(
   page: HTMLElement,
   plugin: BzBillPlugin,
 ): Promise<void> {
-  const batches = (await plugin.repo.listBatches()).slice(-8).reverse()
+  const batches = orderedBatches(await plugin.repo.listBatches())
   if (!host.isConnected) return
   if (batches.length === 0) {
     host.createDiv({ cls: 'bz-set-note', text: t('settings.batches.empty') })
@@ -990,8 +991,8 @@ async function renderBatchHistory(
 
   host.createDiv({ cls: 'bz-set-note', text: t('settings.batches.hint') })
 
-  // 最近 8 批的入库条数：只读一遍账本再按 batchId 分组。
-  // 旧实现每批都 listEntries({ batchId })，8 批就是 8 次全库扫描。
+  // 各批次的入库条数：只读一遍账本再按 batchId 分组。
+  // 旧实现每批都 listEntries({ batchId })，多批就是多次全库扫描。
   const entries = await plugin.repo.listEntries()
   if (!host.isConnected) return
   const countByBatch = new Map<string, number>()
