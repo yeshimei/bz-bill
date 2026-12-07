@@ -229,7 +229,8 @@ export const EN: Record<MsgKey, string> = {
   'settings.data.restore.name': 'Restore from backup',
   'settings.data.restore.desc': 'Overwrites the current ledger. Back up first.',
   'settings.data.restore.btn': 'Choose backup',
-  'settings.data.restore.confirm': 'The ledger will be overwritten by the backup from {at}; files missing from it are removed too. Back up first.',
+  'settings.data.restore.confirm': 'This backup will overwrite the current ledger: {summary}. Files missing from it are removed too; the current ledger is backed up automatically first.',
+  'settings.data.restore.summary': 'bz-bill backup · {at} · {files} file(s)',
   'settings.data.restore.unknownTime': 'unknown time',
   'settings.data.restore.done': 'Restored {files} file(s){cleared}',
   'settings.data.restore.cleared': ', removed {n} stale file(s) not in the backup',
@@ -1445,6 +1446,8 @@ export const EN: Record<MsgKey, string> = {
   // ── platform notices (backup / inbox / model transport) ─────
   'err.io.emptyStore': 'The ledger folder is still empty — nothing to back up',
   'err.io.emptyBackup': 'The backup contains no ledger files; restore aborted',
+  'err.io.notBackup': 'This zip is not a bz-bill backup; restore aborted',
+  'err.io.backupVersion': 'Backup version {version} is not supported (supported: {current}); restore aborted',
   'err.api.badKey': 'API key is invalid or expired (HTTP {status})',
   'err.api.noBalance': 'Account balance is too low (HTTP {status})',
   'err.api.rateLimit': 'Rate limited — too many requests (HTTP {status})',

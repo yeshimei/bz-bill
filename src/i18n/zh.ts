@@ -227,7 +227,8 @@ export const ZH = {
   'settings.data.restore.name': '从备份恢复',
   'settings.data.restore.desc': '会覆盖当前账本；建议先点上面的「立即备份」',
   'settings.data.restore.btn': '选择备份',
-  'settings.data.restore.confirm': '当前账本会被 {at} 的备份覆盖，没进备份的旧文件会一并清掉。建议先点一次「立即备份」。',
+  'settings.data.restore.confirm': '将用这份备份覆盖当前账本：{summary}。没进备份的旧文件会一并清掉；恢复前会自动备份当前账本。',
+  'settings.data.restore.summary': 'bz-bill 备份 · {at} · {files} 个文件',
   'settings.data.restore.unknownTime': '未知时间',
   'settings.data.restore.done': '已恢复 {files} 个文件{cleared}',
   'settings.data.restore.cleared': '，清掉 {n} 个备份里没有的旧文件',
@@ -1440,6 +1441,8 @@ export const ZH = {
   // ── 平台层提示（备份 / 收件箱 / 模型通道）──────────────────
   'err.io.emptyStore': '账本目录还是空的，没有可备份的内容',
   'err.io.emptyBackup': '备份包里没有账本文件，已中止恢复',
+  'err.io.notBackup': '这个 zip 不是 bz-bill 的备份包，已中止恢复',
+  'err.io.backupVersion': '备份包版本 {version} 不受支持（当前支持 {current}），已中止恢复',
   'err.api.badKey': 'API Key 无效或已过期（HTTP {status}）',
   'err.api.noBalance': '账户余额不足（HTTP {status}）',
   'err.api.rateLimit': '请求太频繁，被限流了（HTTP {status}）',

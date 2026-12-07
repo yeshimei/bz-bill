@@ -13,17 +13,35 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument -- fflate 入参同上 */
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { App, DataAdapter } from 'obsidian'
+import { DONE_SUBDIR } from '../core/inbox'
 import { t } from '../i18n/strings'
 
-import { BACKUP_DIR } from './data-paths'
+import { BACKUP_DIR, SUB_BACKUP, SUB_INBOX, backupDirOf } from './data-paths'
 import { ObsidianFilePort } from './obsidian-file-port'
 
 const MANIFEST = 'manifest.json'
+/** 备份包身份：只有 app 与 schema 都对得上，才允许覆盖账本 */
+const BACKUP_APP = 'bz-bill'
+export const BACKUP_SCHEMA_VERSION = 1
+
+/** 这些子目录属于本机运行状态，永远不进备份，也永远不被恢复覆盖 */
+const EXCLUDED_DIRS = [SUB_BACKUP, `${SUB_INBOX}/${DONE_SUBDIR}`]
+
+/** 备份目录里最多留这么多份，再多就按时间删旧 */
+export const BACKUP_KEEP = 20
 
 export interface BackupResult {
   path: string
   files: number
   bytes: number
+}
+
+export interface BackupInfo {
+  app: string
+  version: number
+  createdAt: string | null
+  /** 备份包里真正的账本文件数（不含 manifest、backup/、inbox/已导入/） */
+  files: number
 }
 
 export interface RestoreResult {
@@ -32,21 +50,96 @@ export interface RestoreResult {
   removed: number
 }
 
-async function walk(adapter: DataAdapter, dir: string): Promise<string[]> {
-  let listing
+interface BackupManifest {
+  app: string
+  version: number
+  createdAt: string | null
+}
+
+function parseManifest(bytes: Uint8Array | undefined): BackupManifest | null {
+  if (bytes === undefined) return null
   try {
-    listing = await adapter.list(dir)
+    const parsed = JSON.parse(strFromU8(bytes)) as Record<string, unknown>
+    if (typeof parsed.app !== 'string' || typeof parsed.version !== 'number') return null
+    return {
+      app: parsed.app,
+      version: parsed.version,
+      createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : null,
+    }
   } catch {
-    return []
+    return null
   }
-  const out: string[] = [...listing.files]
-  for (const folder of listing.folders) out.push(...(await walk(adapter, folder)))
+}
+
+function relativeTo(path: string, root: string): string {
+  return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path
+}
+
+function isExcludedRel(rel: string, excluded: readonly string[] = EXCLUDED_DIRS): boolean {
+  return excluded.some((dir) => rel === dir || rel.startsWith(`${dir}/`))
+}
+
+/** 数据容器内的备份目录由调用方传入；不在容器里就无需排除 */
+function excludedDirsOf(root: string, backupDir: string): string[] {
+  const dirs = [`${SUB_INBOX}/${DONE_SUBDIR}`]
+  if (backupDir.startsWith(`${root}/`)) dirs.push(backupDir.slice(root.length + 1))
+  return dirs
+}
+
+/** zip 里可以落回账本的条目：安全相对路径、非目录、非本机运行状态目录 */
+function incomingEntries(unpacked: Record<string, Uint8Array>): Map<string, Uint8Array> {
+  const incoming = new Map<string, Uint8Array>()
+  for (const [rel, bytes] of Object.entries(unpacked)) {
+    if (rel === MANIFEST) continue
+    if (!isSafeRelative(rel)) continue
+    if (rel.endsWith('/')) continue
+    if (isExcludedRel(rel)) continue
+    incoming.set(rel, bytes)
+  }
+  return incoming
+}
+
+async function walk(
+  adapter: DataAdapter,
+  root: string,
+  excluded: readonly string[] = EXCLUDED_DIRS,
+): Promise<string[]> {
+  const out: string[] = []
+  const visit = async (dir: string): Promise<void> => {
+    let listing
+    try {
+      listing = await adapter.list(dir)
+    } catch {
+      return
+    }
+    for (const file of listing.files) {
+      if (!isExcludedRel(relativeTo(file, root), excluded)) out.push(file)
+    }
+    for (const folder of listing.folders) {
+      if (isExcludedRel(relativeTo(folder, root), excluded)) continue
+      await visit(folder)
+    }
+  }
+  await visit(root)
   return out
 }
 
 function isSafeRelative(path: string): boolean {
   if (path === '' || path.startsWith('/') || path.includes('\\')) return false
   return !path.split('/').some((part) => part === '..' || part === '')
+}
+
+interface BackupOrder {
+  stamp: string
+  seq: number
+}
+
+function backupOrderOf(path: string): BackupOrder | null {
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  /* 12 位是旧版（精确到分）留下的名字，也要纳入保留策略，否则升级后永远删不掉 */
+  const match = /^bz-bill-(\d{12,14})(?:-(\d+))?\.zip$/.exec(name)
+  if (match === null) return null
+  return { stamp: match[1] as string, seq: match[2] === undefined ? 0 : Number(match[2]) }
 }
 
 export class BackupStore {
@@ -58,12 +151,12 @@ export class BackupStore {
    */
   async create(root: string, backupDir: string = BACKUP_DIR): Promise<BackupResult> {
     const adapter = this.app.vault.adapter
-    const files = await walk(adapter, root)
+    const files = await walk(adapter, root, excludedDirsOf(root, backupDir))
     if (files.length === 0) throw new Error(t('err.io.emptyStore'))
 
     const entries: Record<string, Uint8Array> = {}
     for (const file of files) {
-      const rel = file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file
+      const rel = relativeTo(file, root)
       if (!isSafeRelative(rel)) continue
       const data = await adapter.readBinary(file)
       if (data !== null) entries[rel] = new Uint8Array(data)
@@ -71,19 +164,59 @@ export class BackupStore {
 
     const createdAt = new Date().toISOString()
     entries[MANIFEST] = strToU8(
-      JSON.stringify({ app: 'bz-bill', version: 1, createdAt, files: Object.keys(entries).length }, null, 2),
+      JSON.stringify(
+        { app: BACKUP_APP, version: BACKUP_SCHEMA_VERSION, createdAt, files: Object.keys(entries).length },
+        null,
+        2,
+      ),
     )
 
     const zipped = zipSync(entries, { level: 6 })
-    const stamp = createdAt.replace(/[-:T]/g, '').slice(0, 12)
-    const path = `${backupDir}/bz-bill-${stamp}.zip`
+    const stamp = createdAt.replace(/[-:T]/g, '').slice(0, 14)
 
     if (!(await adapter.exists(backupDir))) {
       await new ObsidianFilePort(adapter).mkdirp(backupDir)
     }
+    const path = await this.nextBackupPath(backupDir, stamp)
     await adapter.writeBinary(path, new Uint8Array(zipped).buffer)
+    await this.pruneBackups(backupDir)
 
     return { path, files: Object.keys(entries).length - 1, bytes: zipped.byteLength }
+  }
+
+  /** 同一秒内再备份一次不覆盖上一份，序号按文件名可排序 */
+  private async nextBackupPath(backupDir: string, stamp: string): Promise<string> {
+    const adapter = this.app.vault.adapter
+    let path = `${backupDir}/bz-bill-${stamp}.zip`
+    for (let seq = 2; await adapter.exists(path); seq += 1) {
+      path = `${backupDir}/bz-bill-${stamp}-${seq}.zip`
+    }
+    return path
+  }
+
+  /** 只删本插件自己的旧包；用户放进备份目录的其它文件一律不动 */
+  private async pruneBackups(backupDir: string): Promise<void> {
+    const adapter = this.app.vault.adapter
+    let listing
+    try {
+      listing = await adapter.list(backupDir)
+    } catch {
+      return
+    }
+    const backups = listing.files
+      .map((path) => ({ path, order: backupOrderOf(path) }))
+      .filter((item): item is { path: string; order: BackupOrder } => item.order !== null)
+      .sort((a, b) => {
+        if (a.order.stamp !== b.order.stamp) return a.order.stamp < b.order.stamp ? 1 : -1
+        return b.order.seq - a.order.seq
+      })
+    for (const item of backups.slice(BACKUP_KEEP)) {
+      try {
+        await adapter.remove(item.path)
+      } catch {
+        /* 删旧失败只影响备份目录体积，不影响刚写完的这份 */
+      }
+    }
   }
 
   /**
@@ -98,16 +231,26 @@ export class BackupStore {
    */
   async restore(root: string, zipBytes: Uint8Array): Promise<RestoreResult> {
     const unpacked = unzipSync(zipBytes)
+    const manifest = parseManifest(unpacked[MANIFEST])
+    if (manifest === null || manifest.app !== BACKUP_APP) {
+      throw new Error(t('err.io.notBackup'))
+    }
+    if (manifest.version !== BACKUP_SCHEMA_VERSION) {
+      throw new Error(
+        t('err.io.backupVersion', {
+          version: manifest.version,
+          current: BACKUP_SCHEMA_VERSION,
+        }),
+      )
+    }
     const adapter = this.app.vault.adapter
 
-    const incoming = new Map<string, Uint8Array>()
-    for (const [rel, bytes] of Object.entries(unpacked)) {
-      if (rel === MANIFEST) continue
-      if (!isSafeRelative(rel)) continue
-      if (rel.endsWith('/')) continue
-      incoming.set(rel, bytes)
-    }
+    const incoming = incomingEntries(unpacked)
     if (incoming.size === 0) throw new Error(t('err.io.emptyBackup'))
+
+    /* 覆盖前先留底：先写后删的中途失败还能从这份 zip 找回原账本。
+       空账本没有可备份的内容，跳过即可。 */
+    if (await this.hasLedger(root)) await this.create(root, backupDirOf(root))
 
     let files = 0
     const port = new ObsidianFilePort(adapter)
@@ -120,9 +263,9 @@ export class BackupStore {
     }
 
     let removed = 0
-    for (const file of await walk(adapter, root)) {
-      const rel = file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file
-      if (!isSafeRelative(rel) || incoming.has(rel)) continue
+    for (const file of await walk(adapter, root, EXCLUDED_DIRS)) {
+      const rel = relativeTo(file, root)
+      if (!isSafeRelative(rel) || isExcludedRel(rel) || incoming.has(rel)) continue
       await adapter.remove(file)
       removed += 1
     }
@@ -130,14 +273,25 @@ export class BackupStore {
     return { files, removed }
   }
 
-  /** 备份包里的 manifest，用来在恢复前告诉用户「这是什么时候的备份」 */
-  async inspect(zipBytes: Uint8Array): Promise<string | null> {
+  /** 数据容器里有没有账本文件（backup/ 与 inbox/已导入 不算） */
+  async hasLedger(root: string): Promise<boolean> {
+    const files = await walk(this.app.vault.adapter, root, EXCLUDED_DIRS)
+    return files.some((file) => {
+      const rel = relativeTo(file, root)
+      return isSafeRelative(rel) && !isExcludedRel(rel)
+    })
+  }
+
+  /**
+   * 备份包身份摘要，用来在恢复前告诉用户「这是谁的、什么时候的、有多少文件」。
+   * 缺 manifest 或 app 不符返回 null；版本是否支持由调用方判断，好给出准确提示。
+   */
+  async inspect(zipBytes: Uint8Array): Promise<BackupInfo | null> {
     try {
       const unpacked = unzipSync(zipBytes)
-      const manifest = unpacked[MANIFEST]
-      if (manifest === undefined) return null
-      const parsed = JSON.parse(strFromU8(manifest)) as { createdAt?: unknown }
-      return typeof parsed.createdAt === 'string' ? parsed.createdAt : null
+      const manifest = parseManifest(unpacked[MANIFEST])
+      if (manifest === null || manifest.app !== BACKUP_APP) return null
+      return { ...manifest, files: incomingEntries(unpacked).size }
     } catch {
       return null
     }

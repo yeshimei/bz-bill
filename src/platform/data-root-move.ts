@@ -93,36 +93,50 @@ export interface RootMoveResult {
   message: string
 }
 
-/**
- * 执行搬迁：返回 ok 时旧目录已删、指针可以由调用方切换；失败时旧目录还在。
- * progress 用来把「正在搬 3/20」这类进度回给界面。
- */
-export async function moveRoot(
+interface PreparedMove {
+  from: string
+  to: string
+  moves: MoveStep[]
+}
+
+function reasonOf(error: unknown): string {
+  return (error as Error)?.message || '未知错误'
+}
+
+function failed(message: string): RootMoveResult {
+  return { ok: false, moved: 0, message }
+}
+
+/** 校验目标为空、算出清单；这些检查全部在备份与复制之前 */
+async function prepareMove(
   adapter: VaultAdapterLike,
   fromRaw: string,
   toRaw: string,
-  progress: (text: string) => void,
-): Promise<RootMoveResult> {
+): Promise<{ plan: PreparedMove } | { failure: RootMoveResult }> {
   const from = clean(fromRaw)
   const to = clean(toRaw)
-  const fail = (message: string): RootMoveResult => ({ ok: false, moved: 0, message })
-  let planned: RootMovePlan
   try {
     const existing = await tree(adapter, to)
-    if (existing.length > 0) return fail(`「${to}」里已经有文件，请换个空目录`)
-    planned = planRootMove(await tree(adapter, from), from, to)
+    if (existing.length > 0) return { failure: failed(`「${to}」里已经有文件，请换个空目录`) }
+    const planned = planRootMove(await tree(adapter, from), from, to)
+    if (!planned.ok) return { failure: failed(planned.reason || '目录不合法') }
+    return { plan: { from, to, moves: planned.moves } }
   } catch (error) {
-    return fail(`读目录失败：${(error as Error)?.message || '未知错误'}`)
+    return { failure: failed(`读目录失败：${reasonOf(error)}`) }
   }
-  if (!planned.ok) return fail(planned.reason || '目录不合法')
-  if (planned.moves.length === 0) {
-    await removeTree(adapter, from)
-    return { ok: true, moved: 0, message: '旧目录是空的，已切换' }
-  }
+}
+
+/** 复制并逐字节校验；失败时清掉半份副本，旧目录不动 */
+async function copyMove(
+  adapter: VaultAdapterLike,
+  plan: PreparedMove,
+  progress: (text: string) => void,
+): Promise<RootMoveResult> {
+  if (plan.moves.length === 0) return { ok: true, moved: 0, message: '旧目录是空的，已切换' }
 
   try {
-    for (const [i, step] of planned.moves.entries()) {
-      progress(`正在搬 ${i + 1}/${planned.moves.length}`)
+    for (const [i, step] of plan.moves.entries()) {
+      progress(`正在搬 ${i + 1}/${plan.moves.length}`)
       const parent = dirname(step.to)
       if (parent !== '' && !(await adapter.exists(parent))) await adapter.mkdir(parent)
       const source = await adapter.readBinary(step.from)
@@ -138,10 +152,91 @@ export async function moveRoot(
         throw new Error(`${step.from} 复制后内容不一致`)
       }
     }
-    await removeTree(adapter, from)
-    return { ok: true, moved: planned.moves.length, message: `已迁移 ${planned.moves.length} 个文件` }
+    return { ok: true, moved: plan.moves.length, message: `已迁移 ${plan.moves.length} 个文件` }
   } catch (error) {
-    await removeTree(adapter, to)
-    return fail(`迁移失败：${(error as Error)?.message || '未知错误'}，数据仍在原目录`)
+    await removeTree(adapter, plan.to)
+    return failed(`迁移失败：${reasonOf(error)}，数据仍在原目录`)
+  }
+}
+
+/**
+ * 执行搬迁：返回 ok 时旧目录已删、指针可以由调用方切换；失败时旧目录还在。
+ * progress 用来把「正在搬 3/20」这类进度回给界面。
+ */
+export async function moveRoot(
+  adapter: VaultAdapterLike,
+  fromRaw: string,
+  toRaw: string,
+  progress: (text: string) => void,
+): Promise<RootMoveResult> {
+  const prepared = await prepareMove(adapter, fromRaw, toRaw)
+  if ('failure' in prepared) return prepared.failure
+
+  const copied = await copyMove(adapter, prepared.plan, progress)
+  if (!copied.ok) return copied
+
+  await removeTree(adapter, prepared.plan.from)
+  return copied
+}
+
+export interface RootMoveHooks {
+  /** 迁移前留底；抛错则中止，旧数据不动 */
+  backup?: () => Promise<void>
+  /** 指针落盘（写 data.json）；抛错由调用方回滚 */
+  persist: () => Promise<void>
+  /** persist 失败后把内存里的指针改回去 */
+  rollback?: () => void
+  /** 指针落盘后、删旧目录前执行（重建 repo 等） */
+  afterPersist?: () => Promise<void> | void
+}
+
+/**
+ * 带指针切换的整库搬迁：复制 + 校验 + 落盘指针 + 删旧。
+ *
+ * 顺序是硬要求：旧目录只在指针落盘成功后才删。落盘失败时回滚内存指针，
+ * 新旧两份数据都保留——绝不能出现「旧目录已删、盘上指针还是旧的」。
+ */
+export async function relocateRoot(
+  adapter: VaultAdapterLike,
+  fromRaw: string,
+  toRaw: string,
+  hooks: RootMoveHooks,
+  progress: (text: string) => void = () => undefined,
+): Promise<RootMoveResult> {
+  const prepared = await prepareMove(adapter, fromRaw, toRaw)
+  if ('failure' in prepared) return prepared.failure
+  const plan = prepared.plan
+
+  if (hooks.backup !== undefined) {
+    try {
+      await hooks.backup()
+    } catch (error) {
+      return failed(`迁移前备份失败：${reasonOf(error)}，数据仍在原目录`)
+    }
+  }
+
+  const copied = await copyMove(adapter, plan, progress)
+  if (!copied.ok) return copied
+
+  try {
+    await hooks.persist()
+  } catch (error) {
+    hooks.rollback?.()
+    return failed(`切换数据目录失败：${reasonOf(error)}；已回滚设置，新旧两份数据都保留`)
+  }
+
+  let warning = ''
+  try {
+    await hooks.afterPersist?.()
+  } catch (error) {
+    warning = `；但收尾失败：${reasonOf(error)}（旧目录已保留）`
+  }
+
+  if (warning === '') await removeTree(adapter, plan.from)
+  return {
+    ok: true,
+    moved: copied.moved,
+    message:
+      copied.moved === 0 ? '旧目录是空的，已切换' : `已迁移 ${copied.moved} 个文件${warning}`,
   }
 }

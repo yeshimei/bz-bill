@@ -47,7 +47,7 @@ import {
   normalizeDataRoot,
   storeDirOf,
 } from './platform/data-paths'
-import { moveRoot } from './platform/data-root-move'
+import { moveRoot, relocateRoot } from './platform/data-root-move'
 import { flattenStoreDir } from './platform/store-migration'
 import { ObsidianFilePort } from './platform/obsidian-file-port'
 import { ObsidianInbox } from './platform/obsidian-inbox'
@@ -391,8 +391,11 @@ export default class BzBillPlugin extends Plugin {
   }
 
   /**
-   * 改数据容器：先把整棵目录搬到新位置，逐份校验通过后才切指针。
-   * 中途失败时旧目录和旧指针都原样保留——账本不能因为换目录而看起来空了。
+   * 改数据容器：备份 → 复制 → 逐份校验 → 落盘指针 → 重建 repo → 删旧目录。
+   *
+   * 顺序不能反：旧目录要等 data.json 里指针落盘成功后才删。落盘失败时回滚
+   * 内存指针，新旧两份数据都保留——重启后 data.json 仍指向旧目录，账本不会
+   * 「看起来没了」。迁移前的自动备份是最后一道回退手段。
    */
   async changeDataRoot(raw: string): Promise<{ ok: boolean; message: string }> {
     const next = normalizeDataRoot(raw)
@@ -402,18 +405,30 @@ export default class BzBillPlugin extends Plugin {
        失败时按原设置重新监听，成功时下面切完指针再重启。 */
     this.inbox?.stop()
     this.inbox = null
-    const result = await moveRoot(this.app.vault.adapter, from, next, () => undefined)
+
+    const result = await relocateRoot(this.app.vault.adapter, from, next, {
+      backup: async () => {
+        /* 空账本没有可备份的内容；有账本却备份失败时中止迁移 */
+        if (await this.backupStore.hasLedger(this.storeDir())) await this.backupNow()
+      },
+      persist: async () => {
+        this.settings.dataRoot = next
+        await this.saveSettings()
+      },
+      rollback: () => {
+        this.settings.dataRoot = from
+      },
+      afterPersist: async () => {
+        await flattenStoreDir(this.app.vault.adapter, next)
+        this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
+        this.categoryCache = null
+      },
+    })
     if (!result.ok) {
       this.restartInbox()
       return { ok: false, message: result.message }
     }
 
-    this.settings.dataRoot = next
-    await this.saveSettings()
-
-    await flattenStoreDir(this.app.vault.adapter, next)
-    this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
-    this.categoryCache = null
     this.restartInbox()
     for (const leaf of this.app.workspace.getLeavesOfType(SHELL_VIEW_TYPE)) {
       if (leaf.view instanceof ShellView) await leaf.view.refreshAll()

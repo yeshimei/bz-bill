@@ -11,7 +11,7 @@
 import { Notice, setIcon, Setting } from 'obsidian'
 
 import { accountDisplayName } from '../i18n/labels'
-import { LOCALE_NAMES, t, type LanguagePref } from '../i18n/strings'
+import { LOCALE_NAMES, localeTag, t, type LanguagePref } from '../i18n/strings'
 import { CURRENCIES, currencyUnit, isCurrencyCode } from '../core/ledger/currency'
 import {
   AI_PROVIDER_REGISTRY,
@@ -51,6 +51,7 @@ import {
 import { currentQqGroupNumber, refreshChangelog } from '../data/changelog'
 import { openExternalUrl, purchaseUrl } from '../data/links'
 import { refreshRevoked, revokedCheckedAt, revokedLastFailure } from '../license/revoked'
+import { BACKUP_SCHEMA_VERSION } from '../platform/obsidian-backup'
 import type BzBillPlugin from '../main'
 import { AccountBalanceModal } from './account-balance-modal'
 import { confirmAction } from './confirm-modal'
@@ -89,6 +90,20 @@ const API_ENDPOINT_PLACEHOLDER = 'https://api.example.com/v1'
 
 export { DEFAULT_SETTINGS, normalizeSettings }
 export type { BzBillSettings }
+
+/** 备份包里的 createdAt（UTC ISO）→ 本地时间文案；坏值退回原文 */
+function backupTimeText(iso: string | null): string {
+  if (iso === null) return t('settings.data.restore.unknownTime')
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleString(localeTag(), {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
 
 /* ============================================================
  * 设置页主体：关于条 + 双栏分组卡片
@@ -521,11 +536,29 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
           void (async () => {
             try {
               const bytes = new Uint8Array(await file.arrayBuffer())
-              const createdAt = await plugin.backupStore.inspect(bytes)
+              const info = await plugin.backupStore.inspect(bytes)
+              if (info === null) {
+                new Notice(t('settings.data.restore.fail', { reason: t('err.io.notBackup') }))
+                return
+              }
+              if (info.version !== BACKUP_SCHEMA_VERSION) {
+                new Notice(
+                  t('settings.data.restore.fail', {
+                    reason: t('err.io.backupVersion', {
+                      version: info.version,
+                      current: BACKUP_SCHEMA_VERSION,
+                    }),
+                  }),
+                )
+                return
+              }
               const ok = await confirmAction(plugin.app, {
                 title: t('confirm.restore.title'),
                 body: t('settings.data.restore.confirm', {
-                  at: createdAt ?? t('settings.data.restore.unknownTime'),
+                  summary: t('settings.data.restore.summary', {
+                    at: backupTimeText(info.createdAt),
+                    files: info.files,
+                  }),
                 }),
                 confirmLabel: t('confirm.restore.ok'),
                 danger: true,
