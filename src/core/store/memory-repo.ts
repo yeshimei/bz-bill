@@ -225,11 +225,19 @@ export class MemoryRepo implements Repo {
   }
 
   async removeBatch(batchId: string): Promise<void> {
-    const ids: string[] = []
+    const removedIds = new Set<string>()
     for (const entry of this.entries.values()) {
-      if (entry.batchId === batchId) ids.push(entry.id)
+      if (entry.batchId === batchId) removedIds.add(entry.id)
     }
-    await this.removeEntries(ids)
+    // 级联：冲销条目随原支出一起删。冲销的批次归属可能漂移（重新导入后原支出
+    // batchId 变了），只按 batchId 删会留下孤儿冲销继续冲减净额（P2-29）。
+    const cascadeIds: string[] = []
+    for (const entry of this.entries.values()) {
+      if (entry.refundOf !== undefined && removedIds.has(entry.refundOf)) {
+        cascadeIds.push(entry.id)
+      }
+    }
+    await this.removeEntries([...removedIds, ...cascadeIds])
 
     this.batches.delete(batchId)
     this.rawRecords.delete(batchId)

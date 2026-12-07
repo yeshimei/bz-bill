@@ -215,6 +215,47 @@ describe.each(repoCases)('$name', ({ make }) => {
     expect(batches[0]?.stats).toEqual({ total: 1, parsed: 1, failed: 0 })
   })
 
+  it('批次撤销：refundOf 指向被删支出的冲销条目一并删除', async () => {
+    const repo = await make()
+    const expense1 = makeEntry({
+      id: 'e1',
+      batchId: 'batch-1',
+      dedupKey: 'alipay|e1',
+      fingerprint: 'fp-e1',
+    })
+    // 冲销条目的批次归属可能与原支出漂移（重新导入后原支出 batchId 变了），
+    // 只按 batchId 删会留下一条孤儿冲销继续冲减净额（P2-29）。
+    const orphanRefund = makeEntry({
+      id: 'r1',
+      batchId: 'batch-2',
+      flowType: 'refund',
+      direction: 'in',
+      refundOf: 'e1',
+      dedupKey: '',
+      fingerprint: 'fp-r1',
+    })
+    const expense2 = makeEntry({
+      id: 'e2',
+      batchId: 'batch-2',
+      dedupKey: 'alipay|e2',
+      fingerprint: 'fp-e2',
+    })
+    const refund2 = makeEntry({
+      id: 'r2',
+      batchId: 'batch-2',
+      flowType: 'refund',
+      direction: 'in',
+      refundOf: 'e2',
+      dedupKey: '',
+      fingerprint: 'fp-r2',
+    })
+    await repo.appendEntries([expense1, orphanRefund, expense2, refund2])
+
+    await repo.removeBatch('batch-1')
+
+    expect(ids(await repo.listEntries())).toEqual(['e2', 'r2'])
+  })
+
   // -------- 原始记录 --------
 
   it('原始记录：按批次写入与读取', async () => {

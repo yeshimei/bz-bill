@@ -483,10 +483,14 @@ export class JsonlRepo implements Repo {
    * 也会留一份没人认领的待审数据，审核页下次打开就能看到。
    */
   async removeBatch(batchId: string): Promise<void> {
-    const ids: string[] = []
-    for (const entry of await this.listEntries()) {
-      if (entry.batchId === batchId) ids.push(entry.id)
-    }
+    const all = await this.listEntries()
+    const removedIds = new Set(all.filter((entry) => entry.batchId === batchId).map((entry) => entry.id))
+    // 级联：冲销条目随原支出一起删。冲销的批次归属可能漂移（重新导入后原支出
+    // batchId 变了），只按 batchId 删会留下孤儿冲销继续冲减净额（P2-29）。
+    const cascadeIds = all
+      .filter((entry) => entry.refundOf !== undefined && removedIds.has(entry.refundOf))
+      .map((entry) => entry.id)
+    const ids = [...removedIds, ...cascadeIds]
     if (ids.length > 0) await this.removeEntries(ids)
 
     await this.port.remove(this.rawPath(batchId))
