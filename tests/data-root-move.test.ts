@@ -4,6 +4,7 @@ import {
   planRootMove,
   moveRoot,
   relocateRoot,
+  classifyResidual,
   type VaultAdapterLike,
 } from '../src/platform/data-root-move'
 
@@ -39,6 +40,26 @@ describe('数据目录搬迁清单', () => {
     const plan = planRootMove(['别的目录/a.jsonl'], 'bz-bill', '账单')
     expect(plan.ok).toBe(true)
     expect(plan.moves).toEqual([])
+  })
+})
+
+describe('残留识别', () => {
+  const targets = ['账单/storage/a.jsonl', '账单/inbox/x.csv']
+
+  it('空目录算空', () => {
+    expect(classifyResidual([], targets)).toBe('empty')
+  })
+
+  it('现有文件全是计划目标 → 上次中断的半份残留', () => {
+    expect(classifyResidual(['账单/storage/a.jsonl'], targets)).toBe('residual')
+  })
+
+  it('有计划外文件 → 用户自己的数据，不能清', () => {
+    expect(classifyResidual(['账单/notes.md'], targets)).toBe('foreign')
+  })
+
+  it('残留混进一个计划外文件仍判外来', () => {
+    expect(classifyResidual(['账单/storage/a.jsonl', '账单/notes.md'], targets)).toBe('foreign')
   })
 })
 
@@ -104,12 +125,22 @@ describe('数据目录搬迁执行', () => {
     expect(adapter.files.get('notes.md')).toBe('别动我')
   })
 
-  it('目标目录已有文件时直接拒绝，旧数据一个字节都不动', async () => {
-    const adapter = fakeAdapter({ ...seed, '账单/storage/a.jsonl': '另一份账本' })
+  it('目标目录有计划外文件时直接拒绝，旧数据与外来文件一个字节都不动', async () => {
+    const adapter = fakeAdapter({ ...seed, '账单/notes.md': '用户自己的笔记' })
     const result = await moveRoot(adapter, 'bz-bill', '账单', () => undefined)
     expect(result.ok).toBe(false)
     expect(adapter.files.get('bz-bill/storage/a.jsonl')).toBe('{"amount":100}')
-    expect(adapter.files.get('账单/storage/a.jsonl')).toBe('另一份账本')
+    expect(adapter.files.get('账单/notes.md')).toBe('用户自己的笔记')
+  })
+
+  it('上次中断留下的半份副本被识别为残留，清掉后可恢复迁移', async () => {
+    const adapter = fakeAdapter({ ...seed, '账单/storage/a.jsonl': '半份旧副本' })
+    const result = await moveRoot(adapter, 'bz-bill', '账单', () => undefined)
+    expect(result.ok).toBe(true)
+    expect(result.moved).toBe(4)
+    expect(adapter.files.get('账单/storage/a.jsonl')).toBe('{"amount":100}')
+    expect(adapter.files.get('账单/storage/raw/b.jsonl')).toBe('{"amount":200}')
+    expect(adapter.files.has('bz-bill/storage/a.jsonl')).toBe(false)
   })
 
   it('复制出错时清掉半份副本，并保留旧目录', async () => {
@@ -238,8 +269,8 @@ describe('数据目录迁移：先落盘指针，再删旧目录', () => {
     expect([...adapter.files.keys()].some((key) => key.startsWith('账单/'))).toBe(false)
   })
 
-  it('目标目录非空时在备份前就拒绝', async () => {
-    const adapter = fakeAdapter({ ...seed, '账单/storage/a.jsonl': '另一份账本' })
+  it('目标目录有计划外文件时在备份前就拒绝', async () => {
+    const adapter = fakeAdapter({ ...seed, '账单/notes.md': '用户自己的笔记' })
     let backedUp = false
     const result = await relocateRoot(
       adapter,
@@ -257,5 +288,6 @@ describe('数据目录迁移：先落盘指针，再删旧目录', () => {
     expect(result.ok).toBe(false)
     expect(backedUp).toBe(false)
     expect(adapter.files.get('bz-bill/storage/a.jsonl')).toBe('{"amount":100}')
+    expect(adapter.files.get('账单/notes.md')).toBe('用户自己的笔记')
   })
 })

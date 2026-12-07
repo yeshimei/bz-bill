@@ -107,6 +107,24 @@ function failed(message: string): RootMoveResult {
   return { ok: false, moved: 0, message }
 }
 
+/**
+ * 目标目录现状分类：
+ * - `empty`：没有文件，直接迁；
+ * - `residual`：现有文件全是本次计划目标——上次迁移被硬杀留下的半份副本，
+ *   可以清掉重试；
+ * - `foreign`：混进计划外文件，是用户自己的数据，不许清，直接拒绝。
+ */
+export type ResidualKind = 'empty' | 'residual' | 'foreign'
+
+export function classifyResidual(
+  existing: readonly string[],
+  plannedTargets: readonly string[],
+): ResidualKind {
+  if (existing.length === 0) return 'empty'
+  const planned = new Set(plannedTargets)
+  return existing.every((path) => planned.has(path)) ? 'residual' : 'foreign'
+}
+
 /** 校验目标为空、算出清单；这些检查全部在备份与复制之前 */
 async function prepareMove(
   adapter: VaultAdapterLike,
@@ -116,10 +134,20 @@ async function prepareMove(
   const from = clean(fromRaw)
   const to = clean(toRaw)
   try {
-    const existing = await tree(adapter, to)
-    if (existing.length > 0) return { failure: failed(`「${to}」里已经有文件，请换个空目录`) }
     const planned = planRootMove(await tree(adapter, from), from, to)
     if (!planned.ok) return { failure: failed(planned.reason || '目录不合法') }
+
+    const existing = await tree(adapter, to)
+    const kind = classifyResidual(
+      existing,
+      planned.moves.map((move) => move.to),
+    )
+    if (kind === 'foreign') {
+      return { failure: failed(`「${to}」里已有不属于本插件的文件，请换个空目录`) }
+    }
+    // 上次中断留下的半份副本：清掉再重试，不能因为「目标非空」把唯一迁移路径堵死
+    if (kind === 'residual') await removeTree(adapter, to)
+
     return { plan: { from, to, moves: planned.moves } }
   } catch (error) {
     return { failure: failed(`读目录失败：${reasonOf(error)}`) }
