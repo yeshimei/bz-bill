@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from 'vitest'
 
+import type { ConflictPair } from '../src/core/review/conflict'
 import { fixedTierLookup, groupPane, pendingOf, totalOf } from '../src/core/review/pane-groups'
 import type { Decision, Txn } from '../src/core/model/types'
 
@@ -68,11 +69,34 @@ describe('groupPane · 黄档按商户聚合', () => {
     expect(groups).toHaveLength(2)
   })
 
-  it('没有商户名的行不塞进卡片（会被误认为是同一家店）', () => {
-    const txns = [txn({ id: 'a', merchant: '', merchantKey: '' })]
-    const decisions = [decision({ txnId: 'a' })]
+  it('没有商户名的行归一张「未识别」卡：渲染笔数与这一档的计数对得上', () => {
+    const txns = [
+      txn({ id: 'a' }),
+      txn({ id: 'b' }),
+      txn({ id: 'c', merchant: '', merchantKey: '' }),
+    ]
+    const decisions = ['a', 'b', 'c'].map((id) =>
+      decision({ txnId: id, confidence: 0.6 }),
+    )
 
-    expect(groupPane({ txns, decisions, pane: 'yellow' })).toEqual([])
+    const groups = groupPane({ txns, decisions, pane: 'yellow' })
+
+    expect(groups.reduce((count, group) => count + group.count, 0)).toBe(3)
+    const unnamed = groups.find((group) => group.name === '')
+    expect(unnamed?.txnIds).toEqual(['c'])
+  })
+
+  it('两笔空商户归同一张卡，不各占一张', () => {
+    const txns = [
+      txn({ id: 'a', merchant: '', merchantKey: '' }),
+      txn({ id: 'b', merchant: '', merchantKey: '' }),
+    ]
+    const decisions = ['a', 'b'].map((id) => decision({ txnId: id }))
+
+    const groups = groupPane({ txns, decisions, pane: 'yellow' })
+
+    expect(groups).toHaveLength(1)
+    expect(groups[0]!.count).toBe(2)
   })
 
   it('支出和退款分开数：一张卡里两种都有时各算各的', () => {
@@ -206,6 +230,86 @@ describe('groupPane · 橙档按理由分组', () => {
     ]
 
     expect(groupPane({ txns, decisions, pane: 'orange' })[0]!.confirmed).toBe(true)
+  })
+})
+
+describe('groupPane · 红档按冲突聚卡', () => {
+  function pair(txnId: string): ConflictPair {
+    return {
+      txnId,
+      entryId: `e_${txnId}`,
+      kind: 'amount_changed',
+      library: {
+        externalId: 'XP1',
+        date: '2026-11-20',
+        amountCents: 1200,
+        direction: 'out',
+        flowType: 'expense',
+        merchant: '京东',
+      },
+      incoming: {
+        externalId: 'XP1',
+        date: '2026-12-01',
+        amountCents: 1500,
+        direction: 'out',
+        flowType: 'expense',
+        merchant: '京东',
+      },
+    }
+  }
+
+  it('不同商户的冲突也聚成一张卡（红档按「冲突」聚，不按商户拆）', () => {
+    const txns = [
+      txn({ id: 'a', merchant: '京东', merchantKey: '京东' }),
+      txn({ id: 'b', merchant: '淘宝', merchantKey: '淘宝' }),
+    ]
+    const decisions = [
+      decision({ txnId: 'a', conflict: true, action: 'drop', dropReason: 'duplicate' }),
+      decision({ txnId: 'b', conflict: true, action: 'drop', dropReason: 'duplicate' }),
+    ]
+
+    const groups = groupPane({
+      txns,
+      decisions,
+      pane: 'red',
+      conflicts: new Map([
+        ['a', pair('a')],
+        ['b', pair('b')],
+      ]),
+    })
+
+    expect(groups).toHaveLength(1)
+    expect(groups[0]!.count).toBe(2)
+    expect(groups[0]!.conflicts?.map((item) => item.txnId)).toEqual(['a', 'b'])
+  })
+
+  it('红档渲染笔数 == 红档计数：没有库里快照的冲突也进卡', () => {
+    const txns = ['a', 'b', 'c'].map((id) => txn({ id }))
+    const decisions = ['a', 'b', 'c'].map((id) =>
+      decision({ txnId: id, conflict: true, action: 'drop', dropReason: 'duplicate' }),
+    )
+
+    const groups = groupPane({
+      txns,
+      decisions,
+      pane: 'red',
+      conflicts: new Map([['a', pair('a')]]),
+    })
+
+    expect(groups.reduce((count, group) => count + group.count, 0)).toBe(3)
+    expect(groups[0]!.conflicts).toHaveLength(1)
+  })
+
+  it('不冲突的行不进红档卡片', () => {
+    const txns = [txn({ id: 'a' }), txn({ id: 'b' })]
+    const decisions = [
+      decision({ txnId: 'a', conflict: true, action: 'drop', dropReason: 'duplicate' }),
+      decision({ txnId: 'b', confidence: 0.6 }),
+    ]
+
+    const groups = groupPane({ txns, decisions, pane: 'red' })
+
+    expect(groups.reduce((count, group) => count + group.count, 0)).toBe(1)
   })
 })
 

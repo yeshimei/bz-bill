@@ -12,10 +12,11 @@
 
 import { tierOf } from './tier'
 
+import type { ConflictPair } from './conflict'
 import type { Decision, DropReason, FlowType, ReviewAction, ReviewTier, Txn } from '../model/types'
 
-/** 一档里的三档之一 */
-export type PaneKey = 'yellow' | 'orange' | 'green'
+/** 审核页的四档之一 */
+export type PaneKey = 'red' | 'yellow' | 'orange' | 'green'
 
 /** 卡片里的一笔统计（支出 / 退款 / 收入） */
 export interface PaneSum {
@@ -48,12 +49,29 @@ export interface PaneGroup {
   /** 组内出现过的分类（黄档下拉的默认值） */
   categoryId?: string
   subCategoryId?: string
+  /** 红档专用：每一笔冲突的「库里那条 / 这次这条」 */
+  conflicts?: ConflictPair[]
 }
 
 /** 某一笔算哪一档。默认实时算；UI 传「进档时的档位」避免行当场跳档 */
 export type TierLookup = (decision: Decision) => ReviewTier
 
 export const defaultTierLookup: TierLookup = (decision) => tierOf(decision)
+
+/**
+ * 没有商户名的行归到同一张「未识别」卡。
+ *
+ * 以前这种行直接 return null 被丢掉：卡片里看不见，但档位计数照算，
+ * 用户看到「还剩 N 笔」却找不到人，点「全部确认」时它又被静默入库（P1-11）。
+ * `\u0000` 前缀避开真实商户名，按钱的方向再分一次（支出和退款不能一起处理）。
+ */
+const UNNAMED_CARD_KEY = '\u0000unrecognized'
+
+/**
+ * 红档只聚一张卡：每一笔都是「同一个单号对不上」，没有按商户再分的意义，
+ * 用户要逐笔决定以哪边为准。
+ */
+const CONFLICT_CARD_KEY = '\u0000conflict'
 
 /**
  * 用「进档时的档位」查。
@@ -97,17 +115,13 @@ function merchantKeyOf(txn: Txn): string {
   return `${txn.flowType}\u0000${txn.merchantKey}`
 }
 
-/**
- * 某一档里，这一笔归哪张卡。
- *
- * 返回 null 表示「不归任何卡」——没有商户名的行单独一行画，
- * 硬塞进一张叫「（空）」的卡里只会让人以为它们是同一家店。
- */
-function cardKeyOf(txn: Txn, pane: PaneKey, decision: Decision): string | null {
+/** 某一档里，这一笔归哪张卡 */
+function cardKeyOf(txn: Txn, pane: PaneKey, decision: Decision): string {
+  if (pane === 'red') return CONFLICT_CARD_KEY
   if (pane === 'orange') {
     return `reason\u0000${decision.dropReason ?? 'other'}`
   }
-  if (txn.merchantKey.trim() === '') return null
+  if (txn.merchantKey.trim() === '') return `${txn.flowType}\u0000${UNNAMED_CARD_KEY}`
   return merchantKeyOf(txn)
 }
 
@@ -117,6 +131,8 @@ export interface GroupPaneInput {
   pane: PaneKey
   /** 归属判定；不传就按当前 action/置信度实时算 */
   tierOfRow?: TierLookup
+  /** 红档专用：txnId → 两边快照 */
+  conflicts?: ReadonlyMap<string, ConflictPair>
 }
 
 /**
@@ -150,13 +166,12 @@ export function groupPane(input: GroupPaneInput): PaneGroup[] {
     if (txn === undefined) continue
 
     const key = cardKeyOf(txn, pane, decision)
-    if (key === null) continue
 
     let acc = buckets.get(key)
     if (acc === undefined) {
       acc = {
         key,
-        name: pane === 'orange' ? '' : txn.merchant,
+        name: pane === 'orange' || pane === 'red' ? '' : txn.merchant,
         ...(pane === 'orange' ? { dropReason: decision.dropReason } : {}),
         txns: [],
         decisions: [],
@@ -197,6 +212,16 @@ export function groupPane(input: GroupPaneInput): PaneGroup[] {
     if (acc.dropReason !== undefined) group.dropReason = acc.dropReason
     if (acc.categoryId !== undefined) group.categoryId = acc.categoryId
     if (acc.subCategoryId !== undefined) group.subCategoryId = acc.subCategoryId
+
+    if (pane === 'red') {
+      const pairs: ConflictPair[] = []
+      for (const txn of acc.txns) {
+        const pair = input.conflicts?.get(txn.id)
+        if (pair !== undefined) pairs.push(pair)
+      }
+      if (pairs.length > 0) group.conflicts = pairs
+    }
+
     groups.push(group)
   }
 
