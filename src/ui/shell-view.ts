@@ -91,6 +91,9 @@ export class ShellView extends ItemView implements ShellHost {
   private pillLabel: HTMLSpanElement | null = null
   private moreMenu: HTMLElement | null = null
   private moreBtn: HTMLElement | null = null
+  /** 顶栏菜单里审核页那一段（含上方的分割线），只在审核页且有待审批次时出现 */
+  private reviewMenuSection: HTMLElement | null = null
+  private reviewMenuDivider: HTMLElement | null = null
   /** document 的 click-away 监听只注册一次，切语言重建外壳不重复挂 */
   private clickAwayBound = false
   /** 数据自上次绘制后变过：切回来时补一次重绘 */
@@ -319,6 +322,15 @@ export class ShellView extends ItemView implements ShellHost {
     menuItem(t('nav.settings'), ICON_GEAR, () => void this.go('settings'))
     menuItem(t('nav.close'), ICON_CLOSE, () => void this.leaf.detach())
 
+    // 审核页原来自己有一条标题行 + 一个「⋯」，占掉整屏一行高度。
+    // 那一行去掉，它的菜单并到这里，用分割线和外壳自己的动作分开。
+    const divider = moreMenu.createDiv({ cls: 'bz-more-sep' })
+    divider.hide()
+    this.reviewMenuDivider = divider
+    const section = moreMenu.createDiv({ cls: 'bz-more-review' })
+    section.hide()
+    this.reviewMenuSection = section
+
     const panesHost = root.createDiv({ cls: 'bz-panes' })
     for (const spec of PANES) {
       const element = panesHost.createEl('section', { cls: 'bz-pane' })
@@ -358,8 +370,53 @@ export class ShellView extends ItemView implements ShellHost {
       this.moreMenu.hide()
       return
     }
+    this.refreshReviewMenu()
     this.positionMoreMenu()
     this.moreMenu.show()
+  }
+
+  /**
+   * 重建顶栏菜单里的审核段。
+   *
+   * 只在「当前就在审核页、且真的有一批待审」时显示：别的页面上它没有意义，
+   * 没有批次时点进去只会弹一个空列表。
+   */
+  private refreshReviewMenu(): void {
+    const section = this.reviewMenuSection
+    const divider = this.reviewMenuDivider
+    if (section === null || divider === null) return
+    section.empty()
+
+    const pane = this.panes.get('review')
+    if (this.current !== 'review' || !(pane instanceof ReviewPane) || !pane.hasBatch()) {
+      section.hide()
+      divider.hide()
+      return
+    }
+
+    const counts = pane.menuCounts()
+    const add = (label: string, danger: boolean, run: () => void): void => {
+      const item = section.createEl('button')
+      item.type = 'button'
+      if (danger) item.addClass('is-danger')
+      item.createSpan({ text: label })
+      item.addEventListener('click', () => {
+        this.moreMenu?.hide()
+        run()
+      })
+    }
+
+    add(t('revi.rv.menu.aiReview'), false, () => pane.runMenuAction('aiReview'))
+    add(t('revi.rv.menu.failed', { n: counts.failed }), false, () =>
+      pane.runMenuAction('failed'),
+    )
+    add(t('revi.rv.menu.changes', { n: counts.changes }), false, () =>
+      pane.runMenuAction('changes'),
+    )
+    add(t('revi.rv.menu.abandon'), true, () => pane.runMenuAction('abandon'))
+
+    section.show()
+    divider.show()
   }
 
   /** 菜单贴住 ⋯ 按钮下沿：顶栏高度会随字号/安全区变，不能写死 top */

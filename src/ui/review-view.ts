@@ -91,7 +91,6 @@ export class ReviewPane extends Pane {
   private query = ''
   /** 每张卡展开到第几笔；0 表示收起 */
   private shown = new Map<string, number>()
-  private menuOpen = false
 
   /**
    * 这一笔算哪一档：按**进档时**的档位，不跟着 action 实时变。
@@ -418,7 +417,6 @@ export class ReviewPane extends Pane {
         : result.batch.fileName
 
     return {
-      title: t('revi.rv.title'),
       sub: t('revi.rv.sub', {
         source: sourceName(result.batch.source),
         period,
@@ -440,7 +438,6 @@ export class ReviewPane extends Pane {
       ready: this.readyToSubmit(),
       failedRows: result.failedRows.length,
       changes: this.changes.filter((change) => change.batchId === result.batch.id).length,
-      menuOpen: this.menuOpen,
       nothingToAdd: this.decisions.every((decision) => decision.action === 'drop'),
       renderExtras: (host) => this.renderExtras(host, result),
     }
@@ -510,7 +507,6 @@ export class ReviewPane extends Pane {
     return {
       onPane: (pane) => {
         this.activePane = pane
-        this.menuOpen = false
         this.shown.clear()
         this.scrollToTop()
         this.render()
@@ -573,11 +569,6 @@ export class ReviewPane extends Pane {
         this.render()
       },
       onSubmit: () => void this.submit(),
-      onMenu: (action) => this.runMenu(action),
-      onToggleMenu: () => {
-        this.menuOpen = !this.menuOpen
-        this.render()
-      },
       onAiMerchant: () => void this.runAiMerchant(),
       onAbandon: () => void this.abandon(result),
       onLinkRefund: (txnId, anchor) => this.openRefundPicker(txnId, anchor),
@@ -841,11 +832,35 @@ export class ReviewPane extends Pane {
   }
 
   // ============================================================
-  // 菜单
+  // 菜单（外壳顶栏的「更多」里调用）
   // ============================================================
 
+  /** 有没有待审的批次：没有时外壳不该显示审核那一段菜单 */
+  hasBatch(): boolean {
+    return this.current() !== null
+  }
+
+  /** 菜单上要显示的两个数字 */
+  menuCounts(): { failed: number; changes: number } {
+    const result = this.current()
+    if (result === null) return { failed: 0, changes: 0 }
+    return {
+      failed: result.failedRows.length,
+      changes: this.changes.filter((change) => change.batchId === result.batch.id).length,
+    }
+  }
+
+  /**
+   * 审核页的批量动作入口。
+   *
+   * 以前是页面里自己的「⋯」菜单，现在整条标题行去掉了，
+   * 这些动作并到外壳顶栏那个「⋯」里，中间用一条分割线和外壳动作分开。
+   */
+  runMenuAction(action: ReviewMenuAction): void {
+    this.runMenu(action)
+  }
+
   private runMenu(action: ReviewMenuAction): void {
-    this.menuOpen = false
     const result = this.current()
     if (result === null) return
 

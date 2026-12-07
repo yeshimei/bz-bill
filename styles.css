@@ -423,6 +423,22 @@ button.bz-more-btn {
   color: var(--bz-ink);
 }
 
+/* 顶栏「更多」里，审核页那一段和外壳自己的动作之间拉一条线 */
+.bz-shell .bz-more-sep {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--bz-line);
+}
+
+.bz-shell .bz-more-menu button.is-danger {
+  color: var(--bz-danger);
+}
+
+.bz-shell .bz-more-menu button.is-danger:hover {
+  background: var(--bz-danger-soft);
+  color: var(--bz-danger);
+}
+
 /* 页面容器：每个 pane 自己滚，顶栏不动 */
 .bz-panes {
   position: relative;
@@ -12240,6 +12256,20 @@ body.is-mobile .bz-confirm-foot .bz-btn {
   font-size: 12px;
   line-height: 1.6;
   color: var(--bz-muted);
+}
+
+/* 档内抬头右侧的来源 / 月份：从标题行挪过来的，字号和颜色都要退后 */
+.bz-rv-pane-meta {
+  margin-left: auto;
+  flex: none;
+  padding-left: 10px;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--bz-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 52%;
 }
 
 .bz-rv-pane-bulk {

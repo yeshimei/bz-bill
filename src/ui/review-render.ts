@@ -43,7 +43,7 @@ export interface ReviewSearchResult {
 }
 
 export interface ReviewRenderContext {
-  title: string
+  /** 副标题：来源 + 月份 + 笔数，挂在档内抬头右边，不单独占一行 */
   sub: string
   counts: ReviewCounts
   /** 当前看的档；红档也会出现在这里 */
@@ -71,8 +71,6 @@ export interface ReviewRenderContext {
   /** 失败行数量，决定菜单里那一项显不显示 */
   failedRows: number
   changes: number
-  /** 菜单是否展开（重绘时保留） */
-  menuOpen: boolean
   /** 这一批一笔都没有可录入的 */
   nothingToAdd: boolean
   /** 配额横幅、多批切换条这类「偶尔出现」的东西，挂在顶部下沿 */
@@ -95,8 +93,6 @@ export interface ReviewHandlers {
   onBulkDropAll(): void
   onBulkKeepAll(): void
   onSubmit(): void
-  onMenu(action: ReviewMenuAction): void
-  onToggleMenu(): void
   onAiMerchant(): void
   onAbandon(): void
   onLinkRefund(txnId: string, anchor: HTMLElement): void
@@ -178,50 +174,7 @@ function renderSums(host: HTMLElement, group: PaneGroup): void {
   }
 }
 
-function renderMenu(top: HTMLElement, ctx: ReviewRenderContext, handlers: ReviewHandlers): void {
-  const menu = top.createDiv({ cls: 'bz-rv-menu' })
-  if (!ctx.menuOpen) menu.hidden = true
-
-  const item = (label: string, action: ReviewMenuAction, danger = false): void => {
-    const row = menu.createDiv({
-      cls: danger ? 'bz-rv-menu-item is-danger' : 'bz-rv-menu-item',
-    })
-    row.setText(label)
-    row.addEventListener('click', (event) => {
-      event.stopPropagation()
-      handlers.onMenu(action)
-    })
-  }
-
-  item(t('revi.rv.menu.aiReview'), 'aiReview')
-  item(t('revi.rv.menu.failed', { n: ctx.failedRows }), 'failed')
-  item(t('revi.rv.menu.changes', { n: ctx.changes }), 'changes')
-  menu.createDiv({ cls: 'bz-rv-menu-sep' })
-  item(t('revi.rv.menu.screenshot'), 'screenshot')
-  item(t('revi.rv.menu.manual'), 'manual')
-  item(t('revi.rv.menu.importMore'), 'importMore')
-  menu.createDiv({ cls: 'bz-rv-menu-sep' })
-  item(t('revi.rv.menu.abandon'), 'abandon', true)
-}
-
 function renderTop(top: HTMLElement, ctx: ReviewRenderContext, handlers: ReviewHandlers): void {
-  const titleRow = top.createDiv({ cls: 'bz-rv-title-row' })
-  titleRow.createSpan({ cls: 'bz-rv-title', text: ctx.title })
-  titleRow.createSpan({ cls: 'bz-rv-sub', text: ctx.sub })
-
-  const more = titleRow.createEl('button', {
-    cls: 'bz-rv-more',
-    type: 'button',
-    text: '⋯',
-  })
-  more.setAttribute('aria-label', t('revi.rv.menu.more'))
-  more.addEventListener('click', (event) => {
-    event.stopPropagation()
-    handlers.onToggleMenu()
-  })
-
-  renderMenu(top, ctx, handlers)
-
   const search = top.createEl('label', { cls: 'bz-rv-search' })
   const searchIcon = search.createSpan({ cls: 'bz-rv-search-icon' })
   icon(searchIcon, 'search')
@@ -530,6 +483,9 @@ function renderPaneBody(
   titleRow.createSpan({
     text: cleared ? `${headText} ${t('revi.rv.pane.allConfirmed')}` : headText,
   })
+  // 来源和月份原本在标题行里，标题行整条去掉之后挂到档内抬头右边，
+  // 不再单独占一行高度。
+  if (ctx.sub !== '') titleRow.createSpan({ cls: 'bz-rv-pane-meta', text: ctx.sub })
 
   head.createDiv({ cls: 'bz-rv-pane-sub', text: t(PANE_SUB[ctx.pane] ?? 'revi.rv.pane.yellow.sub') })
 
