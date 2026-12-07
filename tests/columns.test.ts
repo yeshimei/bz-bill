@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { applyColumnOverrides, findHeader } from '../src/core/ingest/columns'
+import {
+  APP_ALIASES,
+  applyColumnOverrides,
+  findHeader,
+  matchColumns,
+} from '../src/core/ingest/columns'
 import type { AliasMap } from '../src/core/ingest/columns'
 
 const ALIASES: AliasMap = {
@@ -49,5 +54,28 @@ describe('findHeader with overrides', () => {
     })
     expect(withOverride).not.toBeNull()
     expect(withOverride?.columns.get('金额(元)')).toBe(2)
+  })
+})
+
+describe('canonHeader 折叠大小写', () => {
+  it('全大写英文表头仍能命中别名（exact 与包含两条路径都走规范化比较）', () => {
+    const columns = matchColumns(
+      ['TRANSACTION DATE', 'AMOUNT', 'DESCRIPTION', 'TRANSACTION ID'],
+      APP_ALIASES,
+    )
+    expect(columns.get('交易时间')).toBe(0)
+    expect(columns.get('金额(元)')).toBe(1)
+    expect(columns.get('交易对方')).toBe(2)
+    expect(columns.get('交易号')).toBe(3)
+  })
+
+  it('findHeader 认全大写表头行', () => {
+    const rows = [
+      ['TRANSACTION DATE', 'DESCRIPTION', 'AMOUNT'],
+      ['03/04/2026', 'BLUE BOTTLE', '6.50'],
+    ]
+    const header = findHeader(rows, APP_ALIASES, ['交易时间', '金额(元)'])
+    expect(header).not.toBeNull()
+    expect(header?.headerIndex).toBe(0)
   })
 })

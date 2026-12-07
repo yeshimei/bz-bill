@@ -14,7 +14,8 @@
  * 方向不靠列名猜，靠 `direction-words.ts` 的词表与 `amount-shape.ts` 的形态。
  */
 
-/** 列名规范化：只用于比较，不用于输出 */
+/** 列名规范化：只用于比较，不用于输出。大小写一并折叠：全大写导出
+ *  （`TRANSACTION ID` / `AMOUNT`）与混合大小写别名是同一列，比较前统一小写 */
 export function canonHeader(raw: string): string {
   return raw
     .replace(/\uFEFF/g, '')
@@ -22,6 +23,7 @@ export function canonHeader(raw: string): string {
     .replace(/）/g, ')')
     .replace(/／/g, '/')
     .replace(/[\s\u3000]+/g, '')
+    .toLowerCase()
 }
 
 /** 统一字段名 → 该字段可能出现的列名（按优先级） */
