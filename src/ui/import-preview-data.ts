@@ -8,7 +8,7 @@
 import { createDefaultParsers } from '../core/ingest/index'
 import { readRowSet } from '../core/ingest/rows'
 import { sniffSource } from '../core/ingest/sniff'
-import type { ParseOptions, Parser, SourceId } from '../core/model/types'
+import type { ParseInput, ParseOptions, Parser, SourceId } from '../core/model/types'
 import { t } from '../i18n/strings'
 
 export interface PreviewFile {
@@ -31,6 +31,36 @@ export interface PreviewInfo {
   note: string
 }
 
+/** 用户在预览里做的选择：来源 + 列映射 + 解析选项 */
+export interface ImportChoice {
+  source?: SourceId
+  /** 统一字段名 → 表头原文 */
+  columns?: Record<string, string>
+  /** 文件级解析选项：日期序 / 符号约定 / 小数 / 分隔符 */
+  options?: ParseOptions
+}
+
+/**
+ * 合并预览选择并判断「还没选任何东西」。
+ *
+ * 三个字段任一非空都要留下 choice：只改「日期顺序 / 金额符号」时
+ * source 与 columns 都是空的，旧判空会把刚设的 options 一起删掉，
+ * 下拉框随即弹回 auto（评审 P1-6）。
+ */
+export function reduceChoice(
+  prev: ImportChoice | undefined,
+  patch: Partial<ImportChoice>,
+): ImportChoice | undefined {
+  const next: ImportChoice = { ...(prev ?? {}), ...patch }
+  const columns = next.columns
+  const options = next.options
+  const empty =
+    next.source === undefined &&
+    (columns === undefined || Object.keys(columns).length === 0) &&
+    (options === undefined || Object.keys(options).length === 0)
+  return empty ? undefined : next
+}
+
 /** 文件体积：预览卡片的第二行只放得下三小段，保持短 */
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '—'
@@ -43,6 +73,7 @@ export async function previewOf(
   file: PreviewFile,
   parsers: Parser[] = createDefaultParsers(),
   options?: ParseOptions,
+  forcedSource?: SourceId,
 ): Promise<PreviewInfo> {
   const input = {
     fileName: file.name,
@@ -50,7 +81,12 @@ export async function previewOf(
     ...(options === undefined ? {} : { options }),
   }
   const sniffed = sniffSource(input, parsers)
-  const parser = sniffed.parser
+  // 用户在来源下拉里手选后必须按那个解析器重跑：否则表格还是嗅探器的
+  // 结果，预览与实际导入对不上（评审 P1-17）。
+  const parser =
+    forcedSource === undefined
+      ? sniffed.parser
+      : (parsers.find((item) => item.id === forcedSource) ?? sniffed.parser)
   const headers = guessHeaders(input)
 
   if (parser === null) {
@@ -65,12 +101,15 @@ export async function previewOf(
     }
   }
 
+  // 手选来源后置信度也要按该解析器重算；嗅探路径直接用嗅探结果
+  const confidence = forcedSource === undefined ? sniffed.confidence : sniffScore(parser, input)
+
   try {
     const parsed = await parser.parse(input, 'preview')
     return {
       fileName: file.name,
       guessed: parser.id,
-      confidence: sniffed.confidence,
+      confidence,
       headers,
       rows: parsed.records.map((record) => ({
         fields: record.fields,
@@ -83,7 +122,7 @@ export async function previewOf(
     return {
       fileName: file.name,
       guessed: parser.id,
-      confidence: sniffed.confidence,
+      confidence,
       headers,
       rows: [],
       failed: 0,
@@ -91,6 +130,15 @@ export async function previewOf(
         reason: error instanceof Error ? error.message : String(error),
       }),
     }
+  }
+}
+
+/** 手选来源后重新算置信度：表格的「已识别」分数也要跟着来源变 */
+function sniffScore(parser: Parser, input: ParseInput): number {
+  try {
+    return parser.sniff(input)
+  } catch {
+    return 0
   }
 }
 

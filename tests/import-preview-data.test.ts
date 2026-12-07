@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { previewOf, formatBytes } from '../src/ui/import-preview-data'
+import { previewOf, formatBytes, reduceChoice } from '../src/ui/import-preview-data'
 
 const CSV = [
   '支付宝交易记录明细查询',
@@ -55,5 +55,62 @@ describe('formatBytes', () => {
     expect(formatBytes(900)).toBe('900 B')
     expect(formatBytes(1536)).toBe('1.5 KB')
     expect(formatBytes(1_500_000)).toBe('1.43 MB')
+  })
+})
+
+describe('reduceChoice', () => {
+  it('只改解析选项时保留 choice，不被判空删掉', () => {
+    expect(reduceChoice(undefined, { options: { dayOrder: 'dmy' } })).toEqual({
+      options: { dayOrder: 'dmy' },
+    })
+  })
+
+  it('来源、列映射、选项三样都空才删除', () => {
+    expect(
+      reduceChoice(
+        { source: 'bank', columns: { '交易时间': 'Date' }, options: { dayOrder: 'dmy' } },
+        { source: undefined, columns: undefined, options: undefined },
+      ),
+    ).toBeUndefined()
+  })
+
+  it('换来源时保留已设的解析选项', () => {
+    expect(
+      reduceChoice(
+        { source: 'generic', options: { amountSign: 'positive-out' } },
+        { source: 'bank' },
+      ),
+    ).toEqual({ source: 'bank', options: { amountSign: 'positive-out' } })
+  })
+})
+
+describe('previewOf forcedSource', () => {
+  // 这份表恰好被通用解析器认成 generic，银行解析器认不出（没有收支分列）
+  const BANKISH = [
+    'Date,Description,Amount,Balance',
+    '03/04/2026,STARBUCKS,-5.75,1940.25',
+    '03/05/2026,PAYROLL,2500.00,4440.25',
+  ].join('\n')
+
+  it('默认仍按嗅探结果预览', async () => {
+    const info = await previewOf({
+      name: 'bankish.csv',
+      bytes: new TextEncoder().encode(BANKISH),
+    })
+    expect(info.guessed).toBe('generic')
+    expect(info.rows).toHaveLength(2)
+  })
+
+  it('手选来源后按指定解析器重新解析，不沿用嗅探结果', async () => {
+    const info = await previewOf(
+      { name: 'bankish.csv', bytes: new TextEncoder().encode(BANKISH) },
+      undefined,
+      undefined,
+      'bank',
+    )
+
+    expect(info.guessed).toBe('bank')
+    expect(info.rows).toHaveLength(0)
+    expect(info.note).not.toBe('')
   })
 })

@@ -20,7 +20,14 @@ import type { SourceId } from '../core/model/types'
 import { t, type MsgKey } from '../i18n/strings'
 import { sourceName } from './format'
 import { button, icon, obsidianIcon } from './kit'
-import { previewOf, formatBytes, type PreviewFile, type PreviewInfo } from './import-preview-data'
+import {
+  previewOf,
+  formatBytes,
+  reduceChoice,
+  type ImportChoice,
+  type PreviewFile,
+  type PreviewInfo,
+} from './import-preview-data'
 import { trackModal } from './modal-registry'
 import { AutoList } from './autolist'
 import { PREVIEW_BATCH } from './list-window'
@@ -31,16 +38,7 @@ import {
   type PreviewRole,
 } from './import-preview-table'
 
-export type { PreviewFile }
-
-/** 用户在预览里做的选择：来源 + 列映射 */
-export interface ImportChoice {
-  source?: SourceId
-  /** 统一字段名 → 表头原文 */
-  columns?: Record<string, string>
-  /** 文件级解析选项：日期序 / 符号约定 / 小数 / 分隔符 */
-  options?: ParseOptions
-}
+export type { PreviewFile, ImportChoice }
 
 /** 允许手选的四个关键列；其余列走别名表 */
 const COLUMN_FIELDS: readonly { key: string; labelKey: MsgKey }[] = [
@@ -91,7 +89,7 @@ export class ImportPreviewModal extends Modal {
 
     this.closed = false
     this.infos = await Promise.all(
-      this.files.map((file) => previewOf(file, this.parsersOf(), this.optionsOf(file.name))),
+      this.files.map((file) => this.previewOfFile(file)),
     )
     if (this.closed) return
     this.render()
@@ -218,7 +216,9 @@ export class ImportPreviewModal extends Modal {
         return
       }
       this.setChoice(info.fileName, { source: value === '' ? undefined : (value as SourceId) })
-      this.renderConfidence(conf, info)
+      // 手选来源后要按新解析器重新解析并整体重绘：表格行数、列名、
+      // 列映射区都得跟着变，否则预览与实际导入用的不是同一套解析。
+      void this.reload()
     })
   }
 
@@ -414,9 +414,15 @@ export class ImportPreviewModal extends Modal {
   /** 选项变了要重新解析：预览里看到的行必须和确认导入后一致 */
   private async reload(): Promise<void> {
     this.infos = await Promise.all(
-      this.files.map((file) => previewOf(file, this.parsersOf(), this.optionsOf(file.name))),
+      this.files.map((file) => this.previewOfFile(file)),
     )
     if (!this.closed) this.render()
+  }
+
+  /** 按该文件当前的选择（来源 / 选项）重新准备预览数据 */
+  private previewOfFile(file: PreviewFile): Promise<PreviewInfo> {
+    const choice = this.choices.get(file.name)
+    return previewOf(file, this.parsersOf(), choice?.options, choice?.source)
   }
 
   private openEditor(info: PreviewInfo): void {
@@ -453,11 +459,8 @@ export class ImportPreviewModal extends Modal {
   }
 
   private setChoice(fileName: string, patch: Partial<ImportChoice>): void {
-    const next: ImportChoice = { ...(this.choices.get(fileName) ?? {}), ...patch }
-    const columns = next.columns
-    const empty =
-      next.source === undefined && (columns === undefined || Object.keys(columns).length === 0)
-    if (empty) this.choices.delete(fileName)
+    const next = reduceChoice(this.choices.get(fileName), patch)
+    if (next === undefined) this.choices.delete(fileName)
     else this.choices.set(fileName, next)
   }
 
