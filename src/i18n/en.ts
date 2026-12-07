@@ -1755,7 +1755,6 @@ export const EN: Record<MsgKey, string> = {
   'plan.row.undo': 'Undo the last 8 imports, batch by batch',
   'plan.row.account': 'Account balance projection',
   'plan.row.export': 'CSV / JSON / Markdown export',
-  'plan.row.image': 'Chart images and share cards',
   'plan.row.chat': 'Ask the ledger',
   'plan.row.chat.note': 'numbers computed locally, model only explains',
 }

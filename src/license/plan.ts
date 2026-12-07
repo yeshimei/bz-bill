@@ -80,7 +80,6 @@ export const PLAN_TABLE: PlanRow[] = [
 
   // ── 输出与 AI ──
   { key: 'export', free: 'yes', pro: 'yes' },
-  { key: 'image', free: 'no', pro: 'yes' },
   { key: 'chat', free: 'no', pro: 'yes' },
 ]
 
@@ -110,7 +109,7 @@ export const PLAN_GROUPS: PlanGroup[] = [
   },
   { key: 'entry', rows: ['manual', 'screenshot'] },
   { key: 'data', rows: ['jsonl', 'backup', 'undo', 'account'] },
-  { key: 'out', rows: ['export', 'image', 'chat'] },
+  { key: 'out', rows: ['export', 'chat'] },
 ]
 
 /**

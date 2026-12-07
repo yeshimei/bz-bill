@@ -286,30 +286,30 @@ export function licenseFacts(now = trustedNow()): LicenseFacts {
 /**
  * 高级版才有的功能。
  *
- * 2026-12-01 定稿：分成四件事，不再一件事拆成三个开关。
+ * 2026-12-01 定稿：分成三件事，不再一件事拆成三个开关。
  *
  *   ai           AI 认商户、AI 复核整批、账本问答
  *                —— 三者共用一套 Key 与端点，拆开只会让用户困惑
  *                「买了为什么还有一项不能用」
  *   screenshot   截图记一笔
  *   analysisDeep 八个分析维度 + 订阅完整清单 + 扣款日历 + 10 类异常
- *   shareCard    图表图片与分享卡
  *
- * 删掉的三个：`export` / `report`（CSV / JSON / Markdown 与月报不收费，
+ * 删掉的：`export` / `report`（CSV / JSON / Markdown 与月报不收费，
  * 账本本来就是明文 JSONL，锁导出等于拿用户自己的数据当人质）、
  * `batchRecategorise`（纯本地省力操作，锁它只显得抠）、
- * `invoice`（没有实现，将来真做发票再立）。
+ * `invoice`（没有实现，将来真做发票再立）、
+ * `shareCard`（图表图片与分享卡；没有版式 / 导出形态 / 入口实现，
+ * 付费页不该承诺拿不到的功能，将来真做再立能力位）。
  *
  * 规则配额不在这里：它是「条数超没超」，判据在规则文件，不在授权状态。
  */
-export type Capability = 'ai' | 'screenshot' | 'analysisDeep' | 'shareCard'
+export type Capability = 'ai' | 'screenshot' | 'analysisDeep'
 
 /** 需要高级版的能力集合 */
 const PRO_ONLY: ReadonlySet<Capability> = new Set<Capability>([
   'ai',
   'screenshot',
   'analysisDeep',
-  'shareCard',
 ])
 
 /**

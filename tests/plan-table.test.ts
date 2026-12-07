@@ -51,4 +51,8 @@ describe('功能对照表', () => {
       expect(row.pro).toBe('yes')
     }
   })
+
+  it('对照表不承诺尚未实现的分享卡 / 图表图片卖点（shareCard）', () => {
+    expect(PLAN_TABLE.some((row) => row.key === 'image')).toBe(false)
+  })
 })

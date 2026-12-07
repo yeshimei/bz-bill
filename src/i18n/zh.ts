@@ -1750,7 +1750,6 @@ export const ZH = {
   'plan.row.undo': '按批撤销最近 8 次导入',
   'plan.row.account': '账户余额推算',
   'plan.row.export': 'CSV / JSON / Markdown 导出',
-  'plan.row.image': '图表图片与分享卡',
   'plan.row.chat': '账本问答',
   'plan.row.chat.note': '数字本地算，模型只解释',
 }
