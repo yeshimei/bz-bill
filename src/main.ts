@@ -41,6 +41,7 @@ import {
   type ImportResult,
 } from './core/pipeline/index'
 import { JsonlRepo } from './core/store/jsonl-repo'
+import { safeBatchFilePath } from './core/store/batch-id'
 import { clearLedger, type ClearLedgerResult } from './core/store/clear-ledger'
 import type { CommitResult } from './core/pipeline/commit'
 import type { Category, RawRecord, SourceId } from './core/model/types'
@@ -526,8 +527,11 @@ export default class BzBillPlugin extends Plugin {
         if (pending.has(batch.id)) continue
         const created = Date.parse(batch.createdAt)
         if (Number.isNaN(created) || created >= cutoff) continue
-        const path = `${this.storeDir()}/raw/${batch.id}.jsonl`
-        if (await adapter.exists(path)) await adapter.remove(path)
+        // 批次 id 先过白名单 + 目录边界校验：脏 id（../、绝对路径、分隔符、
+        // 非法字符）跳过整批，不删 storage 外的任何文件。
+        const rawPath = safeBatchFilePath(`${this.storeDir()}/raw`, batch.id, '.jsonl')
+        if (rawPath === null) continue
+        if (await adapter.exists(rawPath)) await adapter.remove(rawPath)
         const dropped = await this.repo.listDropped(batch.id)
         if (dropped.length > 0) {
           await this.repo.removeDropped(dropped.map((record) => record.id))
