@@ -16,7 +16,7 @@
 import { foldAmount } from './amount-shape'
 import { normalizeDateText, looksLatin, resolveDayOrder } from './dates'
 import { normalizeFlowWord } from './direction-words'
-import { BANK_ALIASES, BANK_BALANCE_ALIASES, canonHeader, cellAt, findHeader } from './columns'
+import { BANK_ALIASES, BANK_BALANCE_ALIASES, canonHeader, cellAt, findHeader, stripNonUniqueId } from './columns'
 import { excelSerialToText, readRowSet } from './rows'
 
 import { t } from '../../i18n/strings'
@@ -277,6 +277,9 @@ export class BankParser implements Parser {
 
       records.push({ batchId, rowNo, fields, rawText: cells.join(',').slice(0, 500) })
     }
+
+    // 卡号 / 账户号这类整列常量被误认成单号时，整批撤掉
+    stripNonUniqueId(records)
 
     if (skippedNoAmount > 0) {
       warnings.push(t('warn.bank.noAmount', { n: skippedNoAmount }))

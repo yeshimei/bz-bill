@@ -14,6 +14,8 @@
  * 方向不靠列名猜，靠 `direction-words.ts` 的词表与 `amount-shape.ts` 的形态。
  */
 
+import type { RawRecord } from '../model/types'
+
 /** 列名规范化：只用于比较，不用于输出。大小写一并折叠：全大写导出
  *  （`TRANSACTION ID` / `AMOUNT`）与混合大小写别名是同一列，比较前统一小写 */
 export function canonHeader(raw: string): string {
@@ -153,6 +155,34 @@ export function cellAt(cells: string[], index: number | undefined): string {
   return (cells[index] ?? '').trim()
 }
 
+/**
+ * 单号列唯一性体检：整列常量（卡号 / 账户号）或重复率过高的列不是交易单号。
+ *
+ * 别名表仍可能把 `Reference` / 账户号这类属性列认成交易号；整份账单共用
+ * 一个值时，同 dedupKey 会让除第一条外的行被 L1 判「重复导入」丢掉。这种
+ * 列整批撤掉，单号留空交给 L2 指纹兜底。
+ *
+ * 样本少于 3 行不按重复率判：两笔共用单号的真实退款配对不该被误伤。
+ */
+export function nonUniqueIdColumn(values: readonly string[]): boolean {
+  const nonEmpty = values.map((value) => value.trim()).filter((value) => value !== '')
+  if (nonEmpty.length === 0) return false
+  const distinct = new Set(nonEmpty)
+  if (distinct.size === 1) return true
+  if (nonEmpty.length < 3) return false
+  const counts = new Map<string, number>()
+  for (const value of nonEmpty) counts.set(value, (counts.get(value) ?? 0) + 1)
+  const max = Math.max(...counts.values())
+  return max / nonEmpty.length >= 0.5
+}
+
+/** 体检不过的单号列从记录里撤掉；字段名是通用来源的统一字段「交易号」 */
+export function stripNonUniqueId(records: RawRecord[]): void {
+  const values = records.map((record) => record.fields['交易号'] ?? '')
+  if (!nonUniqueIdColumn(values)) return
+  for (const record of records) delete record.fields['交易号']
+}
+
 // ============================================================
 // 通用电商/App 账单别名
 // ============================================================
@@ -272,9 +302,6 @@ export const APP_ALIASES: AliasMap = {
     'Reference',
     'Check or Slip #',
     'Check Number',
-    'No.',
-    'Id',
-    'ID',
   ],
   备注: [
     '备注',

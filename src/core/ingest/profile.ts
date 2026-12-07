@@ -14,7 +14,7 @@
  */
 
 import { foldAmount, type AmountShape } from './amount-shape'
-import { canonHeader } from './columns'
+import { canonHeader, stripNonUniqueId } from './columns'
 import { normalizeDateText, resolveDayOrder } from './dates'
 import { excelSerialToText, readRowSet } from './rows'
 import { centsToYuan } from '../normalize/money'
@@ -300,6 +300,9 @@ export class ProfileParser implements Parser {
         rawText: cells.join(',').slice(0, 500),
       })
     }
+
+    // 卡号 / 账户号这类整列常量被误认成单号时，整批撤掉
+    stripNonUniqueId(records)
 
     if (skippedNoAmount > 0) {
       warnings.push(t('warn.profile.noAmount', { n: skippedNoAmount }))

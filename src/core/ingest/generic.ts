@@ -14,7 +14,7 @@
  * 不用「商户名像美团」这种猜测。
  */
 
-import { findHeader, APP_ALIASES } from './columns'
+import { findHeader, APP_ALIASES, stripNonUniqueId } from './columns'
 import { normalizeDateText, looksLatin, resolveDayOrder } from './dates'
 import { normalizeFlowWord } from './direction-words'
 import { excelSerialToText, readRowSet } from './rows'
@@ -284,6 +284,10 @@ export class GenericParser implements Parser {
         rawText: cells.join(',').slice(0, 500),
       })
     }
+
+    // 卡号 / 账户号这类整列常量被误认成单号时，整批撤掉，避免同 dedupKey
+    // 把后续行全判成重复导入
+    stripNonUniqueId(records)
 
     if (records.length === 0 && failedRows.length > 0) {
       warnings.push(t('warn.generic.allRowsFailed', { n: failedRows.length }))
