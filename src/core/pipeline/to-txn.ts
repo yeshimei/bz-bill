@@ -394,6 +394,16 @@ export function rawToTxn(raw: RawRecord, source: SourceId, ctx: ToTxnContext): T
 }
 
 /**
+ * 从原始行取平台单号。坏行虽然归不成 Txn，但单号列通常还在；
+ * 消失检测要用它把坏行对应的已入库账目排除掉，不能误判成消失。
+ */
+export function externalIdOf(raw: RawRecord, source: SourceId): string | null {
+  const map = FIELD_MAPS[source] ?? CANONICAL_FIELDS
+  const index = indexFields(raw.fields ?? {})
+  return optional(pick(index, map.externalId)) ?? null
+}
+
+/**
  * 诊断 `rawToTxn` 返回 null 的原因，只用于坏行提示。
  *
  * 判定顺序与 `rawToTxn` 保持一致：先时间、后金额；「列没映射上 / 值为空」

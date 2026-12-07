@@ -15,12 +15,12 @@ import { detectChanges } from '../change/detect'
 import { resolveAccount } from '../account/resolve'
 import { sniffSource } from '../ingest/sniff'
 import { matchTxns } from '../match'
-import { resolveFlowType } from '../normalize'
+import { buildDedupKey, resolveFlowType } from '../normalize'
 import { isRefundedStatus } from '../normalize/flow'
 import { merchantsMatch } from '../refund/pair'
 import { applyUserRules } from '../review/apply-rules'
 import { tierOf } from '../review'
-import { rawToTxn, txnFailureOf } from './to-txn'
+import { externalIdOf, rawToTxn, txnFailureOf } from './to-txn'
 import type { TxnFailure } from './to-txn'
 
 import type { ClassifyResult } from '../classify'
@@ -493,6 +493,7 @@ async function detectDisappeared(
   txns: Txn[],
   batchId: string,
   now: string,
+  failedDedupKeys: ReadonlySet<string>,
 ): Promise<ChangeRecord[]> {
   const sources = new Set(txns.map((txn) => txn.sourceRef.source))
   if (sources.size !== 1) return []
@@ -508,6 +509,9 @@ async function detectDisappeared(
     if (txn.dedupKey !== '') seen.add(`k:${txn.dedupKey}`)
     if (txn.fingerprint !== '') seen.add(`f:${txn.fingerprint}`)
   }
+  // 解析失败的坏行也带着原单号：它对应的已入库账目只是这一轮没归一化出来，
+  // 不是平台消失了，不能判 disappeared（否则用户点删除会删掉真账，P2-27）。
+  for (const dedupKey of failedDedupKeys) seen.add(`k:${dedupKey}`)
 
   const entries = await repo.listEntries({
     from: period.from,
@@ -687,8 +691,18 @@ export async function importRecords(
     if (entry !== null) matched.set(txn.id, entry)
   }
   const changes = detectChanges(txns, matched, batchId, createdAt)
+  // 坏行的单号也要纳入「本批已覆盖」集合：坏行归不成 Txn，消失检测看不到它，
+  // 不排除会把库里对应的真账误判成消失（P2-27）。
+  const failedDedupKeys = new Set<string>()
+  for (let index = 0; index < records.length; index += 1) {
+    const raw = records[index]!
+    if (!failed.has(raw.rowNo)) continue
+    const source = sources[index]!
+    const dedupKey = buildDedupKey(source, externalIdOf(raw, source))
+    if (dedupKey !== null) failedDedupKeys.add(dedupKey)
+  }
   // 消失：本次导出区间完整覆盖、来源相同，却没出现在本批次（design §8.5）
-  changes.push(...(await detectDisappeared(repo, txns, batchId, createdAt)))
+  changes.push(...(await detectDisappeared(repo, txns, batchId, createdAt, failedDedupKeys)))
 
   // 同单号但金额/方向对不上：平台改了单，或者两份文件互相打架。
   // 这类 txn 标 conflict 进红区——红区是唯一「必须展开确认」的档，

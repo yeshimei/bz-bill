@@ -214,6 +214,24 @@ describe('P2-16 消失的账目', () => {
 
     expect((result.changes ?? []).filter((c) => c.kind === 'disappeared')).toHaveLength(0)
   })
+
+  it('P2-27：解析失败的坏行对应的已入库账目不判 disappeared', async () => {
+    const repo = new MemoryRepo()
+    await repo.appendEntries([
+      entry({ id: 'e_bad', date: '2026-03-01', dedupKey: 'wechat|wx-bad', fingerprint: 'fp-bad' }),
+    ])
+
+    // 坏行带着原单号 wx-bad，但日期解析不出来，归不进 txns；
+    // 旧逻辑只看成功归一化的 txn，会把库里那笔真账误判成消失。
+    const result = await importRaw(repo, [
+      raw(1, '2026-03-01 09:00:00', '10.00', 'wx-a'),
+      raw(2, 'not-a-date', '10.00', 'wx-bad'),
+    ])
+
+    expect(result.failedRows).toContain(2)
+    const gone = (result.changes ?? []).filter((change) => change.kind === 'disappeared')
+    expect(gone).toHaveLength(0)
+  })
 })
 
 describe('P2-23 批量改分类', () => {
