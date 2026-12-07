@@ -234,15 +234,16 @@ const WECHAT_PERSONAL_TRADE_TYPES: readonly string[] = [
  * 例外：`收入` 且状态含「退款」的是退款入账（真实样本里「拼多多平台商户-退款」
  * 商户单号就是 `/`，但那是平台把钱退回来），不能当个人转账。
  *
- * 但「转账-退款」是反例：它冲销的是一笔**本来就不计收支**的转账，
- * 按退款入账留下来就凭空多出一笔收入。所以以「转账」开头的交易类型
- * 在例外判定**之前**直接返回 true。
+ * 但「转账-退款」「微信红包-退款」是反例：它们冲销的是一笔**本来就不计收支**
+ * 的转账 / 红包，按退款入账留下来就凭空多出一笔收入。所以以「转账」「微信红包」
+ * 开头的交易类型在例外判定**之前**直接返回 true。
  */
 function isWechatPersonalTransfer(tradeType: string, flowRaw: string, status: string): boolean {
   const type = toHalfWidth(tradeType).trim()
 
-  // 「转账」「转账-退款」都属于转账类：钱怎么来回都不进收支统计
+  // 「转账」「转账-退款」「微信红包-退款」都属于个人往来：钱怎么来回都不进收支统计
   if (type === '转账' || type.startsWith('转账-')) return true
+  if (type === '微信红包' || type.startsWith('微信红包-')) return true
 
   // 精确相等不够：真实账单里红包写作「微信红包（单发）」「微信红包（群红包）」，
   // 全在括号里，`includes` 精确匹配永远不命中，那几笔会被当成真实收支。

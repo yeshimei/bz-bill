@@ -140,6 +140,19 @@ describe('P2-25 微信红包（单发）', () => {
   })
 })
 
+describe('P2-25 微信红包-退款', () => {
+  it('红包退款冲销的是一笔个人转账，仍归 transfer，不按退款入账算收入', async () => {
+    const repo = new MemoryRepo()
+    const record = raw(2, '2026-03-03 12:00:00', '88.00', 'wx-red-refund')
+    record.fields['交易类型'] = '微信红包-退款'
+    record.fields['交易对方'] = '某某'
+    record.fields['收/支'] = '收入'
+    record.fields['当前状态'] = '退款成功'
+    const result = await importRaw(repo, [record])
+    expect(result.txns[0]?.flowType).toBe('transfer')
+  })
+})
+
 describe('P2-20 退款不超额冲销', () => {
   it('两笔退款之和超过原支出时只配一笔', () => {
     const pairs = pairRefunds([
