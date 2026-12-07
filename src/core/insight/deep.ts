@@ -7,9 +7,14 @@
  *
  * 所有金额仍是整数分。所有「日均」都用自然日算，不用「有支出的日子」——
  * 后者会让月中某天没花钱反而把日巴拉高，外推时严重失真。
+ *
+ * 多币种：入口统一经 `baseCentsOf` 折成本位币分，未折算的外币整条剔除。
+ * 八个维度必须和基础卡片同一口径，否则上方排除外币、下方按 1:1 加进来，
+ * 两套数字对不上。
  */
 
 import { t } from '../../i18n/strings'
+import { baseCentsOf } from '../ledger/currency'
 import { centsToYuan } from '../normalize/money'
 import { localDateString } from '../util/local-date'
 
@@ -148,6 +153,27 @@ export interface DeepInsight {
 
 function todayIso(): string {
   return localDateString()
+}
+
+/** 每条账的金额统一成本位币分；外币没有可用汇率的整条丢掉，不参与任何维度 */
+function toBaseEntries(entries: Entry[]): Entry[] {
+  const result: Entry[] = []
+  for (const entry of entries) {
+    const cents = baseCentsOf(entry)
+    if (cents === null) continue
+    result.push(
+      cents === entry.amountCents
+        ? entry
+        : {
+            ...entry,
+            amountCents: cents,
+            currency: undefined,
+            originalAmountCents: undefined,
+            fxRate: undefined,
+          },
+    )
+  }
+  return result
 }
 
 function daysInMonth(year: number, monthIndex: number): number {
@@ -766,8 +792,9 @@ function buildExtraAnomalies(
 
 export function analyzeDeep(entries: Entry[], opts: DeepOptions = {}): DeepInsight {
   const now = (opts.now ?? todayIso()).slice(0, 10)
+  const base = toBaseEntries(entries)
   // 区间只影响「分布类」的块；预测与发薪日窗口永远看 now 所在月
-  const scoped = entries.filter(
+  const scoped = base.filter(
     (entry) =>
       (opts.from === undefined || entry.date >= opts.from) &&
       (opts.to === undefined || entry.date <= opts.to),
@@ -775,17 +802,17 @@ export function analyzeDeep(entries: Entry[], opts: DeepOptions = {}): DeepInsig
   // 商户深度的「本期」不越过今天：切到「今年」时不能拿 12 月去比 11 月
   const anchor = opts.to !== undefined && opts.to < now ? opts.to : now
   const aging = buildAging(scoped, now)
-  const rhythm = buildRhythm(entries, scoped, now, opts.payday)
+  const rhythm = buildRhythm(base, scoped, now, opts.payday)
 
   return {
-    forecast: buildForecast(entries, now),
+    forecast: buildForecast(base, now),
     structure: buildStructure(scoped),
     rhythm,
-    merchantDepth: buildMerchantDepth(entries, anchor),
+    merchantDepth: buildMerchantDepth(base, anchor),
     concentration: buildConcentration(scoped),
     aging,
-    heatmap: buildHeatmap(entries, now),
-    drift: buildDrift(entries, opts.from, opts.to),
-    extraAnomalies: buildExtraAnomalies(entries, scoped, now, rhythm.payday, aging),
+    heatmap: buildHeatmap(base, now),
+    drift: buildDrift(base, opts.from, opts.to),
+    extraAnomalies: buildExtraAnomalies(base, scoped, now, rhythm.payday, aging),
   }
 }

@@ -7,6 +7,7 @@
 
 import { customSourceName } from '../ingest/source-names'
 import { t, type MsgKey } from '../../i18n/strings'
+import { baseCentsOf } from '../ledger/currency'
 import type { BuiltinSourceId, Entry, FlowType, SourceId } from '../model/types'
 
 const SOURCE_KEYS: Record<BuiltinSourceId, MsgKey> = {
@@ -151,6 +152,7 @@ export interface PeriodTotals {
  * 统计一个周期内的收支。
  *
  * `isStatement` 是信用卡/花呗汇总单，按契约不参与消费统计，否则会和明细重复计算。
+ * 金额统一走 `baseCentsOf`：外币未填汇率的整笔跳过，与分析页同一口径。
  */
 export function totalsOf(entries: Entry[]): PeriodTotals {
   let expense = 0
@@ -159,15 +161,17 @@ export function totalsOf(entries: Entry[]): PeriodTotals {
 
   for (const entry of entries) {
     if (entry.isStatement === true) continue
+    const cents = baseCentsOf(entry)
+    if (cents === null) continue
     switch (entry.flowType) {
       case 'expense':
-        expense += entry.amountCents
+        expense += cents
         break
       case 'income':
-        income += entry.amountCents
+        income += cents
         break
       case 'refund':
-        refund += entry.amountCents
+        refund += cents
         break
       case 'transfer':
         break

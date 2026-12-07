@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 
 import { fromJson, toCsv, toJson, toMarkdown } from '../src/core/export'
 import type { JsonExportMeta } from '../src/core/export'
+import { formatCents } from '../src/core/export/format'
+import { summarizeEntries } from '../src/core/insight/summary'
 import type { Entry } from '../src/core/model/types'
 
 // ============================================================
@@ -401,5 +403,85 @@ describe('空数组输入', () => {
 
   it('CSV 只有 BOM 和表头', () => {
     expect(toCsv([])).toBe('\uFEFF日期,金额,收支,分类,商户,账户,来源,备注\n')
+  })
+})
+
+// ============================================================
+// 多币种：合计只算折算后的本位币
+// ============================================================
+
+describe('多币种合计', () => {
+  const usdExpense = entry({
+    id: 'usd_expense',
+    occurredAt: '2026-03-06T12:30:00+08:00',
+    date: '2026-03-06',
+    amountCents: 5_000,
+    currency: 'USD',
+    originalAmountCents: 5_000,
+  })
+  const usdIncome = entry({
+    id: 'usd_income',
+    occurredAt: '2026-03-07T09:00:00+08:00',
+    date: '2026-03-07',
+    amountCents: 3_000,
+    direction: 'in',
+    flowType: 'income',
+    merchant: '海外公司',
+    merchantKey: '海外公司',
+    categoryId: 'cat_salary',
+    currency: 'USD',
+    originalAmountCents: 3_000,
+  })
+  const usdRefund = entry({
+    id: 'usd_refund',
+    occurredAt: '2026-03-08T18:00:00+08:00',
+    date: '2026-03-08',
+    amountCents: 1_000,
+    direction: 'in',
+    flowType: 'refund',
+    currency: 'USD',
+    originalAmountCents: 1_000,
+  })
+
+  it('没有汇率的外币不进合计，与分析页 summary 一致', () => {
+    const entries: Entry[] = [marchExpense, marchIncome, marchRefund, usdExpense, usdIncome, usdRefund]
+    const content = fileAt(
+      toMarkdown(entries, { monthFiles: false, categoryNameMap, accountNameMap }),
+      '账单.md',
+    )
+
+    expect(subtotalOf(content, '支出合计')).toBe('128.00')
+    expect(subtotalOf(content, '收入合计')).toBe('100.00')
+    expect(subtotalOf(content, '退款合计')).toBe('20.00')
+    expect(subtotalOf(content, '净支出')).toBe('108.00')
+
+    const summary = summarizeEntries(entries)
+    expect(subtotalOf(content, '支出合计')).toBe(formatCents(summary.expenseCents))
+    expect(subtotalOf(content, '收入合计')).toBe(formatCents(summary.incomeCents))
+    expect(subtotalOf(content, '退款合计')).toBe(formatCents(summary.refundCents))
+    expect(subtotalOf(content, '净支出')).toBe(formatCents(summary.netExpenseCents))
+  })
+
+  it('有汇率的外币按折算值进合计', () => {
+    const withRate = (item: Entry): Entry => ({ ...item, fxRate: 7.2 })
+    const entries: Entry[] = [
+      marchExpense,
+      marchIncome,
+      marchRefund,
+      withRate(usdExpense),
+      withRate(usdIncome),
+      withRate(usdRefund),
+    ]
+    const content = fileAt(
+      toMarkdown(entries, { monthFiles: false, categoryNameMap, accountNameMap }),
+      '账单.md',
+    )
+
+    // 支出 128 + 50 × 7.2 = 488；收入 100 + 30 × 7.2 = 316；
+    // 退款 20 + 10 × 7.2 = 92；净支出 488 − 92 = 396
+    expect(subtotalOf(content, '支出合计')).toBe('488.00')
+    expect(subtotalOf(content, '收入合计')).toBe('316.00')
+    expect(subtotalOf(content, '退款合计')).toBe('92.00')
+    expect(subtotalOf(content, '净支出')).toBe('396.00')
   })
 })

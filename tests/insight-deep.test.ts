@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
+import { setCurrency } from '../src/core/ledger/currency'
 import { analyzeDeep } from '../src/core/insight/deep'
 
 import type { Entry, FlowType } from '../src/core/model/types'
+
+afterEach(() => {
+  setCurrency('CNY')
+})
 
 const NOW = '2026-03-10'
 
@@ -488,5 +493,55 @@ describe('额外异常', () => {
       entry('2026-03-04', 4_000, 'expense', '午餐'),
     ]
     expect(kinds(entries)).toEqual([])
+  })
+})
+
+// ============================================================
+// 多币种：未折算外币不进任何维度，有汇率按折算值进
+// ============================================================
+
+describe('多币种口径', () => {
+  it('没有汇率的外币不出现在任何维度', () => {
+    const base: Entry[] = [
+      entry('2026-02-10', 10_000, 'expense', '星巴克'),
+      entry('2026-02-20', 20_000, 'expense', '盒马鲜生', 'cat_daily'),
+      entry('2026-03-02', 30_000, 'expense', '星巴克'),
+      entry('2026-03-05', 5_000, 'refund', '星巴克'),
+      entry('2026-03-10', 800_000, 'income', '公司', 'cat_income_salary'),
+    ]
+    const usdWithoutRate: Entry = {
+      ...entry('2026-03-04', 99_000, 'expense', '美元商户', 'cat_travel'),
+      currency: 'USD',
+      originalAmountCents: 99_000,
+    }
+
+    const withUsd = analyzeDeep([...base, usdWithoutRate], { now: NOW })
+    const withoutUsd = analyzeDeep(base, { now: NOW })
+    expect(withUsd).toEqual(withoutUsd)
+  })
+
+  it('有汇率的外币按折算值进入预测、结构、节律、商户与热力图', () => {
+    const entries: Entry[] = [
+      entry('2026-03-02', 10_000, 'expense', '人民币商户'),
+      {
+        ...entry('2026-03-03', 10_000, 'expense', '美元商户', 'cat_travel'),
+        currency: 'USD',
+        originalAmountCents: 10_000,
+        fxRate: 7.2,
+      },
+    ]
+
+    const deep = analyzeDeep(entries, { now: NOW })
+
+    // 100 元 + 100 美元 × 7.2 = 820 元
+    expect(deep.forecast?.spentCents).toBe(82_000)
+    expect(deep.structure.count).toBe(2)
+    expect(deep.structure.meanCents).toBe(41_000)
+    expect(deep.rhythm.byWeekday[1]).toBe(72_000)
+    expect(deep.heatmap.cells.find((cell) => cell.date === '2026-03-03')?.cents).toBe(72_000)
+
+    const usdItem = deep.merchantDepth.find((item) => item.merchantKey === '美元商户')
+    expect(usdItem?.totalCents).toBe(72_000)
+    expect(usdItem?.avgCents).toBe(72_000)
   })
 })

@@ -52,6 +52,11 @@ describe('baseCentsOf', () => {
     expect(baseCentsOf({ amountCents: 1234, currency: 'USD' })).toBeNull()
   })
 
+  it('外币有汇率 → 折算成本位币分，四舍五入到分', () => {
+    // 12.34 美元 × 7.2 = 88.848 元 → 8885 分
+    expect(baseCentsOf({ amountCents: 1234, currency: 'USD', fxRate: 7.2 })).toBe(8885)
+  })
+
   it('切了本位币后，原来的外币变成可汇总', () => {
     setCurrency('USD')
     expect(baseCentsOf({ amountCents: 1234, currency: 'USD' })).toBe(1234)

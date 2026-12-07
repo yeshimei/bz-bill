@@ -80,10 +80,20 @@ export function currencyUnit(code?: string): string {
 /**
  * 参与本位币汇总的金额。
  *
- * 外币且没有折算汇率的账返回 null——调用方跳过它，而不是按 1:1 混进总额。
+ * - 本位币 / 没标币种 → 原金额；
+ * - 外币且填了汇率 → 按 `amountCents × fxRate` 折算，四舍五入到分；
+ * - 外币且没有可用汇率 → null，调用方跳过它，而不是按 1:1 混进总额。
+ *
  * 这条口径让「导入了一笔美元」不会悄悄把人民币总额拉高 7 倍。
  */
-export function baseCentsOf(entry: { amountCents: number; currency?: string }): number | null {
+export function baseCentsOf(entry: {
+  amountCents: number
+  currency?: string
+  fxRate?: number
+}): number | null {
   if (entry.currency === undefined || entry.currency === '') return entry.amountCents
-  return entry.currency === current ? entry.amountCents : null
+  if (entry.currency === current) return entry.amountCents
+  const rate = entry.fxRate
+  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) return null
+  return Math.round(entry.amountCents * rate)
 }
