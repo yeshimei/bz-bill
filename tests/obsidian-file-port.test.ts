@@ -166,6 +166,51 @@ describe('remove', () => {
 })
 
 // ============================================================
+// rename
+// ============================================================
+
+class FailingRenameAdapter extends FakeDataAdapter {
+  failRename = false
+
+  async rename(from: string, to: string): Promise<void> {
+    if (this.failRename) throw new Error('rename 不支持覆盖')
+    const content = this.files.get(from)
+    if (content === undefined) throw new Error(`不能改名不存在的文件：${from}`)
+    this.files.delete(from)
+    this.files.set(to, content)
+  }
+}
+
+describe('rename', () => {
+  it('改名成功：源文件移到目标，旧目标被覆盖', async () => {
+    const adapter = new FailingRenameAdapter()
+    adapter.dirs.add('store')
+    adapter.files.set('store/a.tmp', '新内容')
+    adapter.files.set('store/a.jsonl', '旧内容')
+    const port = new ObsidianFilePort(asDataAdapter(adapter))
+
+    await port.rename('store/a.tmp', 'store/a.jsonl')
+
+    expect(adapter.files.has('store/a.tmp')).toBe(false)
+    expect(adapter.files.get('store/a.jsonl')).toBe('新内容')
+  })
+
+  // P2-41：旧实现 rename 失败后先删正片再重试，重试再失败就只剩 .tmp——
+  // 正片已经删掉。失败时绝不动目标文件，退回由上层的 .bak 备份兜底。
+  it('rename 失败时不删目标：原文件原样留在原处', async () => {
+    const adapter = new FailingRenameAdapter()
+    adapter.dirs.add('store')
+    adapter.files.set('store/a.jsonl', '旧内容')
+    adapter.failRename = true
+    const port = new ObsidianFilePort(asDataAdapter(adapter))
+
+    await expect(port.rename('store/a.tmp', 'store/a.jsonl')).rejects.toThrow('rename 不支持覆盖')
+
+    expect(adapter.files.get('store/a.jsonl')).toBe('旧内容')
+  })
+})
+
+// ============================================================
 // writeText
 // ============================================================
 

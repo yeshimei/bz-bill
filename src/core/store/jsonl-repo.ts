@@ -269,15 +269,22 @@ export class JsonlRepo implements Repo {
    * 先写 `.tmp` 再换名：直接 writeText 覆盖时如果中途崩溃 / 被杀进程，
    * 整月分片会变成半截文件，那个月的账目全部读不出来。换名是原子操作，
    * 要么是旧内容、要么是新内容。适配器没实现 rename 时退化成直接写。
-   */
-  /**
-   * 原子覆盖写：先写 .tmp 再换名。适配器没实现 rename 时退化成直接覆盖。
-   * rename 失败清理临时文件后把错误抛出去，绝不静默降级——那会截断文件。
+   *
+   * 有旧片时先挪到 `.bak` 再换入新片；换新失败从 `.bak` 整体退回旧内容，
+   * 绝不先删正片再重试——重试再失败就只剩半截临时文件。rename 失败清理
+   * 临时文件后把错误抛出去，绝不静默降级——那会截断文件。
    */
   private async writeAtomicText(path: string, content: string): Promise<void> {
-    if (this.port.rename !== undefined) {
-      const tmp = `${path}.tmp`
-      await this.port.writeText(tmp, content)
+    if (this.port.rename === undefined) {
+      await this.port.writeText(path, content)
+      return
+    }
+    const tmp = `${path}.tmp`
+    const bak = `${path}.bak`
+    await this.port.writeText(tmp, content)
+
+    // 没有旧片：直接把新片换上去，失败清掉 .tmp。
+    if (!(await this.port.exists(path))) {
       try {
         await this.port.rename(tmp, path)
         return
@@ -286,7 +293,22 @@ export class JsonlRepo implements Repo {
         throw error
       }
     }
-    await this.port.writeText(path, content)
+
+    await this.port.remove(bak).catch(() => undefined)
+    try {
+      await this.port.rename(path, bak)
+    } catch (error) {
+      await this.port.remove(tmp).catch(() => undefined)
+      throw error
+    }
+    try {
+      await this.port.rename(tmp, path)
+    } catch (error) {
+      await this.port.rename(bak, path).catch(() => undefined)
+      await this.port.remove(tmp).catch(() => undefined)
+      throw error
+    }
+    await this.port.remove(bak).catch(() => undefined)
   }
 
   private async writeShard(shard: string, entries: Entry[]): Promise<void> {

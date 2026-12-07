@@ -736,3 +736,75 @@ describe('JsonlRepo 文件布局与持久化', () => {
     expect(await repo.listBatches()).toHaveLength(1)
   })
 })
+
+// ============================================================
+// 原子写 .bak 兜底（P2-41）
+// ============================================================
+
+describe('JsonlRepo 原子写 .bak 兜底', () => {
+  class RenameProbePort extends NodeFilePort {
+    readonly renameCalls: Array<{ from: string; to: string }> = []
+    failOn: (call: number) => boolean = () => false
+
+    override async rename(from: string, to: string): Promise<void> {
+      this.renameCalls.push({ from, to })
+      if (this.failOn(this.renameCalls.length)) throw new Error('rename 失败')
+      await super.rename(from, to)
+    }
+  }
+
+  async function setup(): Promise<{ root: string; repo: JsonlRepo; port: RenameProbePort }> {
+    const base = await getTmpBase()
+    tmpCase += 1
+    const root = join(base, `atomic-${tmpCase}`)
+    await mkdir(root, { recursive: true })
+    const port = new RenameProbePort()
+    return { root, repo: new JsonlRepo(root, port), port }
+  }
+
+  async function exists(path: string): Promise<boolean> {
+    try {
+      await access(path)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  it('换新片那一步失败后从 .bak 退回：旧账目原样可读，不留 .tmp/.bak', async () => {
+    const { root, repo, port } = await setup()
+    const entry = makeEntry({ note: '旧备注' })
+    await repo.appendEntries([entry])
+
+    // 第 1 次：旧片 → .bak；第 2 次：.tmp → 正片（失败）；第 3 次：.bak → 正片（退回）。
+    port.failOn = (call) => call === 2
+
+    await expect(repo.updateEntry(entry.id, { note: '新备注' })).rejects.toThrow('rename 失败')
+
+    const shardFile = join(root, 'txns', '2026-03.jsonl')
+    const shard = (await readFile(shardFile, 'utf8').catch(() => '')) ?? ''
+    expect(shard).toContain('旧备注')
+    expect(shard).not.toContain('新备注')
+    expect(await exists(join(root, 'txns', '2026-03.jsonl.tmp'))).toBe(false)
+    expect(await exists(join(root, 'txns', '2026-03.jsonl.bak'))).toBe(false)
+    // 退回动作确实发生过：.bak 被换回正片。
+    expect(
+      port.renameCalls.some((c) => c.from.endsWith('.bak') && c.to.endsWith('2026-03.jsonl')),
+    ).toBe(true)
+  })
+
+  it('旧片挪 .bak 这一步就失败：正片没被动过，临时文件清掉', async () => {
+    const { root, repo, port } = await setup()
+    const entry = makeEntry({ note: '旧备注' })
+    await repo.appendEntries([entry])
+    port.failOn = () => true
+
+    await expect(repo.updateEntry(entry.id, { note: '新备注' })).rejects.toThrow('rename 失败')
+
+    const shardFile = join(root, 'txns', '2026-03.jsonl')
+    const shard = (await readFile(shardFile, 'utf8').catch(() => '')) ?? ''
+    expect(shard).toContain('旧备注')
+    expect(await exists(join(root, 'txns', '2026-03.jsonl.tmp'))).toBe(false)
+    expect(await exists(join(root, 'txns', '2026-03.jsonl.bak'))).toBe(false)
+  })
+})
