@@ -97,7 +97,8 @@ function monthLabels(months: { month: string }[]): string[] {
 
 function buildMonths(spec: ChartSpec, summary: InsightSummary): ChartPayload | null {
   const items = summary.months.slice(-limitOf(spec))
-  if (items.length === 0) return null
+  // design §22：少于 2 个月不出图——单点折线比没有图更误导，看不出走势
+  if (items.length < 2) return null
 
   return {
     kind: 'months',

@@ -201,6 +201,14 @@ describe('buildChartPayload', () => {
     expect(buildChartPayload({ kind: 'months' }, summary())).toBeNull()
   })
 
+  it('months 只有一个月时不出图：单点折线没有走势可言（design §22）', () => {
+    const payload = buildChartPayload(
+      { kind: 'months' },
+      summary({ months: [month('2026-03', 100_000)] }),
+    )
+    expect(payload).toBeNull()
+  })
+
   it('merchants：取前 N，空商户名兜底', () => {
     const payload = buildChartPayload(
       { kind: 'merchants', limit: 2 },
