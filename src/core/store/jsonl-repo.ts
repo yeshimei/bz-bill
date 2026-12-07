@@ -164,6 +164,15 @@ export class JsonlRepo implements Repo {
    */
   private allEntriesCache: Entry[] | null = null
 
+  /**
+   * 分片条目缓存。
+   *
+   * 整批提交时逐笔查库（findByDedupKey / findByFingerprint → getEntry），
+   * 旧实现每笔都重读整月分片；同一批命中同一月份时，分片解析结果留内存。
+   * 写操作后置空对应分片，下次读时重建。
+   */
+  private shardEntryCache = new Map<string, Entry[]>()
+
   constructor(rootPath: string, port: FilePort) {
     this.root = normalizeRoot(rootPath)
     this.port = port
@@ -232,6 +241,7 @@ export class JsonlRepo implements Repo {
     this.fingerprintEntries.clear()
     this.indexPromise = null
     this.allEntriesCache = null
+    this.shardEntryCache.clear()
     // manifest 结论也一起清：恢复后的账本可能是旧版本，不能把恢复前的
     // 「这份账本比我新」标记带过去，否则界面会一直弹升级提示。
     this.newerStore = false
@@ -246,9 +256,13 @@ export class JsonlRepo implements Repo {
   }
 
   private async readShard(shard: string): Promise<Entry[]> {
-    return parseJsonLines<Entry>(await this.port.readText(this.shardPath(shard)), () => {
+    const cached = this.shardEntryCache.get(shard)
+    if (cached !== undefined) return cached
+    const entries = parseJsonLines<Entry>(await this.port.readText(this.shardPath(shard)), () => {
       this.badLines += 1
     })
+    this.shardEntryCache.set(shard, entries)
+    return entries
   }
 
   /**
@@ -313,6 +327,7 @@ export class JsonlRepo implements Repo {
 
   private async writeShard(shard: string, entries: Entry[]): Promise<void> {
     const path = this.shardPath(shard)
+    this.shardEntryCache.delete(shard)
     if (entries.length === 0) {
       await this.port.remove(path)
       return
@@ -670,6 +685,7 @@ export class JsonlRepo implements Repo {
 
     await this.port.mkdirp(this.txnsDir())
     for (const [shard, list] of byShard) {
+      this.shardEntryCache.delete(shard)
       await this.port.appendText(
         this.shardPath(shard),
         list.map((entry) => toJsonLine(entry)).join(''),
@@ -756,6 +772,7 @@ export class JsonlRepo implements Repo {
       // 先写新分片、再删旧分片：反过来的话中途崩溃会让这笔账直接消失；
       // 顺序反过来最多是短期重复，比丢账好。
       await this.port.mkdirp(this.txnsDir())
+      this.shardEntryCache.delete(nextShard)
       await this.port.appendText(this.shardPath(nextShard), toJsonLine(next))
       entries.splice(index, 1)
       await this.writeShard(shard, entries)

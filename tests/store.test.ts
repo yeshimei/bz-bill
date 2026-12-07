@@ -821,3 +821,46 @@ describe('JsonlRepo 原子写 .bak 兜底', () => {
     expect(await exists(join(root, 'txns', '2026-03.jsonl.bak'))).toBe(false)
   })
 })
+
+// ============================================================
+// 逐笔查库不重读整月分片（P2-30）
+// ============================================================
+
+describe('JsonlRepo 分片条目缓存', () => {
+  class CountingPort extends NodeFilePort {
+    readonly reads = new Map<string, number>()
+
+    override async readText(path: string): Promise<string | null> {
+      this.reads.set(path, (this.reads.get(path) ?? 0) + 1)
+      return super.readText(path)
+    }
+  }
+
+  it('同一批逐笔命中同一月份分片，分片只从盘上读一次', async () => {
+    const base = await getTmpBase()
+    tmpCase += 1
+    const root = join(base, `shard-cache-${tmpCase}`)
+    await mkdir(root, { recursive: true })
+    const port = new CountingPort()
+    const repo = new JsonlRepo(root, port)
+
+    const existing = makeEntry({ dedupKey: 'dup-key-1', fingerprint: 'fp-dup-1' })
+    await repo.appendEntries([existing])
+
+    port.reads.clear()
+
+    for (let i = 0; i < 5; i += 1) {
+      const hit = await repo.findByDedupKey('dup-key-1')
+      expect(hit?.id).toBe(existing.id)
+    }
+    for (let i = 0; i < 5; i += 1) {
+      const hit = await repo.findByFingerprint('fp-dup-1')
+      expect(hit?.id).toBe(existing.id)
+    }
+
+    const shardReads = [...port.reads.entries()]
+      .filter(([p]) => p.endsWith('2026-03.jsonl'))
+      .reduce((sum, [, n]) => sum + n, 0)
+    expect(shardReads).toBe(1)
+  })
+})
