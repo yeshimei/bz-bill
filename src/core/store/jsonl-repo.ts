@@ -232,6 +232,10 @@ export class JsonlRepo implements Repo {
     this.fingerprintEntries.clear()
     this.indexPromise = null
     this.allEntriesCache = null
+    // manifest 结论也一起清：恢复后的账本可能是旧版本，不能把恢复前的
+    // 「这份账本比我新」标记带过去，否则界面会一直弹升级提示。
+    this.newerStore = false
+    this.manifestPromise = null
   }
 
   // -------- 分片读取 --------

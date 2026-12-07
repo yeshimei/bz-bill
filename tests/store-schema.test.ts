@@ -93,4 +93,24 @@ describe('仓库落盘时写 manifest', () => {
     await expect(access(join(root, 'manifest.json'))).resolves.toBeUndefined()
     expect(repo.storeIsNewer()).toBe(false)
   })
+
+  it('reset() 清掉 manifest 新旧标记：恢复备份后不再残留旧版本防护', async () => {
+    const { root, repo } = await makeRepo()
+    await writeFile(
+      join(root, 'manifest.json'),
+      formatManifest({ app: 'bz-bill', schema: STORE_SCHEMA + 1, updatedAt: 1 }),
+      'utf8',
+    )
+    await repo.putCategories([])
+    expect(repo.storeIsNewer()).toBe(true)
+
+    // 恢复备份会调 reset()：内存里的「账本比我新」标记必须一起清掉，
+    // 否则恢复成旧账本后界面还弹着「建议升级」。
+    repo.reset()
+    expect(repo.storeIsNewer()).toBe(false)
+
+    // manifestPromise 也要重置：下次访问重新读盘，而不是沿用恢复前的缓存结论。
+    await repo.putCategories([])
+    expect(repo.storeIsNewer()).toBe(true)
+  })
 })
