@@ -41,6 +41,7 @@ import {
   type ImportResult,
 } from './core/pipeline/index'
 import { JsonlRepo } from './core/store/jsonl-repo'
+import { clearLedger, type ClearLedgerResult } from './core/store/clear-ledger'
 import type { CommitResult } from './core/pipeline/commit'
 import type { Category, RawRecord, SourceId } from './core/model/types'
 import type { VisionImage } from './core/ai/index'
@@ -60,7 +61,7 @@ import { ObsidianInbox } from './platform/obsidian-inbox'
 import { nextRowBase } from './platform/import-rows'
 import { migrateLegacyStore } from './platform/store-migration'
 import { AttachmentStore } from './platform/obsidian-attachments'
-import { removeAuxFile } from './platform/aux-cleanup'
+import { AuxCleaner, removeAuxFile } from './platform/aux-cleanup'
 import { BackupStore } from './platform/obsidian-backup'
 import type { BackupResult, RestoreResult } from './platform/obsidian-backup'
 import { hostLanguageCode, initLocale } from './i18n/index'
@@ -663,6 +664,21 @@ export default class BzBillPlugin extends Plugin {
       // 落盘失败不影响当前会话，由调用方决定要不要提示
       return false
     }
+  }
+
+  /**
+   * 清空账本并连带收掉附件原图、AI 缓存、对话记录。
+   *
+   * 附属数据单项删不掉只在结果 `aux` 里标 false，不回滚账本清理；
+   * 上层据此提示用户重开插件后再清一次。
+   */
+  async clearAllData(): Promise<ClearLedgerResult> {
+    const cleaner = new AuxCleaner(this.app.vault.adapter, {
+      aiCache: this.aiCachePath(),
+      chatSessions: this.chatSessionsPath(),
+      attachments: this.attachmentDir(),
+    })
+    return clearLedger(this.repo, cleaner)
   }
 
   /** 读回待审核批次；兼容旧版单对象格式 */

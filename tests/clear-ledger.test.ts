@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 
 import type { ChangeRecord, Entry, ImportBatch, RawRecord, Txn } from '../src/core/model/types'
 import { JsonlRepo, MemoryRepo } from '../src/core/store'
-import { clearLedger } from '../src/core/store/clear-ledger'
+import { clearLedger, type AuxiliaryCleaner, type AuxReport } from '../src/core/store/clear-ledger'
 import { NodeFilePort } from './helpers/node-file-port'
 
 async function fileExists(path: string): Promise<boolean> {
@@ -141,6 +141,60 @@ describe('clearLedger', () => {
 
     const changes = await repo.listChanges()
     expect(changes.every((change) => change.state !== 'detected')).toBe(true)
+  })
+
+  function fakeCleaner(report: Partial<AuxReport> = {}): AuxiliaryCleaner & { calls: number } {
+    const state = { calls: 0 }
+    return {
+      get calls() {
+        return state.calls
+      },
+      async clearAuxiliary() {
+        state.calls += 1
+        return { aiCache: true, chat: true, attachments: true, ...report }
+      },
+    }
+  }
+
+  it('连带清附属数据：AI 缓存、对话记录、附件原图逐项上报，账本同时清空', async () => {
+    const repo = new MemoryRepo()
+    await repo.putBatch(makeBatch('b1'))
+    await repo.appendEntries([makeEntry('e1', 'b1')])
+    const aux = fakeCleaner()
+
+    const result = await clearLedger(repo, aux)
+
+    expect(aux.calls).toBe(1)
+    expect(result.aux).toEqual({ aiCache: true, chat: true, attachments: true })
+    expect(await repo.listEntries()).toEqual([])
+    expect(await repo.listBatches()).toEqual([])
+  })
+
+  it('附属数据部分失败：失败项报 false，账本照常清空，不抛错', async () => {
+    const repo = new MemoryRepo()
+    await repo.putBatch(makeBatch('b1'))
+    await repo.appendEntries([makeEntry('e1', 'b1')])
+    const aux = fakeCleaner({ attachments: false })
+
+    const result = await clearLedger(repo, aux)
+
+    expect(result.aux).toEqual({ aiCache: true, chat: true, attachments: false })
+    expect(await repo.listEntries()).toEqual([])
+  })
+
+  it('附属清理整体抛错时三项都报 false，账本照常清空', async () => {
+    const repo = new MemoryRepo()
+    await repo.appendEntries([makeEntry('e1', '')])
+    const broken: AuxiliaryCleaner = {
+      async clearAuxiliary() {
+        throw new Error('目录被占用')
+      },
+    }
+
+    const result = await clearLedger(repo, broken)
+
+    expect(result.aux).toEqual({ aiCache: false, chat: false, attachments: false })
+    expect(await repo.listEntries()).toEqual([])
   })
 })
 

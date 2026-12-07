@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { DataAdapter } from 'obsidian'
 
-import { removeAuxDir, removeAuxFile } from '../src/platform/aux-cleanup'
+import { removeAuxDir, removeAuxFile, AuxCleaner, type AuxPaths } from '../src/platform/aux-cleanup'
 
 import { FakeDataAdapter, asDataAdapter } from './helpers/fake-data-adapter'
 
@@ -79,6 +79,48 @@ describe('removeAuxDir', () => {
     const ok = await removeAuxDir(asDataAdapter(adapter), 'bz-bill/attachments')
 
     expect(ok).toBe(false)
+    expect(adapter.files.has('bz-bill/attachments/2026-03/abc.png')).toBe(true)
+  })
+})
+
+describe('AuxCleaner 连带清理', () => {
+  const paths: AuxPaths = {
+    aiCache: 'bz-bill/ai-cache.jsonl',
+    chatSessions: 'bz-bill/chat-sessions.json',
+    attachments: 'bz-bill/attachments',
+  }
+
+  it('清空后附件原图、AI 缓存、对话记录确实不存在', async () => {
+    const adapter = adapterWith({
+      'bz-bill/ai-cache.jsonl': '{"v":3}',
+      'bz-bill/chat-sessions.json': '[]',
+      'bz-bill/attachments/2026-03/abc.png': 'bin',
+      'bz-bill/attachments/2026-04/def.jpg': 'bin',
+    })
+
+    const report = await new AuxCleaner(asDataAdapter(adapter), paths).clearAuxiliary()
+
+    expect(report).toEqual({ aiCache: true, chat: true, attachments: true })
+    expect(await adapter.exists(paths.aiCache)).toBe(false)
+    expect(await adapter.exists(paths.chatSessions)).toBe(false)
+    expect(await adapter.exists(paths.attachments)).toBe(false)
+  })
+
+  it('附件目录删不掉时只报附件失败，缓存与对话记录照常清掉', async () => {
+    const adapter = adapterWith({
+      'bz-bill/ai-cache.jsonl': '{"v":3}',
+      'bz-bill/chat-sessions.json': '[]',
+      'bz-bill/attachments/2026-03/abc.png': 'bin',
+    })
+    adapter.rmdir = async () => {
+      throw new Error('目录被占用')
+    }
+
+    const report = await new AuxCleaner(asDataAdapter(adapter), paths).clearAuxiliary()
+
+    expect(report).toEqual({ aiCache: true, chat: true, attachments: false })
+    expect(adapter.files.has(paths.aiCache)).toBe(false)
+    expect(adapter.files.has(paths.chatSessions)).toBe(false)
     expect(adapter.files.has('bz-bill/attachments/2026-03/abc.png')).toBe(true)
   })
 })

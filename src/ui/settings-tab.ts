@@ -27,7 +27,6 @@ import {
 import { fetchProviderModels, testAiConnection } from '../platform/ai-service'
 import { resetReaderAiCache } from '../platform/reader-ai-share'
 import { computeAccountBalance } from '../core/account/balance'
-import { clearLedger } from '../core/store/clear-ledger'
 import { renderSourceList } from './settings-sources'
 import {
   HOME_ACTION_MODULE_IDS,
@@ -612,11 +611,15 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
             requireHint: t('settings.data.clear.inputHint', { word: plugin.manifest.id }),
           })
           if (!ok) return
-          // 整批清：只删 entries 会留下导入历史、原始账单与待审数据
-          const cleared = await clearLedger(plugin.repo)
+          // 整批清：只删 entries 会留下导入历史、原始账单与待审数据；
+          // 附件原图、AI 缓存、对话记录由连带清理一并收掉
+          const cleared = await plugin.clearAllData()
           plugin.pendingImports = []
           const cached = await plugin.persistImport()
           if (!cached) new Notice(t('settings.data.clear.pendingWarn'))
+          const auxFailed =
+            cleared.aux !== undefined && !Object.values(cleared.aux).every(Boolean)
+          if (auxFailed) new Notice(t('settings.data.clear.auxWarn'))
           new Notice(t('settings.data.clear.done', { n: cleared.entries }))
           renderSettings(container, plugin)
         })

@@ -245,6 +245,7 @@ export const ZH = {
   'settings.data.clear.confirm': '会删掉全部 {n} 笔账目和 {b} 个导入批次，连同原始账单、待审数据与去重索引。重新导入同一份账单可以正常写回，但此操作不可撤销。',
   'settings.data.clear.done': '已清空 {n} 笔，导入记录一并删除',
   'settings.data.clear.pendingWarn': '账本已清空，但待审缓存文件没删掉；重开插件后可能在审核页看到旧数据，建议再清一次。',
+  'settings.data.clear.auxWarn': '账本已清空，但部分附件原图 / AI 缓存 / 对话记录没删掉；重开插件后建议再清一次。',
   'settings.data.clear.inputHint': '输入 {word} 确认',
   'settings.data.migrated': '旧账本已搬到库根 bz-bill/storage（{n} 个文件）',
   'settings.data.migrateFail': '旧账本迁移失败，旧数据还在原处：{reason}',

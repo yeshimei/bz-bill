@@ -247,6 +247,7 @@ export const EN: Record<MsgKey, string> = {
   'settings.data.clear.confirm': 'Deletes all {n} entries and {b} import batches, together with their raw bills, pending data and dedup index. Importing the same bill again writes them back, but this cannot be undone.',
   'settings.data.clear.done': 'Cleared {n} entries and their import records',
   'settings.data.clear.pendingWarn': 'The ledger was cleared, but the pending cache file could not be deleted; old data may reappear in Review after a reload — run Clear again.',
+  'settings.data.clear.auxWarn': 'The ledger was cleared, but some attachments / AI cache / chat history could not be deleted; run Clear again after a reload.',
   'settings.data.clear.inputHint': 'Type {word} to confirm',
   'settings.data.migrated': 'Old ledger moved to bz-bill/storage ({n} files)',
   'settings.data.migrateFail': 'Could not move the old ledger; it is still in its original folder: {reason}',
