@@ -355,18 +355,21 @@ export class InsightPane extends Pane {
   private renderSubscriptions(page: HTMLElement, entries: Entry[]): void {
     // 基础版只列最近扣过的三条；高级版给完整清单（含下次扣款日）
     const limit = can('analysisDeep') ? 8 : 3
-    const items = detectSubscriptions(entries).slice(0, limit)
+    const all = detectSubscriptions(entries, { now: localDateString() })
+    // 过期订阅不收进待扣款清单：只标最后扣款日，不再报一个过去的「下次扣款」
+    const active = all.filter((item) => !item.expired).slice(0, limit)
+    const expired = all.filter((item) => item.expired)
     const block = section(page, {
       title: t('insight.sub.title'),
       hint: t('insight.sub.hint'),
     })
 
-    if (items.length === 0) {
+    if (all.length === 0) {
       block.createDiv({ cls: 'bz-muted', text: t('insight.sub.empty') })
       return
     }
 
-    for (const item of items) {
+    for (const item of active) {
       const row = block.createDiv({ cls: 'bz-sub' })
       row.createDiv({ cls: 'bz-sub-name', text: item.merchant })
       row.createDiv({
@@ -375,6 +378,20 @@ export class InsightPane extends Pane {
           cadence: cadenceLabel(item.cadence),
           amount: formatCents(item.avgCents),
           date: item.nextDate,
+          cur: currencyUnit(),
+        }),
+      })
+    }
+
+    for (const item of expired) {
+      const row = block.createDiv({ cls: 'bz-sub' })
+      row.createDiv({ cls: 'bz-sub-name', text: item.merchant })
+      row.createDiv({
+        cls: 'bz-sub-meta',
+        text: t('insight.sub.expiredMeta', {
+          cadence: cadenceLabel(item.cadence),
+          amount: formatCents(item.avgCents),
+          date: item.lastDate,
           cur: currencyUnit(),
         }),
       })

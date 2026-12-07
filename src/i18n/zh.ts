@@ -579,6 +579,7 @@ export const ZH = {
   'insight.sub.hint': '同商户、固定间隔、金额波动 ≤10%',
   'insight.sub.empty': '这段时间没发现规律性扣款',
   'insight.sub.meta': '{cadence} · {amount} {cur} · 下次 {date}',
+  'insight.sub.expiredMeta': '已过期 · {cadence} · {amount} {cur} · 最后扣款 {date}',
   'insight.anomaly.title': '值得注意',
   'insight.anomaly.hint': '{n} 条 · 按影响排序',
   'insight.anomaly.empty': '这段时间没有发现异常',

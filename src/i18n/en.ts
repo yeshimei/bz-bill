@@ -581,6 +581,7 @@ export const EN: Record<MsgKey, string> = {
   'insight.sub.hint': 'Same merchant, fixed interval, amount varies ≤10%',
   'insight.sub.empty': 'No recurring charges found in this period',
   'insight.sub.meta': '{cadence} · {amount} {cur} · next {date}',
+  'insight.sub.expiredMeta': 'Expired · {cadence} · {amount} {cur} · last charged {date}',
   'insight.anomaly.title': 'Worth a look',
   'insight.anomaly.hint': '{n} items · ordered by impact',
   'insight.anomaly.empty': 'No anomalies found in this period',

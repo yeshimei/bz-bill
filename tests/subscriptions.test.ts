@@ -72,4 +72,22 @@ describe('detectSubscriptions', () => {
     )
     expect(items).toEqual([])
   })
+
+  it('下次扣款已过的订阅保留并标 expired，不再冒充待扣款', () => {
+    const items = detectSubscriptions(
+      [entry('1', '2026-08-05'), entry('2', '2026-09-05'), entry('3', '2026-10-05')],
+      { now: '2026-12-01' },
+    )
+    expect(items).toHaveLength(1)
+    expect(items[0]?.expired).toBe(true)
+    expect((items[0]?.nextDate ?? '') < '2026-12-01').toBe(true)
+  })
+
+  it('下次扣款还没到的订阅标为未过期', () => {
+    const items = detectSubscriptions(
+      [entry('1', '2026-11-05'), entry('2', '2026-12-05'), entry('3', '2027-01-05')],
+      { now: '2026-12-01' },
+    )
+    expect(items[0]?.expired).toBe(false)
+  })
 })

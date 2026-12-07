@@ -21,6 +21,8 @@ export interface SubscriptionItem {
   cadenceDays: number
   lastDate: string
   nextDate: string
+  /** 下次扣款已早于参考「今天」：已停扣 / 过期，界面不再显示「下次扣款」 */
+  expired: boolean
 }
 
 export interface SubscriptionOptions {
@@ -109,6 +111,8 @@ export function detectSubscriptions(
 
     const last = sorted[sorted.length - 1]!
     const nextDate = addDays(last.date, cadence.days)
+    // 过期订阅不丢弃：收进「已过期」一组，标最后扣款日，而不是继续报一个过去的「下次扣款」
+    const expired = opts.now !== undefined && nextDate < opts.now
     items.push({
       merchantKey,
       merchant: last.merchant || merchantKey,
@@ -118,10 +122,13 @@ export function detectSubscriptions(
       cadenceDays: cadence.days,
       lastDate: last.date,
       nextDate,
+      expired,
     })
   }
 
-  return items
-    .filter((item) => (opts.now === undefined ? true : item.nextDate >= opts.now))
-    .sort((a, b) => a.nextDate.localeCompare(b.nextDate))
+  // 未过期的排前面、按下次扣款日升序；过期的沉到后面
+  return items.sort((a, b) => {
+    if (a.expired !== b.expired) return a.expired ? 1 : -1
+    return a.nextDate.localeCompare(b.nextDate)
+  })
 }
