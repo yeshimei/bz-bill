@@ -2,12 +2,23 @@ import { Notice } from 'obsidian'
 
 import { applyChanges } from '../core/change/apply'
 import { FREE_MERCHANT_RULES, ruleQuotaStatus, type RuleQuotaStatus } from '../core/classify/quota'
-import type { ChangeRecord, Decision, Entry, ReviewTier, Rule, Txn } from '../core/model/types'
+import type { ChangeRecord, Decision, Entry, Rule, Txn } from '../core/model/types'
 import { commitDecisions } from '../core/pipeline/commit'
 import type { ImportResult } from '../core/pipeline/index'
-import { linkRefund } from '../core/refund/link'
+import { linkRefundsAfterCommit } from '../core/refund/link'
 import { canSubmit } from '../core/review'
+import {
+  applyCandidateChoice,
+  candidateViewsOf,
+} from '../core/review/candidates'
+import {
+  applyConflictChoice,
+  conflictChangesToApply,
+  conflictPairsOf,
+  type ConflictPair,
+} from '../core/review/conflict'
 import { buildDroppedRecords } from '../core/review/dropped'
+import { applyGroupCategory as categorizeGroup } from '../core/review/group-category'
 import { learnFromEdit } from '../core/review/learn'
 import {
   fixedTierLookup,
@@ -16,6 +27,12 @@ import {
   type PaneKey,
   type TierLookup,
 } from '../core/review/pane-groups'
+import {
+  buildReviewSnapshot,
+  markRendered,
+  needsRebuild,
+  type ReviewRendered,
+} from '../core/review/state'
 import { tierOf } from '../core/review/tier'
 import { t } from '../i18n/strings'
 import { isPaid } from '../license/entitlement'
@@ -37,14 +54,6 @@ import {
   type ReviewHandlers,
 } from './review-render'
 import { openUnlock } from './unlock-modal'
-
-/**
- * 用户亲手选分类后的置信度。
- *
- * 卡在 0.85：绿区门槛是 0.9，所以卡片留在黄区，用户可以继续改、可以点「确认本组」。
- * 设成 1 的后果是卡片当场从黄区消失，用户刚点完下拉就找不到刚才那一组了。
- */
-const USER_PICKED_CONFIDENCE = 0.85
 
 /** 变更一句话说明，用户不需要看到字段名 */
 function describeChange(change: ChangeRecord): string {
@@ -74,7 +83,8 @@ export class ReviewPane extends Pane {
   private decisions: Decision[] = []
   private decisionByTxnId = new Map<string, Decision>()
   private txns = new Map<string, Txn>()
-  private renderedFor: ImportResult | null = null
+  /** 这一屏是按哪一份 result、哪两个数组画的；AI 换数组后靠它发现要重建 */
+  private rendered: ReviewRendered<ImportResult> | null = null
   /** 当前查看第几批；导入多份文件时不会互相顶掉 */
   private batchIndex = 0
   /** 本次导入检测到的平台侧变更（金额/状态/方向），按批次过滤后显示 */
@@ -87,7 +97,7 @@ export class ReviewPane extends Pane {
   private aiRunning: { done: number; total: number } | null = null
 
   /** 当前看哪一档。红档只有出冲突才出现 */
-  private activePane: PaneKey | 'red' = 'yellow'
+  private activePane: PaneKey = 'yellow'
   private query = ''
   /** 每张卡展开到第几笔；0 表示收起 */
   private shown = new Map<string, number>()
@@ -99,7 +109,6 @@ export class ReviewPane extends Pane {
    * 变成黄档、从橙档消失，用户刚点完就找不到它了。
    */
   private tierOfRow: TierLookup = (decision) => tierOf(decision)
-  private tierMapFor: ImportResult | null = null
 
   /**
    * 审核时手动指定的退款挂接：txnId → 已入库支出 Entry id。
@@ -108,6 +117,10 @@ export class ReviewPane extends Pane {
   private refundLinks = new Map<string, string>()
   /** 可关联的支出（已入库），挂接选择器从这里取 */
   private expenseEntries: Entry[] = []
+  /** 红档「库里那条」：entryId → 已入库条目（渲染是同步的，先读好） */
+  private conflictEntries = new Map<string, Entry>()
+  /** 疑似重复候选：entryId → 已入库条目（Decision.candidates 只存 id） */
+  private candidateEntries = new Map<string, Entry>()
 
   /** 编辑弹窗打开前的快照：算「改了什么」必须拿改之前的值 */
   private editSnapshot: EditSnapshot | null = null
@@ -148,6 +161,8 @@ export class ReviewPane extends Pane {
       this.batchIndex = Math.max(0, this.plugin.pendingImports.length - 1)
     }
     await this.reloadChanges()
+    await this.reloadConflictEntries()
+    await this.reloadCandidateEntries()
     await this.reloadRules()
     await this.reloadExpenseEntries()
     this.render()
@@ -191,6 +206,49 @@ export class ReviewPane extends Pane {
     }
   }
 
+  /** 红档要并排显示「库里那条」，把冲突对应的已入库条目先读好 */
+  private async reloadConflictEntries(): Promise<void> {
+    const result = this.current()
+    const entries = new Map<string, Entry>()
+    if (result !== null) {
+      for (const change of this.changes) {
+        if (change.batchId !== result.batch.id) continue
+        if (change.kind === 'status_changed') continue
+        try {
+          const entry = await this.plugin.repo.getEntry(change.entryId)
+          if (entry !== null) entries.set(entry.id, entry)
+        } catch {
+          // 读不到就只显示「这次」这一边，不拦着用户确认
+        }
+      }
+    }
+    this.conflictEntries = entries
+  }
+
+  /** 候选卡要显示商户、日期、金额、来源：按 id 把已入库条目读好 */
+  private async reloadCandidateEntries(): Promise<void> {
+    const result = this.current()
+    const entries = new Map<string, Entry>()
+    if (result !== null) {
+      const ids = new Set<string>()
+      for (const decision of result.decisions) {
+        for (const entryId of decision.candidates ?? []) {
+          if (ids.size >= 100) break
+          ids.add(entryId)
+        }
+      }
+      for (const entryId of ids) {
+        try {
+          const entry = await this.plugin.repo.getEntry(entryId)
+          if (entry !== null) entries.set(entry.id, entry)
+        } catch {
+          // 读不到就不画这张候选卡，不拦着用户做别的决定
+        }
+      }
+    }
+    this.candidateEntries = entries
+  }
+
   // ============================================================
   // 渲染
   // ============================================================
@@ -203,38 +261,43 @@ export class ReviewPane extends Pane {
       return
     }
 
-    if (this.renderedFor !== result) {
-      this.renderedFor = result
-      // 直接引用 batch 里的 decision 对象：关掉标签页再打开时，用户的修改不能丢
-      this.decisions = [...result.decisions]
-      this.decisionByTxnId = new Map(this.decisions.map((decision) => [decision.txnId, decision]))
-      this.txns = new Map(result.txns.map((txn) => [txn.id, txn]))
-      this.shown.clear()
-      this.query = ''
-      this.activePane = 'yellow'
-      this.tierRowFor(result)
-    }
+    if (needsRebuild(this.rendered, result)) this.syncFromResult(result)
 
     const page = createPage(root, 'bz-rv-page')
     renderReview(page, this.context(result), this.handlers(result))
   }
 
   /**
-   * 锁定这一批每笔进档时的档位。
+   * 按 result 重建这一屏的状态。
    *
-   * 只在换批次时重建。用户改 action 之后档位不变，行留在原地——
-   * 这正是「点完『留』还能看见自己点过什么」的前提。
+   * AI 换掉 txns / decisions 后也走这里：不重建的话页面停在 AI 之前，
+   * 用户接着改的分类写进旧对象、提交却拿 result.txns，改动被静默丢掉（P0-2）；
+   * 档位表也会停在旧的，复核标出的冲突行仍按绿区自动确认（P1-9）。
+   *
+   * 换批次才重置浏览状态；AI 重建保持用户正在看的那一档和搜索词。
    */
-  private tierRowFor(result: ImportResult): void {
-    if (this.tierMapFor === result) return
-    const map = new Map<string, ReviewTier>()
-    for (const decision of result.decisions) map.set(decision.txnId, tierOf(decision))
-    this.tierOfRow = fixedTierLookup(map)
-    this.tierMapFor = result
+  private syncFromResult(result: ImportResult): void {
+    const switched = this.rendered?.result !== result
+    const snapshot = buildReviewSnapshot(result)
+
+    // 直接引用 batch 里的对象：关掉标签页再打开时，用户的修改不能丢
+    this.decisions = snapshot.decisions
+    this.decisionByTxnId = snapshot.decisionByTxnId
+    this.txns = snapshot.txns
+    // 锁定进档时的档位：用户改 action 之后行不跳档，
+    // 这正是「点完『留』还能看见自己点过什么」的前提
+    this.tierOfRow = fixedTierLookup(snapshot.tiers)
+    this.rendered = markRendered(result)
+
+    if (switched) {
+      this.shown.clear()
+      this.query = ''
+      this.activePane = 'yellow'
+    }
   }
 
   /** 某一档共几笔、还剩几笔没确认 */
-  private paneCounts(pane: PaneKey | 'red'): { total: number; pending: number } {
+  private paneCounts(pane: PaneKey): { total: number; pending: number } {
     let total = 0
     let pending = 0
     for (const decision of this.decisions) {
@@ -246,13 +309,21 @@ export class ReviewPane extends Pane {
     return { total, pending }
   }
 
-  /** 三档标签上的数字：黄橙显示「还剩多少」，绿档显示总数 */
-  private tabCounts(): { yellow: number; orange: number; green: number; red: number } {
+  /** 各档标签上的数字：黄橙红显示「还剩多少」，绿档显示总数 */
+  private tabCounts(): {
+    yellow: number
+    orange: number
+    green: number
+    red: number
+    redTotal: number
+  } {
+    const red = this.paneCounts('red')
     return {
       yellow: this.paneCounts('yellow').pending,
       orange: this.paneCounts('orange').pending,
       green: this.paneCounts('green').total,
-      red: this.paneCounts('red').pending,
+      red: red.pending,
+      redTotal: red.total,
     }
   }
 
@@ -358,13 +429,24 @@ export class ReviewPane extends Pane {
     return hidden
   }
 
-  private groupsFor(pane: PaneKey | 'red'): PaneGroup[] {
-    if (pane === 'red') return []
+  private groupsFor(pane: PaneKey): PaneGroup[] {
     return groupPane({
       txns: [...this.txns.values()],
       decisions: this.decisions,
       pane,
       tierOfRow: this.tierOfRow,
+      ...(pane === 'red' ? { conflicts: this.conflictPairs() } : {}),
+    })
+  }
+
+  /** 红档每笔的「库里那条 / 这次这条」，只算当前批次的变更 */
+  private conflictPairs(): Map<string, ConflictPair> {
+    const result = this.current()
+    if (result === null) return new Map()
+    return conflictPairsOf({
+      changes: this.changes.filter((change) => change.batchId === result.batch.id),
+      txns: [...this.txns.values()],
+      entries: this.conflictEntries,
     })
   }
 
@@ -377,14 +459,14 @@ export class ReviewPane extends Pane {
   /**
    * 这张卡展开到第几笔。
    *
-   * 橙档默认全铺开：这一档的每一笔都要单独决定「删还是留」，
+   * 橙档、红档默认全铺开：这两档的每一笔都要单独决定（删还是留 / 以哪边为准），
    * 收起来等于让用户多点一次才能看见本该逐笔看的东西。
    * 用户收起过（显式存了 0）就按用户的来。
    */
   private shownOf(key: string, groups: readonly PaneGroup[]): number {
     const explicit = this.shown.get(key)
     if (explicit !== undefined) return explicit
-    if (this.activePane !== 'orange') return 0
+    if (this.activePane !== 'orange' && this.activePane !== 'red') return 0
     return groups.find((group) => group.key === key)?.count ?? 0
   }
 
@@ -392,6 +474,8 @@ export class ReviewPane extends Pane {
     const models = this.lineModels()
     const hidden = this.hiddenByQuery(this.query)
     const groups = this.visibleGroups(this.groupsFor(this.activePane), hidden)
+    const conflicts =
+      this.activePane === 'red' ? this.conflictPairs() : new Map<string, ConflictPair>()
 
     let hitTotal = 0
     let hitInPane = 0
@@ -427,6 +511,14 @@ export class ReviewPane extends Pane {
       query: this.query,
       groups,
       lineOf: (txnId) => models.get(txnId) ?? null,
+      conflictOf: (txnId) => conflicts.get(txnId) ?? null,
+      candidatesOf: (txnId) => {
+        const decision = this.decisionByTxnId.get(txnId)
+        return decision === undefined
+          ? []
+          : candidateViewsOf(decision, this.candidateEntries)
+      },
+      similarityOf: (txnId) => this.decisionByTxnId.get(txnId)?.confidence ?? 0,
       shownOf: (key) => this.shownOf(key, groups),
       categories: this.categoryOptions(),
       hitIds: hidden === null ? null : this.hitIdsOf(hidden),
@@ -475,8 +567,11 @@ export class ReviewPane extends Pane {
       })
       select.addEventListener('change', () => {
         this.batchIndex = Number(select.value)
-        this.renderedFor = null
-        this.render()
+        this.rendered = null
+        // 红档的「库里那条」和候选卡都是异步读的，切批后要按新批次重读
+        void Promise.all([this.reloadConflictEntries(), this.reloadCandidateEntries()]).then(() =>
+          this.render(),
+        )
       })
     }
 
@@ -542,6 +637,8 @@ export class ReviewPane extends Pane {
       onConfirmGroup: (key) => this.confirmGroup(key),
       onGroupDrop: (key) => this.setGroupAction(key, 'drop'),
       onGroupKeep: (key) => this.setGroupAction(key, 'accept'),
+      onConflictResolve: (txnId, choice) => this.resolveConflict(txnId, choice),
+      onCandidateChoice: (txnId, choice) => this.resolveCandidate(txnId, choice),
       onBulkYellow: () => {
         for (const decision of this.decisions) {
           if (this.tierOfRow(decision) === 'yellow') decision.state = 'confirmed'
@@ -596,13 +693,13 @@ export class ReviewPane extends Pane {
     const hidden = this.hiddenByQuery(query)
     if (hidden === null) return
 
-    const hasHit = (pane: PaneKey | 'red'): boolean =>
+    const hasHit = (pane: PaneKey): boolean =>
       this.decisions.some(
         (decision) => this.tierOfRow(decision) === pane && !hidden.has(decision.txnId),
       )
 
     if (hasHit(this.activePane)) return
-    const order: (PaneKey | 'red')[] = ['yellow', 'orange', 'green', 'red']
+    const order: PaneKey[] = ['yellow', 'orange', 'green', 'red']
     for (const pane of order) {
       if (pane !== this.activePane && hasHit(pane)) {
         this.activePane = pane
@@ -646,6 +743,30 @@ export class ReviewPane extends Pane {
     this.render()
   }
 
+  /**
+   * 红档的两个选择。
+   *
+   * 「以库里为准」按现有删除路径处理（不入库、进已忽略）；
+   * 「以这次为准」在提交时把这条变更应用到库里那一条。
+   * 两者都置 confirmed，否则 gate 永远拦着这一批。
+   */
+  private resolveConflict(txnId: string, choice: 'library' | 'incoming'): void {
+    const decision = this.decisionByTxnId.get(txnId)
+    if (decision === undefined) return
+    applyConflictChoice(decision, choice)
+    this.persistDecisions()
+    this.render()
+  }
+
+  /** 疑似重复的两个动作：不是同一笔 → 录入；删除这条 → 按重复删掉 */
+  private resolveCandidate(txnId: string, choice: 'different' | 'duplicate'): void {
+    const decision = this.decisionByTxnId.get(txnId)
+    if (decision === undefined) return
+    applyCandidateChoice(decision, choice)
+    this.persistDecisions()
+    this.render()
+  }
+
   private findGroup(key: string): PaneGroup | undefined {
     return this.groupsFor(this.activePane).find((group) => group.key === key)
   }
@@ -658,28 +779,21 @@ export class ReviewPane extends Pane {
     const picked = this.plugin.categoryById(categoryId)
     if (picked === undefined) return
 
-    const rules: Rule[] = []
+    const rows: { txn: Txn; decision: Decision }[] = []
     for (const txnId of group.txnIds) {
       const txn = this.txns.get(txnId)
       const decision = this.decisionByTxnId.get(txnId)
       if (txn === undefined || decision === undefined) continue
-
-      const before: Decision = { ...decision }
-      if (txn.categoryId === categoryId) continue
-
-      txn.categoryId = categoryId
-      if (picked.parentId !== undefined) txn.subCategoryId = picked.id
-      else delete txn.subCategoryId
-
-      decision.confidence = USER_PICKED_CONFIDENCE
-      delete decision.issueGroup
-
-      if (rules.length === 0) {
-        const learned = learnFromEdit({ txn, before, after: { categoryId } })
-        rules.push(...learned.rules)
-      }
+      rows.push({ txn, decision })
     }
 
+    // 改数据与学规则放在 core 里一起做：先改后学的话比较恒等，
+    // 整组选分类永远记不下规则（P1-10）
+    const rules = categorizeGroup(
+      rows,
+      categoryId,
+      picked.parentId !== undefined ? picked.id : undefined,
+    )
     if (rules.length > 0) void this.rememberRules(rules)
     this.persistDecisions()
     this.render()
@@ -1018,10 +1132,6 @@ export class ReviewPane extends Pane {
         new Notice(t('revi.notice.noRows'))
         return
       }
-      this.renderedFor = null
-      this.decisions = []
-      this.txns.clear()
-      this.decisionByTxnId.clear()
       this.render()
       new Notice(t('revi.notice.aiDiff'))
     } catch (error) {
@@ -1093,11 +1203,39 @@ export class ReviewPane extends Pane {
     paint('')
   }
 
-  private async applyRefundLinks(txns: Txn[]): Promise<void> {
-    for (const txn of txns) {
-      const entryId = this.refundLinks.get(txn.id)
-      if (entryId === undefined) continue
-      await linkRefund(this.plugin.repo, entryId, txn.id)
+  /**
+   * 提交之后挂接用户手动指定的退款。
+   *
+   * 必须在 commit 之后：挂接的是「已入库的退款条目」，提交前它还不存在。
+   * 旧实现把支出 entry id 和待入库的 txn id 反着传给 linkRefund，
+   * 必然失败，调用点还不看返回值（P1-12）。失败要逐条告诉用户原因。
+   */
+  private async applyRefundLinks(
+    result: ImportResult,
+    decisions: readonly Decision[],
+  ): Promise<void> {
+    if (this.refundLinks.size === 0) return
+
+    // 用户后来把某笔退款改成「删」的，不要再去挂
+    const accepted = new Set(
+      decisions
+        .filter((decision) => decision.action === 'accept' && decision.state === 'confirmed')
+        .map((decision) => decision.txnId),
+    )
+    const requests = [...this.refundLinks]
+      .filter(([txnId]) => accepted.has(txnId))
+      .map(([txnId, expenseEntryId]) => ({ txnId, expenseEntryId }))
+    if (requests.length === 0) return
+
+    const outcome = await linkRefundsAfterCommit(this.plugin.repo, result.batch.id, requests)
+    for (const failure of outcome.failed) {
+      const key =
+        failure.reason === 'missing-parent'
+          ? 'revi.notice.refundLink.missing'
+          : failure.reason === 'over-limit'
+            ? 'revi.notice.refundLink.over'
+            : 'revi.notice.refundLink.notWritten'
+      new Notice(t(key))
     }
   }
 
@@ -1136,9 +1274,23 @@ export class ReviewPane extends Pane {
       const committed = await commitDecisions(result.txns, decisions, this.plugin.repo)
       if (committed.added > 0) {
         // 先落用户指定的挂接，再让自动配对补剩下的
-        await this.applyRefundLinks(result.txns)
+        await this.applyRefundLinks(result, decisions)
         await this.plugin.pairRefundsNow()
       }
+
+      // 红档选「以这次为准」：把新值写回库里那一条。
+      // commit 按 dedupKey 复核会跳过重复，不能指望它再写一条——
+      // 不显式应用变更，用户选了也等于数据照旧（P0-1）。
+      const resolutions = conflictChangesToApply(
+        this.changes.filter((change) => change.batchId === result.batch.id),
+        decisions,
+      )
+      if (resolutions.length > 0) {
+        await applyChanges(this.plugin.repo, resolutions)
+        await this.reloadChanges()
+        new Notice(t('revi.notice.conflictApplied', { n: resolutions.length }))
+      }
+
       // 没入库的账单独留档：账单页「已忽略」靠它搜索与恢复，判错能改回来
       const dropped = buildDroppedRecords(result.txns, decisions, new Date().toISOString())
       if (dropped.length > 0) await this.plugin.repo.putDropped(dropped)
@@ -1170,14 +1322,18 @@ export class ReviewPane extends Pane {
     this.changes = this.changes.filter((item) => item.batchId !== result.batch.id)
 
     await this.plugin.removePendingImport(result.batch.id)
-    this.renderedFor = null
-    this.tierMapFor = null
+    this.rendered = null
     this.decisions = []
     this.txns.clear()
     this.decisionByTxnId.clear()
+    this.conflictEntries.clear()
+    this.candidateEntries.clear()
 
     const left = this.plugin.pendingImports.length
     this.batchIndex = Math.min(this.batchIndex, Math.max(0, left - 1))
+    // 下一批也可能有冲突行和候选：按新批次重读，别让用户看到「库里那条读不到」
+    await this.reloadConflictEntries()
+    await this.reloadCandidateEntries()
     this.render()
     void this.plugin.refreshViews()
 

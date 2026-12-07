@@ -13,7 +13,7 @@
  * 纯函数，只依赖传入的 txn / decision / 卡名 / 分类名。
  */
 
-import type { Decision, ReviewAction, Txn } from '../core/model/types'
+import type { Decision, ReviewAction, ReviewState, Txn } from '../core/model/types'
 import { t } from '../i18n/strings'
 
 import { formatCents, formatShortTime } from './format'
@@ -29,6 +29,8 @@ export interface ReviewLineModel {
   /** 退款行：标题上色，扫一眼能挑出来 */
   isWarn: boolean
   action: ReviewAction
+  /** 确认状态：红档据此显示「已选：以哪边为准」 */
+  state: ReviewState
   /** 退款行手动挂接的按钮文案；不传表示这一行没有挂接入口 */
   refundLink?: string
 }
@@ -88,5 +90,6 @@ export function lineModel(input: LineModelInput): ReviewLineModel {
     isIncome: income,
     isWarn: isRefundLine(txn),
     action: decision.action,
+    state: decision.state,
   }
 }

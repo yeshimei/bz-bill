@@ -10,9 +10,12 @@
  */
 
 import type { ReviewTier } from '../core/model/types'
+import type { CandidateView } from '../core/review/candidates'
+import type { ConflictPair, ConflictSide } from '../core/review/conflict'
 import type { PaneGroup, PaneKey } from '../core/review/pane-groups'
 import { t, type MsgKey } from '../i18n/strings'
-import { icon } from './kit'
+import { sourceName } from './format'
+import { button, icon } from './kit'
 import type { ReviewLineModel } from './review-model'
 
 export type ReviewMenuAction =
@@ -34,7 +37,10 @@ export interface ReviewCounts {
   yellow: number
   orange: number
   green: number
+  /** 红档还剩几笔没确认（标签上的数字） */
   red: number
+  /** 红档一共几笔：决定红标签在不在，不因确认完就消失 */
+  redTotal: number
 }
 
 export interface ReviewSearchResult {
@@ -47,12 +53,18 @@ export interface ReviewRenderContext {
   sub: string
   counts: ReviewCounts
   /** 当前看的档；红档也会出现在这里 */
-  pane: PaneKey | 'red'
+  pane: PaneKey
   query: string
   /** 当前档的卡片，已经按笔数排好 */
   groups: PaneGroup[]
   /** 抽一行明细；拿不到返回 null（交易被删掉了） */
   lineOf: (txnId: string) => ReviewLineModel | null
+  /** 红档：这一笔冲突的两边快照；拿不到返回 null */
+  conflictOf: (txnId: string) => ConflictPair | null
+  /** 疑似重复的候选；空数组表示没有 */
+  candidatesOf: (txnId: string) => CandidateView[]
+  /** 整条 decision 的相似分（0..1）。候选只存 entryId，没有逐条分数 */
+  similarityOf: (txnId: string) => number
   /** 这张卡展开了几笔；0 表示收起 */
   shownOf: (groupKey: string) => number
   /** 分类下拉的选项 */
@@ -78,7 +90,7 @@ export interface ReviewRenderContext {
 }
 
 export interface ReviewHandlers {
-  onPane(pane: PaneKey | 'red'): void
+  onPane(pane: PaneKey): void
   onQuery(value: string): void
   onClearSearch(): void
   onExpand(groupKey: string): void
@@ -89,6 +101,8 @@ export interface ReviewHandlers {
   onConfirmGroup(groupKey: string): void
   onGroupDrop(groupKey: string): void
   onGroupKeep(groupKey: string): void
+  onConflictResolve(txnId: string, choice: 'library' | 'incoming'): void
+  onCandidateChoice(txnId: string, choice: 'different' | 'duplicate'): void
   onBulkYellow(): void
   onBulkDropAll(): void
   onBulkKeepAll(): void
@@ -198,13 +212,15 @@ function renderTop(top: HTMLElement, ctx: ReviewRenderContext, handlers: ReviewH
   }
 
   const tabs = top.createDiv({ cls: 'bz-rv-tabs' })
-  const entries: { key: PaneKey | 'red'; label: string; count: number }[] = [
+  const entries: { key: PaneKey; label: string; count: number }[] = [
     { key: 'yellow', label: t('revi.rv.tab.yellow'), count: ctx.counts.yellow },
     { key: 'orange', label: t('revi.rv.tab.orange'), count: ctx.counts.orange },
     { key: 'green', label: t('revi.rv.tab.green'), count: ctx.counts.green },
   ]
-  // 红档只有真出冲突才占位置：常态是 0 笔，多一个永久空标签只是噪音
-  if (ctx.counts.red > 0) {
+  // 红档只有真出冲突才占位置：常态是 0 笔，多一个永久空标签只是噪音。
+  // 用 total 判断：确认完最后一张卡时标签不能当场消失，否则用户还停在红档
+  // 却找不到入口，卡片却在下面画着。
+  if (ctx.counts.redTotal > 0) {
     entries.unshift({ key: 'red', label: t('revi.rv.tab.red'), count: ctx.counts.red })
   }
 
@@ -274,6 +290,84 @@ function renderLine(
   })
 }
 
+/** 冲突的一边：日期 · 金额 · 方向 · 商户 */
+function conflictSideText(side: ConflictSide): string {
+  const dir = t(side.direction === 'in' ? 'revi.rv.red.in' : 'revi.rv.red.out')
+  const merchant =
+    side.merchant.trim() !== '' ? side.merchant : t('revi.rv.card.unrecognized')
+  return t('revi.rv.red.side', {
+    date: side.date,
+    amount: money(side.amountCents),
+    dir,
+    merchant,
+    order: side.externalId === null || side.externalId === '' ? '—' : side.externalId,
+  })
+}
+
+/**
+ * 红档的一笔：上面是「这次这条」的明细行，下面并排「库里那条 / 这次这条」，
+ * 再给两个动作。两个动作都必须置 confirmed，否则 gate 会一直拦着这一批。
+ */
+function renderConflictLine(
+  host: HTMLElement,
+  line: ReviewLineModel,
+  pair: ConflictPair | null,
+  handlers: ReviewHandlers,
+): void {
+  renderLine(host, line, '', false, handlers)
+
+  const box = host.createDiv({ cls: 'bz-rv-conflict' })
+  if (pair !== null) {
+    box.createDiv({
+      cls: 'bz-rv-conflict-kind',
+      text: t(
+        pair.kind === 'direction_changed'
+          ? 'revi.rv.red.kindDirection'
+          : 'revi.rv.red.kindAmount',
+      ),
+    })
+    for (const [label, side] of [
+      ['revi.rv.red.library', pair.library],
+      ['revi.rv.red.incoming', pair.incoming],
+    ] as const) {
+      const row = box.createDiv({ cls: 'bz-rv-conflict-side' })
+      row.createSpan({ cls: 'bz-rv-conflict-tag', text: t(label) })
+      row.createSpan({ cls: 'bz-rv-conflict-text', text: conflictSideText(side) })
+    }
+  } else {
+    box.createDiv({ cls: 'bz-rv-conflict-missing', text: t('revi.rv.red.missing') })
+  }
+
+  const chosen =
+    line.state === 'confirmed' ? (line.action === 'drop' ? 'library' : 'incoming') : null
+  if (chosen !== null) {
+    box.addClass(chosen === 'library' ? 'is-library' : 'is-incoming')
+  }
+
+  const ops = box.createDiv({ cls: 'bz-rv-conflict-ops' })
+  button(ops, {
+    label: t('revi.rv.red.useLibrary'),
+    size: 'sm',
+    onClick: () => handlers.onConflictResolve(line.txnId, 'library'),
+  })
+  button(ops, {
+    label: t('revi.rv.red.useIncoming'),
+    size: 'sm',
+    variant: 'ink',
+    onClick: () => handlers.onConflictResolve(line.txnId, 'incoming'),
+  })
+  if (chosen !== null) {
+    ops.createSpan({
+      cls: 'bz-rv-conflict-chosen',
+      text: t(
+        chosen === 'library'
+          ? 'revi.rv.red.chosenLibrary'
+          : 'revi.rv.red.chosenIncoming',
+      ),
+    })
+  }
+}
+
 function renderGroupOps(
   card: HTMLElement,
   group: PaneGroup,
@@ -329,6 +423,57 @@ function renderGroupOps(
   }
 }
 
+/**
+ * 疑似重复候选卡。
+ *
+ * 只给「库里长什么样」和两个决定：不是同一笔（照常录入）/ 删除这条（按重复删）。
+ * 没有候选数据就不画——不能拿一句「疑似重复」让用户盲选。
+ */
+function renderCandidates(
+  host: HTMLElement,
+  line: ReviewLineModel,
+  candidates: CandidateView[],
+  similarity: number,
+  handlers: ReviewHandlers,
+): void {
+  const card = host.createDiv({ cls: 'bz-rv-cands' })
+  if (line.state === 'confirmed') card.addClass('is-done')
+
+  const head = card.createDiv({ cls: 'bz-rv-cands-head' })
+  head.createSpan({ cls: 'bz-rv-cands-title', text: t('revi.rv.candidate.title') })
+  head.createSpan({
+    cls: 'bz-rv-cands-score',
+    text: t('revi.rv.candidate.score', { n: Math.round(similarity * 100) }),
+  })
+
+  for (const candidate of candidates) {
+    const row = card.createDiv({ cls: 'bz-rv-cand' })
+    row.createSpan({ cls: 'bz-rv-cand-when', text: candidate.date.slice(5) })
+    row.createSpan({
+      cls: 'bz-rv-cand-main',
+      text:
+        candidate.merchant.trim() !== ''
+          ? candidate.merchant
+          : t('revi.rv.card.unrecognized'),
+    })
+    row.createSpan({ cls: 'bz-rv-cand-amount', text: `¥${money(candidate.amountCents)}` })
+    row.createSpan({ cls: 'bz-rv-cand-source', text: sourceName(candidate.source) })
+  }
+
+  const ops = card.createDiv({ cls: 'bz-rv-cand-ops' })
+  button(ops, {
+    label: t('revi.rv.candidate.different'),
+    size: 'sm',
+    onClick: () => handlers.onCandidateChoice(line.txnId, 'different'),
+  })
+  button(ops, {
+    label: t('revi.rv.candidate.drop'),
+    size: 'sm',
+    variant: 'ink',
+    onClick: () => handlers.onCandidateChoice(line.txnId, 'duplicate'),
+  })
+}
+
 function renderCard(
   host: HTMLElement,
   group: PaneGroup,
@@ -342,7 +487,13 @@ function renderCard(
 
   const head = card.createDiv({ cls: 'bz-rv-card-head' })
   const ownerName =
-    ctx.pane === 'orange' ? dropGroupName(group.dropReason) : group.name
+    ctx.pane === 'orange'
+      ? dropGroupName(group.dropReason)
+      : ctx.pane === 'red'
+        ? t('revi.rv.red.cardName')
+        : group.name !== ''
+          ? group.name
+          : t('revi.rv.card.unrecognized')
   head.createSpan({ cls: 'bz-rv-card-name', text: ownerName })
   head.createSpan({ cls: 'bz-rv-card-when', text: t('revi.rv.card.when', { n: group.count }) })
 
@@ -378,7 +529,15 @@ function renderCard(
   for (const txnId of visible.slice(0, limit)) {
     const line = ctx.lineOf(txnId)
     if (line === null) continue
-    renderLine(lines, line, ownerName, ctx.pane === 'orange', handlers)
+    if (ctx.pane === 'red') {
+      renderConflictLine(lines, line, ctx.conflictOf(txnId), handlers)
+    } else {
+      renderLine(lines, line, ownerName, ctx.pane === 'orange', handlers)
+      const candidates = ctx.candidatesOf(txnId)
+      if (candidates.length > 0) {
+        renderCandidates(lines, line, candidates, ctx.similarityOf(txnId), handlers)
+      }
+    }
   }
 
   if (searching) {
@@ -472,9 +631,11 @@ function renderPaneBody(
   const mark = PANE_MARK[ctx.pane] ?? { text: '?', cls: '' }
   titleRow.createSpan({ cls: `bz-rv-pane-mark ${mark.cls}`.trim(), text: mark.text })
 
-  const totalNow = ctx.counts[ctx.pane === 'red' ? 'red' : ctx.pane]
+  const totalNow = ctx.pane === 'red' ? ctx.counts.redTotal : ctx.counts[ctx.pane]
   const cleared =
-    ctx.pane !== 'green' && ctx.pane !== 'red' && totalNow === 0
+    ctx.pane === 'red'
+      ? ctx.counts.red === 0
+      : ctx.pane !== 'green' && totalNow === 0
   const titleKey = PANE_TITLE[ctx.pane] ?? 'revi.rv.pane.yellow.title'
   const headText = t('revi.rv.pane.head', {
     title: t(titleKey),
