@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { strToU8, zipSync } from 'fflate'
 
 import { createParsers, ProfileParser, type CustomSourceProfile } from '../src/core/ingest/index'
 import { sniffSource } from '../src/core/ingest/sniff'
@@ -164,5 +165,98 @@ describe('自建来源进入归一化', () => {
     expect(txn?.flowType).toBe('expense')
     expect(txn?.amountCents).toBe(650)
     expect(txn?.dedupKey).toBe('')
+  })
+})
+
+// ============================================================
+// xlsx 日期序列号（1900 / 1904 两种日期系统）
+// ============================================================
+
+const XML_HEAD = '<?xml version="1.0" encoding="UTF-8"?>'
+
+function columnName(index: number): string {
+  let n = index + 1
+  let name = ''
+  while (n > 0) {
+    const rem = (n - 1) % 26
+    name = String.fromCharCode(65 + rem) + name
+    n = Math.floor((n - 1) / 26)
+  }
+  return name
+}
+
+/** 拼一个最小 xlsx；date1904 时 workbookPr 开 1904 日期系统 */
+function xlsxFromRows(rows: (string | number)[][], opts: { date1904?: boolean } = {}): Uint8Array {
+  const body = rows
+    .map((row, rowIndex) => {
+      const cells = row
+        .map((value, colIndex) => {
+          const ref = `${columnName(colIndex)}${rowIndex + 1}`
+          if (typeof value === 'number') return `<c r="${ref}"><v>${value}</v></c>`
+          return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${value}</t></is></c>`
+        })
+        .join('')
+      return `<row r="${rowIndex + 1}">${cells}</row>`
+    })
+    .join('')
+  const sheet =
+    XML_HEAD +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    `<sheetData>${body}</sheetData></worksheet>`
+  const workbookPr = opts.date1904 ? '<workbookPr date1904="1"/>' : ''
+  const workbook =
+    XML_HEAD +
+    '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+    `${workbookPr}<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`
+  const rels =
+    XML_HEAD +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" ' +
+    'Target="worksheets/sheet1.xml"/></Relationships>'
+  const files: Record<string, Uint8Array> = {}
+  for (const [name, text] of Object.entries({
+    '[Content_Types].xml':
+      XML_HEAD +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="xml" ContentType="application/xml"/></Types>',
+    'xl/workbook.xml': workbook,
+    'xl/_rels/workbook.xml.rels': rels,
+    'xl/worksheets/sheet1.xml': sheet,
+  })) files[name] = strToU8(text)
+  return zipSync(files)
+}
+
+describe('ProfileParser · xlsx 日期序列号', () => {
+  it('1900 系统的序列号按日期还原，不当坏行丢掉', async () => {
+    const bytes = xlsxFromRows([
+      ['Date', 'Description', 'Amount'],
+      ['46082', 'BLUE BOTTLE', '6.50'],
+    ])
+    const result = await new ProfileParser(amexProfile()).parse(
+      { fileName: 'card.xlsx', bytes },
+      'b1',
+    )
+    expect(result.failedRows).toEqual([])
+    expect(result.records).toHaveLength(1)
+    expect(result.records[0]?.fields['交易时间']).toBe('2026-03-01 00:00:00')
+  })
+
+  it('1904 日期系统（Mac Excel）序列号 +1462 天后还原', async () => {
+    // 2026-03-01：1900 系统 46082，1904 系统 44620（与 rows 层既有口径一致）
+    const bytes = xlsxFromRows(
+      [
+        ['Date', 'Description', 'Amount'],
+        ['44620', 'BLUE BOTTLE', '6.50'],
+      ],
+      { date1904: true },
+    )
+    const result = await new ProfileParser(amexProfile()).parse(
+      { fileName: 'card-mac.xlsx', bytes },
+      'b1',
+    )
+    expect(result.failedRows).toEqual([])
+    expect(result.records).toHaveLength(1)
+    expect(result.records[0]?.fields['交易时间']).toBe('2026-03-01 00:00:00')
   })
 })

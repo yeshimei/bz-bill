@@ -16,7 +16,7 @@
 import { foldAmount, type AmountShape } from './amount-shape'
 import { canonHeader } from './columns'
 import { normalizeDateText, resolveDayOrder } from './dates'
-import { readRowSet } from './rows'
+import { excelSerialToText, readRowSet } from './rows'
 import { centsToYuan } from '../normalize/money'
 import { t } from '../../i18n/strings'
 
@@ -180,7 +180,7 @@ export class ProfileParser implements Parser {
 
   async parse(input: ParseInput, batchId: string): Promise<ParseResult> {
     const effective = this.withDelimiter(input)
-    const { rows, warnings: rowWarnings } = readRowSet(effective)
+    const { rows, warnings: rowWarnings, kind, date1904 } = readRowSet(effective)
     const warnings = [...rowWarnings]
     const confidence = this.sniff(input)
     const records: RawRecord[] = []
@@ -234,7 +234,13 @@ export class ProfileParser implements Parser {
       }
 
       const rawDate = cellOf('occurredAt')
-      const dateText = rawDate === '' ? null : normalizeDateText(rawDate, dayOrder)
+      // xlsx 的日期列可能存的是 Excel 序列号（1900 / 1904 两种系统），
+      // 先按序列号还原；还原不出（文本日期 / 越界数字）再走文本解析。
+      // CSV 的纯数字时间不在此列，沿用原有预检口径。
+      const serialText =
+        kind === 'xlsx' ? excelSerialToText(rawDate, date1904 === true) : null
+      const dateText =
+        rawDate === '' ? null : (serialText ?? normalizeDateText(rawDate, dayOrder))
       if (dateText === null) {
         failedRows.push(rowNo)
         skippedNoDate += 1
