@@ -1383,6 +1383,7 @@ export const EN: Record<MsgKey, string> = {
   'warn.vision.crossDuplicates': '{n} entries appeared in more than one screenshot; merged',
   'warn.vision.imageN': 'image {n}',
   'warn.vision.failed': 'Could not read {label}: {reason}',
+  'warn.vision.truncated': '{n} entries beyond the per-image limit were dropped',
   'reason.conflicted': 'Same order number but the amount or direction changed — check the change log first',
   'reason.drop.duplicate': 'Duplicate import',
   'reason.drop.card_repay': 'Credit card repayment, not spending',

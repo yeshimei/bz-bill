@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   buildVisionPrompt,
+  defaultNow,
   draftsToRecords,
   parseVisionResponse,
   recognizeScreenshots,
@@ -15,6 +16,7 @@ import {
   resolveVisionTime,
 } from '../src/core/ai/vision'
 import { bytesToBase64 } from '../src/core/util/base64'
+import { localDateString } from '../src/core/util/local-date'
 
 import type { ChatPort, ChatRequest } from '../src/core/ai/types'
 import type { VisionImage } from '../src/core/ai/vision'
@@ -90,6 +92,26 @@ describe('parseVisionResponse', () => {
     expect(result.warnings.join()).toContain('2 行金额缺失')
   })
 
+  it('负数 number 金额保留并取绝对值，不整笔丢掉', () => {
+    const content = JSON.stringify({ t: [{ m: '便利店', a: -18.5 }] })
+    const result = parseVisionResponse(content, { today: TODAY })
+    expect(result.drafts).toHaveLength(1)
+    expect(result.drafts[0]?.amountCents).toBe(1850)
+  })
+
+  it('超过单张上限的笔数截断，并在提示里报出丢掉几笔', () => {
+    const rows = Array.from({ length: 81 }, (_, index) => ({
+      t: '2026-03-02 12:31',
+      m: `店${index}`,
+      a: '10.00',
+      d: '支出',
+    }))
+    const result = parseVisionResponse(JSON.stringify({ t: rows }), { today: TODAY })
+    expect(result.drafts).toHaveLength(80)
+    expect(result.warnings.join()).toContain('1')
+    expect(result.warnings.some((warning) => warning.includes('截断'))).toBe(true)
+  })
+
   it('同图内重复的笔只留一条', () => {
     const content = JSON.stringify({
       t: [
@@ -121,6 +143,15 @@ describe('时间与方向归一', () => {
 
   it('认不出的时间返回 null', () => {
     expect(resolveVisionTime('昨天下午', TODAY)).toBeNull()
+  })
+
+  it('月日 + 时间的合并写法补今年，不把时间丢掉退回今天', () => {
+    const time = resolveVisionTime('03-02 12:31', TODAY)
+    expect(time?.slice(0, 16)).toBe('2026-03-02T12:31')
+  })
+
+  it('默认「今天」取本地日历日期，不用 UTC 跨日', () => {
+    expect(defaultNow().slice(0, 10)).toBe(localDateString())
   })
 
   it('收支词映射', () => {

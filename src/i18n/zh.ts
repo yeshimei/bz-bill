@@ -1378,6 +1378,7 @@ export const ZH = {
   'warn.vision.crossDuplicates': '{n} 笔在多张截图里重复出现，已合并',
   'warn.vision.imageN': '第 {n} 张',
   'warn.vision.failed': '{label} 识别失败：{reason}',
+  'warn.vision.truncated': '{n} 笔超出单张上限，已截断',
   'reason.conflicted': '同一单号但金额或方向变了，先看变更记录',
   'reason.drop.duplicate': '重复导入',
   'reason.drop.card_repay': '信用卡还款，非消费',

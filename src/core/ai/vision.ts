@@ -78,8 +78,9 @@ const DEFAULT_CONCURRENCY = 2
 /** 单张图最多收多少笔，防止模型把整年账单背出来 */
 const MAX_DRAFTS_PER_IMAGE = 80
 
-function defaultNow(): string {
-  return new Date().toISOString()
+/** 默认当前时间：本地日历日期 0 点。`toISOString()` 是 UTC，东八区凌晨会退回前一天 */
+export function defaultNow(): string {
+  return `${localDateString()}T00:00:00`
 }
 
 function pad2(value: string): string {
@@ -214,6 +215,17 @@ export function resolveVisionTime(raw: string, today: string): string | null {
   const direct = parseDateTime(text)
   if (direct !== null) return direct
 
+  // 月日 + 时间合并写法：`03-02 12:31`。两段各自都能单独落正则，合在一起
+  // 之前会两头不认、退回今天 0 点，把截图里的钟点丢掉。
+  const combined = /^(\d{1,2})[-/](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text)
+  if (combined !== null) {
+    const year = today.slice(0, 4)
+    return parseDateTime(
+      `${year}-${pad2(combined[1]!)}-${pad2(combined[2]!)} ` +
+        `${pad2(combined[3]!)}:${pad2(combined[4]!)}:${combined[5] ?? '00'}`,
+    )
+  }
+
   const monthDay = /^(\d{1,2})[-/](\d{1,2})$/.exec(text)
   if (monthDay !== null) {
     const year = today.slice(0, 4)
@@ -234,7 +246,10 @@ export function resolveVisionTime(raw: string, today: string): string | null {
 function resolveAmount(raw: unknown): number | null {
   if (typeof raw === 'number') {
     if (!Number.isFinite(raw)) return null
-    return parseAmountToCents(raw.toFixed(2))
+    // 负号是模型按支出习惯写的方向，不是金额本身；取绝对值，方向交给收支词，
+    // 不能让一笔负数 number 整笔丢掉。
+    const cents = parseAmountToCents(raw.toFixed(2))
+    return cents === null ? null : Math.abs(cents)
   }
   if (typeof raw !== 'string' || raw.trim() === '') return null
 
@@ -282,6 +297,8 @@ export function parseVisionResponse(
   let badAmount = 0
   let badTime = 0
   let duplicates = 0
+  // 超出单张上限的笔数：静默截断会让用户以为图里就这么多，必须报出来
+  const dropped = Math.max(0, rows.length - MAX_DRAFTS_PER_IMAGE)
 
   for (const row of rows.slice(0, MAX_DRAFTS_PER_IMAGE)) {
     const amountCents = resolveAmount(row.a ?? row.amount ?? row['金额'] ?? row.money)
@@ -324,6 +341,7 @@ export function parseVisionResponse(
   if (badAmount > 0) warnings.push(t('warn.vision.badAmount', { n: badAmount }))
   if (badTime > 0) warnings.push(t('warn.vision.badTime', { n: badTime }))
   if (duplicates > 0) warnings.push(t('warn.vision.duplicates', { n: duplicates }))
+  if (dropped > 0) warnings.push(t('warn.vision.truncated', { n: dropped }))
 
   return { drafts, warnings }
 }
