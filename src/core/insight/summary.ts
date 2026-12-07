@@ -288,8 +288,11 @@ export function summarizeEntries(entries: Entry[], opts: InsightOptions = {}): I
     })
 
   const todayMonth = (opts.now ?? localDateString()).slice(0, 7)
-  const currentMonth = monthMap.get(todayMonth) ?? monthMap.get(months[months.length - 1]?.month ?? '')
-  const previousMonth = monthMap.get(monthShift(currentMonth?.month ?? todayMonth, -1))
+  // 本月无账就不回退到历史月：「本月 / 上月 / 环比」只描述真正的本月，
+  // 历史月份仍在 months 列表与走势图里展示，不能冒充本月。
+  const currentMonth = monthMap.get(todayMonth)
+  const previousMonth =
+    currentMonth === undefined ? undefined : monthMap.get(monthShift(currentMonth.month, -1))
 
   const summary: InsightSummary = {
     range,

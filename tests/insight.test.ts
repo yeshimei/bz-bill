@@ -149,6 +149,20 @@ describe('summarizeEntries', () => {
     expect(result.anomalies).toEqual([])
   })
 
+  it('本月无账时不回退到历史月：摘要不冒充本月、不算环比', () => {
+    const data = [
+      entry('2026-02-03', 10_000, 'expense', '老乡鸡', 'cat_food'),
+      entry('2026-02-04', 5_000, 'expense', '地铁', 'cat_transport'),
+    ]
+    const result = summarizeEntries(data, { now: NOW })
+
+    expect(result.months.map((month) => month.month)).toEqual(['2026-02'])
+    expect(result.currentMonth).toBeUndefined()
+    expect(result.previousMonth).toBeUndefined()
+    expect(result.momRatio).toBeUndefined()
+    expect(buildLedgerDigest(result)).not.toContain('本月')
+  })
+
   it('from/to 是闭区间', () => {
     const result = summarizeEntries(sample(), {
       from: '2026-03-01',
