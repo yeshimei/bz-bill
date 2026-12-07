@@ -83,7 +83,7 @@ function folderSetting(
 
 /* 类型与默认值在 settings-schema（纯模块，不 import obsidian）：
    设置页与 loadSettings 共用同一份归一化，读坏 data.json 不会白屏。 */
-import { DEFAULT_SETTINGS, normalizeSettings, type BzBillSettings } from './settings-schema'
+import { DEFAULT_SETTINGS, MAX_KEEP_RAW_DAYS, normalizeSettings, resolveKeepRawDays, type BzBillSettings } from './settings-schema'
 
 const API_ENDPOINT_PLACEHOLDER = 'https://api.example.com/v1'
 
@@ -338,21 +338,33 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         })
     })
 
-  new Setting(general)
+  const keepRawSetting = new Setting(general)
     .setName(t('settings.keepRaw.name'))
     .setDesc(t('settings.keepRaw.desc'))
-    .addText((text) => {
-      text.inputEl.type = 'number'
-      text.inputEl.min = '0'
-      text
-        .setPlaceholder('90')
-        .setValue(String(plugin.settings.keepRawDays))
-        .onChange(async (value) => {
-          const days = Number(value)
-          plugin.settings.keepRawDays = Number.isFinite(days) && days >= 0 ? Math.floor(days) : 90
-          await plugin.saveSettings()
-        })
-    })
+  const keepRawNote = keepRawSetting.settingEl.createDiv({ cls: 'bz-set-note' })
+  keepRawNote.style.display = 'none'
+  keepRawSetting.addText((text) => {
+    text.inputEl.type = 'number'
+    text.inputEl.min = '0'
+    text.inputEl.max = String(MAX_KEEP_RAW_DAYS)
+    text
+      .setPlaceholder('90')
+      .setValue(String(plugin.settings.keepRawDays))
+      .onChange(async (value) => {
+        const parsed = resolveKeepRawDays(value, plugin.settings.keepRawDays)
+        if (!parsed.ok) {
+          keepRawNote.setText(t('settings.keepRaw.invalid'))
+          keepRawNote.style.display = ''
+          // 非法输入回退到当前已存值，不把坏值静默改写成默认 90
+          text.inputEl.value = String(plugin.settings.keepRawDays)
+          return
+        }
+        keepRawNote.setText('')
+        keepRawNote.style.display = 'none'
+        plugin.settings.keepRawDays = parsed.value
+        await plugin.saveSettings()
+      })
+  })
 
   new Setting(general)
     .setName(t('settings.reviewBatch.name'))

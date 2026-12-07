@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DEFAULT_SETTINGS,
+  MAX_KEEP_RAW_DAYS,
   normalizeSettings,
+  resolveKeepRawDays,
   type BzBillSettings,
 } from '../src/ui/settings-schema'
 
@@ -57,12 +59,14 @@ describe('坏输入夹回默认', () => {
     expect(out.aiCustomProtocol).toBe(DEFAULT_SETTINGS.aiCustomProtocol)
   })
 
-  it('数字只收正整数且在范围内', () => {
-    expect(normalizeSettings({ keepRawDays: -1 }).keepRawDays).toBe(DEFAULT_SETTINGS.keepRawDays)
+  it('保留天数：非整数/字符串回默认，负数归 0，超上限夹到上限，0 = 永久保留', () => {
     expect(normalizeSettings({ keepRawDays: 1.5 }).keepRawDays).toBe(DEFAULT_SETTINGS.keepRawDays)
-    expect(normalizeSettings({ keepRawDays: 999999 }).keepRawDays).toBe(DEFAULT_SETTINGS.keepRawDays)
     expect(normalizeSettings({ keepRawDays: '30' }).keepRawDays).toBe(DEFAULT_SETTINGS.keepRawDays)
+    expect(normalizeSettings({ keepRawDays: -1 }).keepRawDays).toBe(0)
+    // 超上限夹到 3650，不静默回默认 90
+    expect(normalizeSettings({ keepRawDays: 999999 }).keepRawDays).toBe(MAX_KEEP_RAW_DAYS)
     expect(normalizeSettings({ keepRawDays: 0 }).keepRawDays).toBe(0)
+    expect(normalizeSettings({ keepRawDays: 30 }).keepRawDays).toBe(30)
   })
 
   it('数据容器：坏值回 bz-bill，合法值原样保留', () => {
@@ -191,5 +195,25 @@ describe('每批审核条数', () => {
   it('字段在 good 里，合法设置仍逐字段相等', () => {
     const full = { ...good, reviewBatchSize: 80 }
     expect(normalizeSettings(full)).toEqual(full)
+  })
+})
+
+// ============================================================
+// 保留天数输入校验（P2-43）
+// 设置页输入框用：越界给提示并回退旧值，不静默改写成默认 90。
+// ============================================================
+
+describe('保留天数输入校验', () => {
+  it('合法整数原样返回，0 表示永久保留', () => {
+    expect(resolveKeepRawDays('30', 90)).toEqual({ ok: true, value: 30 })
+    expect(resolveKeepRawDays('0', 90)).toEqual({ ok: true, value: 0 })
+    expect(resolveKeepRawDays('3650', 90)).toEqual({ ok: true, value: 3650 })
+  })
+
+  it('越界 / 非整数 / 空串不通过，保留旧值，不静默改写成 90', () => {
+    expect(resolveKeepRawDays('9999', 90)).toEqual({ ok: false, value: 90 })
+    expect(resolveKeepRawDays('-1', 90)).toEqual({ ok: false, value: 90 })
+    expect(resolveKeepRawDays('1.5', 90)).toEqual({ ok: false, value: 90 })
+    expect(resolveKeepRawDays('', 30)).toEqual({ ok: false, value: 30 })
   })
 })

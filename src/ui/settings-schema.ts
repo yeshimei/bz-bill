@@ -123,13 +123,30 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
     : fallback
 }
 
-/** 保留的原始天数：0 表示不保留；上限 10 年，超出当坏值 */
-const MAX_KEEP_DAYS = 3650
+/** 保留的原始天数上限：10 年 */
+export const MAX_KEEP_RAW_DAYS = 3650
 
 function keepDays(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isInteger(value)) return DEFAULT_SETTINGS.keepRawDays
-  if (value < 0 || value > MAX_KEEP_DAYS) return DEFAULT_SETTINGS.keepRawDays
+  if (typeof value !== 'number' || !Number.isInteger(value) || !Number.isFinite(value)) {
+    return DEFAULT_SETTINGS.keepRawDays
+  }
+  if (value < 0) return 0
+  if (value > MAX_KEEP_RAW_DAYS) return MAX_KEEP_RAW_DAYS
   return value
+}
+
+/**
+ * 设置页「保留原始天数」输入校验。
+ * 合法返回 { ok: true, value }；越界 / 非整数 / 空串返回 { ok: false, value: 旧值 }，
+ * 调用方据此提示并把输入框回退到旧值，不把坏值静默改写成默认 90。
+ * 0 = 永久保留（启动清理时 raw / dropped 都不删）。
+ */
+export function resolveKeepRawDays(input: string, current: number): { ok: boolean; value: number } {
+  const trimmed = input.trim()
+  if (trimmed === '') return { ok: false, value: current }
+  const n = Number(trimmed)
+  if (!Number.isInteger(n) || n < 0 || n > MAX_KEEP_RAW_DAYS) return { ok: false, value: current }
+  return { ok: true, value: n }
 }
 
 /** 发薪日：1-31，0 = 自动推测；坏值回 0，别让分析页拿 99 去猜 */

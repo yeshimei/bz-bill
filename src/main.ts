@@ -43,6 +43,7 @@ import {
 import { JsonlRepo } from './core/store/jsonl-repo'
 import { safeBatchFilePath } from './core/store/batch-id'
 import { clearLedger, type ClearLedgerResult } from './core/store/clear-ledger'
+import { rawPruneCutoff } from './core/store/raw-prune'
 import type { CommitResult } from './core/pipeline/commit'
 import type { Category, RawRecord, SourceId } from './core/model/types'
 import type { VisionImage } from './core/ai/index'
@@ -515,10 +516,10 @@ export default class BzBillPlugin extends Plugin {
    * 已入库账目、去重指纹、审核队列都不动；待审批次哪怕很旧也保留。
    */
   async pruneRawRecords(): Promise<void> {
-    const days = this.settings.keepRawDays
-    if (!Number.isFinite(days) || days <= 0) return
+    const cutoff = rawPruneCutoff(this.settings.keepRawDays, Date.now())
+    // 0 / 负数 / 非有限数 = 永久保留：raw / dropped 都不删。
+    if (cutoff === null) return
 
-    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
     const pending = new Set(this.pendingImports.map((item) => item.batch.id))
     const adapter = this.app.vault.adapter
 

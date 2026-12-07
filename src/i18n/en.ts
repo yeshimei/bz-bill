@@ -107,7 +107,8 @@ export const EN: Record<MsgKey, string> = {
   'settings.payday.desc': 'Which day of the month (1-31). Leave empty to let the analysis guess: it needs the same day across three months of income.',
   'settings.payday.placeholder': 'auto',
   'settings.keepRaw.name': 'Keep raw bills for (days)',
-  'settings.keepRaw.desc': 'Raw rows older than this are cleaned up on startup. Committed entries are untouched; batches still waiting for review are never cleaned.',
+  'settings.keepRaw.desc': 'Raw rows older than this are cleaned up on startup. Committed entries are untouched; batches still waiting for review are never cleaned. 0 keeps raw rows forever; range 0–3650 days.',
+  'settings.keepRaw.invalid': 'Enter an integer between 0 and 3650; 0 keeps raw records forever.',
   'settings.reviewBatch.name': 'Entries per review batch',
   'settings.reviewBatch.desc': 'When an import has hundreds of entries, the review page shows one batch at a time. Default 100, range 50–200. Entries from the same merchant stay together, so batches drift a little around the number.',
 

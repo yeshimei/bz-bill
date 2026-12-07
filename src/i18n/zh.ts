@@ -107,7 +107,8 @@ export const ZH = {
   'settings.payday.desc': '填几号（1–31）。留空就让分析页自己猜：同一个日号连续三个月有收入才算。',
   'settings.payday.placeholder': '留空自动',
   'settings.keepRaw.name': '原始账单保留天数',
-  'settings.keepRaw.desc': '超过这个天数的原始行会在启动时自动清理；已入库的账不受影响，待审批次不清理',
+  'settings.keepRaw.desc': '超过这个天数的原始行会在启动时自动清理；已入库的账不受影响，待审批次不清理。填 0 表示永久保留，范围 0–3650 天。',
+  'settings.keepRaw.invalid': '请填 0–3650 的整数；0 表示永久保留原始行',
   'settings.reviewBatch.name': '每批审核条数',
   'settings.reviewBatch.desc': '一次导入几百笔时，审核页每次只显示这一批；默认 100，可填 50–200。同一商户尽量不拆到两批，实际每批会在数字附近浮动。',
 
