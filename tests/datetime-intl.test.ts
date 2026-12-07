@@ -137,6 +137,26 @@ describe('parseDateTime · AM/PM 与毫秒', () => {
   })
 })
 
+describe('parseDateTime · 中文年月日与紧凑 8 位', () => {
+  it('2026年3月2日', () => {
+    expect(ymd(mustParse('2026年3月2日'))).toEqual([2026, 3, 2])
+  })
+
+  it('2026年3月2日 12:31:05 保留时间', () => {
+    const dt = mustParse('2026年3月2日 12:31:05')
+    expect(ymd(dt)).toEqual([2026, 3, 2])
+    expect(hms(dt)).toEqual([12, 31, 5])
+  })
+
+  it('20260302（紧凑 8 位）', () => {
+    expect(ymd(mustParse('20260302'))).toEqual([2026, 3, 2])
+  })
+
+  it('紧凑 8 位也做真实日期校验：20260230 → null', () => {
+    expect(parseDateTime('20260230')).toBeNull()
+  })
+})
+
 describe('detectDayOrder', () => {
   it('出现日 > 12 → dmy', () => {
     expect(detectDayOrder(['03/04/2026', '13/04/2026'])).toBe('dmy')

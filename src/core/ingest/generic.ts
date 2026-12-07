@@ -170,6 +170,7 @@ export class GenericParser implements Parser {
 
     let serialProblems = 0
     let amountProblems = 0
+    let dateProblems = 0
     let inferredFlow = 0
 
     /**
@@ -222,16 +223,27 @@ export class GenericParser implements Parser {
       }
 
       // 「合计」「小计」这类文本会占住时间列，必须先挡掉，
-      // 否则它会带着整行金额装成一笔交易
-      if (!/\d/.test(fields['交易时间'] ?? '') || !/[/\-:年月日]/.test(fields['交易时间'] ?? '')) {
+      // 否则它会带着整行金额装成一笔交易。只挡这两类：日期写法本身
+      // 交给 normalizeDateText 判定，不再用分隔符白名单——
+      // 2026.03.02 / 02.11.2026 / Nov 2, 2026 都会被白名单误杀。
+      const rawTime = fields['交易时间'] ?? ''
+      if (!/\d/.test(rawTime) || /合计|小计|总计/.test(rawTime)) {
         failRow(rowNo, cells)
         continue
       }
 
       // 归一成无歧义写法（03/04/2026 → 2026-03-04 00:00:00）：
       // 下游 to-txn 没有「这份文件哪一位是月」的上下文
-      const normalizedTime = normalizeDateText(fields['交易时间'] ?? '', dayOrder)
-      if (normalizedTime !== null) fields['交易时间'] = normalizedTime
+      const normalizedTime = normalizeDateText(rawTime, dayOrder)
+      if (normalizedTime === null) {
+        failRow(rowNo, cells)
+        dateProblems += 1
+        if (dateProblems <= 5) {
+          warnings.push(t('warn.row.dateFormat', { line: rowNo, value: rawTime }))
+        }
+        continue
+      }
+      fields['交易时间'] = normalizedTime
 
       if (fields['金额(元)'] === undefined || fields['金额(元)'] === '') {
         failRow(rowNo, cells)

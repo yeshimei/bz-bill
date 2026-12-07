@@ -4,7 +4,9 @@
  * 支持两类日期：
  * - 数字：`2026-03-02`、`2026/3/2`、`2026.03.02`（年在前）
  *         `03/04/2026`、`3-4-26`、`11.07.2026`（年在外，顺序由 `dayOrder` 给）
+ *         `20260302`（紧凑 8 位）
  * - 月名：`Mar 2, 2026`、`2 Mar 2026`、`02-Mar-2026`
+ * - 中文：`2026年3月2日`
  *
  * 时间部分可选：`12:31`、`12:31:05`、`12:31:05.123`、`1:05 PM`，
  * 并可带 `Z` / `+08:00` / `+0800` 偏移。
@@ -33,6 +35,12 @@ const TRAILING_TIME =
 
 /** 数字日期：三段、同一分隔符，最后一段是年份（4 位或 2 位）或首段是 4 位 */
 const NUMERIC_DATE = /^(\d{1,4})([-/.])(\d{1,2})\2(\d{1,4})$/
+
+/** 紧凑 8 位日期：`20260302`（部分银行 App 导出既无分隔符也无前导零） */
+const COMPACT_DATE = /^(\d{4})(\d{2})(\d{2})$/
+
+/** 中文日期：`2026年3月2日` */
+const CJK_DATE = /^(\d{4})年(\d{1,2})月(\d{1,2})日$/
 
 /** 月名（完整名与三字母缩写） */
 const MONTH_TOKEN =
@@ -249,6 +257,29 @@ function parseMonthNameDate(text: string): CalendarDate | null {
   return null
 }
 
+/** 紧凑 8 位与中文年月日；都按年在前的无歧义写法解析 */
+function parseFixedOrderDate(text: string): CalendarDate | null {
+  const compact = COMPACT_DATE.exec(text)
+  if (compact !== null) {
+    return {
+      year: Number(compact[1] ?? ''),
+      month: Number(compact[2] ?? ''),
+      day: Number(compact[3] ?? ''),
+    }
+  }
+
+  const cjk = CJK_DATE.exec(text)
+  if (cjk !== null) {
+    return {
+      year: Number(cjk[1] ?? ''),
+      month: Number(cjk[2] ?? ''),
+      day: Number(cjk[3] ?? ''),
+    }
+  }
+
+  return null
+}
+
 /**
  * 从一列日期文本里判定「月在前还是日在前」。
  *
@@ -302,7 +333,9 @@ export function parseDateTime(s: string, options: DateTimeOptions = {}): string 
   }
 
   const date =
-    parseMonthNameDate(datePart) ?? parseNumericDate(datePart, options.dayOrder ?? 'auto')
+    parseFixedOrderDate(datePart) ??
+    parseMonthNameDate(datePart) ??
+    parseNumericDate(datePart, options.dayOrder ?? 'auto')
   if (date === null) return null
   if (date.year < MIN_YEAR || date.year > MAX_YEAR) return null
 

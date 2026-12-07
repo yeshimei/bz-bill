@@ -20,7 +20,8 @@ import { isRefundedStatus } from '../normalize/flow'
 import { merchantsMatch } from '../refund/pair'
 import { applyUserRules } from '../review/apply-rules'
 import { tierOf } from '../review'
-import { rawToTxn } from './to-txn'
+import { rawToTxn, txnFailureOf } from './to-txn'
+import type { TxnFailure } from './to-txn'
 
 import type { ClassifyResult } from '../classify'
 import type { MatchOutcome } from '../match'
@@ -92,6 +93,14 @@ const FINGERPRINT_SUSPECT_CONFIDENCE = 0.5
 
 /** 一次最多在 warning 里列多少个行号 */
 const MAX_LISTED_ROWS = 10
+
+/** 坏行原因 → 用户可见文案。缺日期与缺金额都归「缺列」 */
+const FAILURE_KEYS: Record<TxnFailure, MsgKey> = {
+  missingDate: 'err.import.failureMissing',
+  missingAmount: 'err.import.failureMissing',
+  badDate: 'err.import.failureDate',
+  badAmount: 'err.import.failureAmount',
+}
 
 // ============================================================
 // 删单理由与文案
@@ -525,6 +534,7 @@ export async function importRecords(
   const warnings: string[] = [...(input.warnings ?? [])]
   const failed = new Set<number>(input.failedRows ?? [])
   const unnormalized: number[] = []
+  const failureRows = new Map<TxnFailure, number[]>()
   const txns: Txn[] = []
 
   // 手动录入/截图识别的记录在构造时还不知道 batchId，这里统一盖章后再落盘；
@@ -549,19 +559,35 @@ export async function importRecords(
     if (txn === null) {
       failed.add(raw.rowNo)
       unnormalized.push(raw.rowNo)
+      const failure = txnFailureOf(raw, sources[index]!)
+      if (failure !== null) {
+        const list = failureRows.get(failure)
+        if (list === undefined) failureRows.set(failure, [raw.rowNo])
+        else list.push(raw.rowNo)
+      }
       continue
     }
     txns.push(txn)
   }
 
+  const sep = locale() === 'zh' ? '、' : ', '
   if (unnormalized.length > 0) {
-    const sep = locale() === 'zh' ? '、' : ', '
     const listed = unnormalized.slice(0, MAX_LISTED_ROWS).join(sep)
     const more =
       unnormalized.length > MAX_LISTED_ROWS
         ? t('err.import.unnormalizedMore', { n: unnormalized.length })
         : ''
     warnings.push(t('err.import.unnormalized', { row: listed, more }))
+  }
+
+  // 分类再说一句：用户要知道该改日期格式、金额列，还是补列映射
+  for (const [failure, rows] of failureRows) {
+    const listedRows = rows.slice(0, MAX_LISTED_ROWS).join(sep)
+    const more =
+      rows.length > MAX_LISTED_ROWS
+        ? t('err.import.unnormalizedMore', { n: rows.length })
+        : ''
+    warnings.push(t(FAILURE_KEYS[failure], { row: listedRows, more }))
   }
 
   // 外币且没有汇率：入库但要告诉用户它不会进合计

@@ -29,6 +29,9 @@ export interface ToTxnContext {
   accountId?: string
 }
 
+/** 一条原始记录为什么归不成 Txn：按用户要改的那一列分类 */
+export type TxnFailure = 'missingDate' | 'badDate' | 'missingAmount' | 'badAmount'
+
 /** 没识别出账户时参与指纹的兜底值。必须稳定——改了会让全库指纹失配 */
 const FALLBACK_ACCOUNT_ID = 'external'
 
@@ -373,4 +376,26 @@ export function rawToTxn(raw: RawRecord, source: SourceId, ctx: ToTxnContext): T
   }
 
   return txn
+}
+
+/**
+ * 诊断 `rawToTxn` 返回 null 的原因，只用于坏行提示。
+ *
+ * 判定顺序与 `rawToTxn` 保持一致：先时间、后金额；「列没映射上 / 值为空」
+ * 与「有值但读不出」分开，用户才知道该改映射还是该改格式。
+ */
+export function txnFailureOf(raw: RawRecord, source: SourceId): TxnFailure | null {
+  const map = FIELD_MAPS[source] ?? CANONICAL_FIELDS
+  const index = indexFields(raw.fields ?? {})
+
+  const occurredRaw = pick(index, map.occurredAt)
+  if (occurredRaw === '') return 'missingDate'
+  if (parseDateTime(occurredRaw) === null) return 'badDate'
+
+  const amountRaw = pick(index, map.amount)
+  if (amountRaw === '') return 'missingAmount'
+  const cents = parseAmountToCents(amountRaw)
+  if (cents === null || cents < 0) return 'badAmount'
+
+  return null
 }
