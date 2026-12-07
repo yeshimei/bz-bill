@@ -691,8 +691,9 @@ export class JsonlRepo implements Repo {
         }
         this.allEntriesCache = sortEntries([...byId.values()])
       }
-      // 浅拷贝：调用方可能对返回对象打补丁，不能污染缓存
-      return this.allEntriesCache.map((entry) => ({ ...entry }))
+      // 快照已在内存，返回只读引用，不再每次浅拷贝全表。调用方不得改返回条目：
+      // 要改走 updateEntry，补丁打到缓存上会污染下一次列表；排序/筛选先展开副本。
+      return this.allEntriesCache
     }
 
     const byId = new Map<string, Entry>()

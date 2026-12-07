@@ -720,8 +720,21 @@ describe('JsonlRepo 文件布局与持久化', () => {
     expect(await fileExists(febFile)).toBe(true)
   })
 
-  it('root 及子目录不存在时会自动创建', async () => {
-    const base = await getTmpBase()
+  // P2-9：首页 / 账单页 / 分析页每次切页都 listEntries；旧实现每次把全表浅拷贝一遍，
+  // 条目一多就是整库 O(n) 复制。快照本身已在内存，返回只读引用即可。
+  it('listEntries 重复调用返回同一份只读快照，不每次浅拷贝全表', async () => {
+    const { repo } = await makeJsonlRepoAt()
+    await repo.appendEntries([makeEntry({ date: '2026-03-05' }), makeEntry({ date: '2026-03-06' })])
+
+    const first = await repo.listEntries()
+    const second = await repo.listEntries()
+
+    expect(second).toHaveLength(first.length)
+    expect(second[0]).toBe(first[0])
+    expect(second[1]).toBe(first[1])
+  })
+
+  it('root 及子目录不存在时会自动创建', async () => {    const base = await getTmpBase()
     tmpCase += 1
     const root = join(base, `nested-${tmpCase}`, 'deep', 'root')
     const repo = new JsonlRepo(root, new NodeFilePort())
