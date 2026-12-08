@@ -37,6 +37,7 @@ import { categoryLabelOf, categoryPatch, type PickedCategory } from '../core/cla
 import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
 import { restoreDroppedRecords } from '../core/review/restore'
 import { renderIgnoredList } from './ignored-list'
+import { captureScrollAnchor, restoreScrollAnchor } from './scroll-anchor'
 import { AutoList } from './autolist'
 import { autolistStart, BILLS_BATCH } from './list-window'
 import type BzBillPlugin from '../main'
@@ -170,6 +171,8 @@ export class BillsPane extends Pane {
   private refundCache = new RefundPairCache()
   /** 本次渲染用到的确定性配对结果：用来反推自动 / 手动挂载 */
   private currentPairs: RefundPair[] = []
+  /** 已摘掉挂载、规则又能配上的退款：从支出子行剔出，并进待挂载区 */
+  private pendingStandalone: Entry[] = []
   /** 用户规则：分类偏离判定要拿它重算默认分类 */
   private rules: Rule[] = []
 
@@ -906,11 +909,28 @@ export class BillsPane extends Pane {
       pairRefunds(entries, { skipLinked: false }),
     )
     this.currentPairs = pairs
-    const units = buildBillUnits(periodEntries, this.allEntries, pairs).filter((unit) =>
+    this.pendingStandalone = []
+    const allUnits = buildBillUnits(periodEntries, this.allEntries, pairs)
+    const units: BillUnit[] = []
+    for (const unit of allUnits) {
+      if (unit.kind !== 'expense') {
+        units.push(unit)
+        continue
+      }
+      // 用户明确摘掉挂载的退款，规则即使还能配上也不留在支出子行：
+      // 否则子行按钮已是「挂到账单」，副文案却还写着冲销哪笔支出，首帧自相矛盾。
+      const kept: Entry[] = []
+      for (const refund of unit.refunds) {
+        if (refundLinkStatus(refund, pairs) === 'pending') this.pendingStandalone.push(refund)
+        else kept.push(refund)
+      }
+      units.push({ ...unit, refunds: kept })
+    }
+    const filtered = units.filter((unit) =>
       unitEntries(unit).some((entry) => this.entryPassesFilters(entry)),
     )
     // 未挂载退款单独进「待挂载」区，不混在日常账单列表里翻
-    const attached = units.filter((unit) => !(unit.kind === 'refund' && unit.expense === null))
+    const attached = filtered.filter((unit) => !(unit.kind === 'refund' && unit.expense === null))
     const filter: BillUnitFilter = this.filter === 'ignored' ? 'all' : this.filter
     return selectBillUnits(attached, filter)
   }
@@ -920,10 +940,14 @@ export class BillsPane extends Pane {
     this.listAutos = []
     container.empty()
     const units = this.currentUnits(periodEntries)
-    const pending = pendingRefunds(
+    const pendingRule = pendingRefunds(
       this.allEntries.filter((entry) => entry.flowType === 'refund'),
       this.currentPairs,
-    ).filter((entry) => this.entryPassesFilters(entry))
+    )
+    const pendingIds = new Set(pendingRule.map((entry) => entry.id))
+    const pending = pendingRule
+      .concat(this.pendingStandalone.filter((entry) => !pendingIds.has(entry.id)))
+      .filter((entry) => this.entryPassesFilters(entry))
 
     if (units.length === 0 && pending.length === 0) {
       emptyState(container, {
@@ -1140,14 +1164,17 @@ export class BillsPane extends Pane {
     const sub = main.createDiv({ cls: 'bz-bill-sub' })
     sub.createSpan({ text: formatShortTime(refund.occurredAt) })
     sub.createSpan({ cls: 'bz-sep' })
-    if (parent === null) {
+    // 待挂载状态的退款不显示「冲销哪笔支出」：父行只在确实挂着时才参与副文案，
+    // 避免按钮与副文案各说各话。
+    const displayParent = linkStatus === 'pending' ? null : parent
+    if (displayParent === null) {
       sub.createSpan({ cls: 'bz-bill-tag is-warn', text: t('bills.refund.unmatched') })
     } else {
-      const full = refund.amountCents >= parent.amountCents
+      const full = refund.amountCents >= displayParent.amountCents
       sub.createSpan({
         text: `${full ? t('bills.refund.full') : t('bills.refund.partial')} · ${t(
           'bills.refund.offset',
-          { date: parent.date.slice(5) },
+          { date: displayParent.date.slice(5) },
         )}`,
       })
     }
@@ -1237,7 +1264,9 @@ export class BillsPane extends Pane {
             }
             this.refundCache.invalidate()
             new Notice(t('bills.refund.linkedOk'))
+            const anchor = captureScrollAnchor(this.scrollerEl())
             await this.render()
+            restoreScrollAnchor(this.scrollerEl(), anchor)
             void this.plugin.refreshViews()
           })()
         })
@@ -1247,6 +1276,11 @@ export class BillsPane extends Pane {
     search.addEventListener('input', () => paint(search.value))
     paint('')
     modal.open()
+  }
+
+  /** 列表滚动容器：重绘前后用锚点保住滚动距离，不把用户顶回顶部 */
+  private scrollerEl(): HTMLElement | null {
+    return this.contentEl
   }
 
   /** 撤销挂载：把退款退回待挂载区，规则重算不会再自动占这笔支出的额度 */
@@ -1262,7 +1296,9 @@ export class BillsPane extends Pane {
     await this.plugin.repo.updateEntry(refund.id, { refundOf: undefined })
     this.refundCache.invalidate()
     new Notice(t('bills.refund.unlinkedOk'))
+    const anchor = captureScrollAnchor(this.scrollerEl())
     await this.render()
+    restoreScrollAnchor(this.scrollerEl(), anchor)
     void this.plugin.refreshViews()
   }
 

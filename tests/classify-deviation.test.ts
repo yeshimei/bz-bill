@@ -58,4 +58,68 @@ describe('categoryDeviated', () => {
     expect(categoryDeviated(entry({ categoryId: 'cat_food' }), rules)).toBe(false)
     expect(categoryDeviated(entry({ categoryId: 'cat_shopping' }), rules)).toBe(true)
   })
+
+  it('规则只记到父类：条目挂着父类下的二级子分类 → 不算偏离', () => {
+    const rules: Rule[] = [
+      {
+        id: 'r1',
+        scope: { type: 'merchant', value: '某小店' },
+        action: 'categorize',
+        categoryId: 'cat_food',
+        enabled: true,
+        origin: 'user',
+        hitCount: 0,
+        priority: 0,
+      },
+    ]
+    expect(
+      categoryDeviated(
+        entry({ categoryId: 'cat_food', subCategoryId: 'cat_food_coffee' }),
+        rules,
+      ),
+    ).toBe(false)
+  })
+
+  it('规则只记到父类：条目父类被改成别的 → 偏离', () => {
+    const rules: Rule[] = [
+      {
+        id: 'r1',
+        scope: { type: 'merchant', value: '某小店' },
+        action: 'categorize',
+        categoryId: 'cat_food',
+        enabled: true,
+        origin: 'user',
+        hitCount: 0,
+        priority: 0,
+      },
+    ]
+    expect(
+      categoryDeviated(
+        entry({ categoryId: 'cat_shopping', subCategoryId: 'cat_shopping_clothing' }),
+        rules,
+      ),
+    ).toBe(true)
+  })
+
+  it('规则记到二级：条目同一父类 + 同一二级 → 不算偏离', () => {
+    const rules: Rule[] = [
+      {
+        id: 'r1',
+        scope: { type: 'merchant', value: '某小店' },
+        action: 'categorize',
+        categoryId: 'cat_shopping',
+        subCategoryId: 'cat_shopping_clothing',
+        enabled: true,
+        origin: 'user',
+        hitCount: 0,
+        priority: 0,
+      },
+    ]
+    expect(
+      categoryDeviated(
+        entry({ categoryId: 'cat_shopping', subCategoryId: 'cat_shopping_clothing' }),
+        rules,
+      ),
+    ).toBe(false)
+  })
 })

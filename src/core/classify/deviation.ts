@@ -16,13 +16,26 @@ function leafOf(categoryId: string | undefined, subCategoryId: string | undefine
   return (subCategoryId?.trim() ?? categoryId?.trim() ?? '')
 }
 
-/** 当前分类是否与系统重算的默认分类不同。未分类的条目不算偏离。 */
+/**
+ * 当前分类是否与系统重算的默认分类不同。未分类的条目不算偏离。
+ *
+ * 比较口径跟规则记录的层级走：规则 / 词典记到二级，就比二级叶子；
+ * 只记到父类，就只比父类——条目挂着父类下的二级子分类不算被改过，
+ * 只有父类被换成别的才算偏离。
+ */
 export function categoryDeviated(entry: Entry, rules: Rule[]): boolean {
-  const current = leafOf(entry.categoryId, entry.subCategoryId)
-  if (current === '') return false
+  const currentLeaf = leafOf(entry.categoryId, entry.subCategoryId)
+  if (currentLeaf === '') return false
+  const currentParent = entry.categoryId?.trim() ?? ''
 
   // 剥掉当前预设分类再喂给分类器，否则它会原样回显当前值，永远比不出偏离
   const probe = { ...entry, categoryId: undefined, subCategoryId: undefined } as Txn
   const rebuilt = classifyTransaction(probe, rules)
-  return current !== leafOf(rebuilt.categoryId, rebuilt.subCategoryId)
+  const rebuiltParent = rebuilt.categoryId?.trim() ?? ''
+  const rebuiltSub = rebuilt.subCategoryId?.trim() ?? ''
+
+  if (rebuiltSub !== '') {
+    return currentLeaf !== rebuiltSub
+  }
+  return currentParent !== rebuiltParent
 }
