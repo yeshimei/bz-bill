@@ -18,7 +18,7 @@ import type { EntryEditDraft } from '../core/entry/edit'
 import { centsToYuan } from '../core/normalize/money'
 import type { Account, Category, Entry } from '../core/model/types'
 import type BzBillPlugin from '../main'
-import { t } from '../i18n/strings'
+import { t, type MsgKey } from '../i18n/strings'
 import { accountLabelOf } from '../i18n/labels'
 import { currencySymbol, currencyUnit } from '../core/ledger/currency'
 import { categoryIcon } from './category-icons'
@@ -279,6 +279,22 @@ export class BillDetailModal extends Modal {
     if (entry.refundOf !== undefined) {
       rows.push([t('detail.meta.refundOf'), entry.refundOf])
     }
+    if (entry.description !== undefined && entry.description !== '') {
+      rows.push([t('field.description'), entry.description])
+    }
+    if (entry.payMethod !== undefined && entry.payMethod !== '') {
+      rows.push([t('field.payMethod'), entry.payMethod])
+    }
+    if (entry.tradeType !== undefined && entry.tradeType !== '') {
+      rows.push([t('field.tradeType'), entry.tradeType])
+    }
+    if (entry.sourceStatus !== undefined && entry.sourceStatus !== '') {
+      rows.push([t('field.status'), entry.sourceStatus])
+    }
+    for (const [header, value] of Object.entries(entry.extraFields ?? {})) {
+      if (value === '') continue
+      rows.push([extraFieldLabel(header), value])
+    }
 
     const meta = root.createEl('details', { cls: 'bz-detail-meta' })
     meta.createEl('summary', {
@@ -351,6 +367,20 @@ export class BillDetailModal extends Modal {
     this.lightbox?.remove()
     this.lightbox = null
   }
+}
+
+/** 自由字段表头 → 友好文案；认不出的表头照原样显示 */
+const EXTRA_LABEL_PATTERNS: ReadonlyArray<[RegExp, MsgKey]> = [
+  [/^(商家订单号|商户单号)$/, 'field.merchantOrderId'],
+  [/^(对方账号|对方账户)$/, 'field.counterpartyAccount'],
+  [/^(服务费（元）|服务费\(元\)|服务费|手续费（元）|手续费\(元\)|手续费)$/, 'field.fee'],
+]
+
+function extraFieldLabel(header: string): string {
+  for (const [pattern, key] of EXTRA_LABEL_PATTERNS) {
+    if (pattern.test(header)) return t(key)
+  }
+  return header
 }
 
 /** 分类下拉：一级 + 缩进的二级，一级本身也能选；自定义分类一并进入 */

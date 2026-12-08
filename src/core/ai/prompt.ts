@@ -27,12 +27,25 @@ function menuLinesOf(menu: ClassifyPrompt['menu']): string[] {
   return menu.map((entry, index) => `${index + 1}. ${entry.label}（${entry.id}）`)
 }
 
+function itemCells(item: AiPromptItem): string[] {
+  const extra =
+    item.extra === undefined
+      ? ''
+      : Object.entries(item.extra)
+          .filter(([, value]) => value !== undefined && value.trim() !== '')
+          .map(([key, value]) => `${cleanCell(key)}=${cleanCell(value)}`)
+          .join('; ')
+  return [
+    cleanCell(item.merchant),
+    cleanCell(item.description),
+    cleanCell(item.note),
+    cleanCell(item.tradeType),
+    extra,
+  ]
+}
+
 function itemLinesOf(items: AiPromptItem[]): string[] {
-  return items.map((item, index) =>
-    [index + 1, cleanCell(item.merchant), cleanCell(item.description), cleanCell(item.tradeType)].join(
-      '|',
-    ),
-  )
+  return items.map((item, index) => [index + 1, ...itemCells(item)].join('|'))
 }
 
 export function buildClassifyPrompt(
@@ -48,13 +61,14 @@ export function buildClassifyPrompt(
     ...menuLinesOf(menu),
     '',
     '## 待分类商户',
-    '每行格式：编号|商户名|备注|交易类型',
+    '每行格式：编号|商户名|商品说明|备注|交易类型|其他未映射字段',
     '',
     ...itemLinesOf(items),
     '',
     '## 规则',
     '- 每个商户选一个编号，能填二级就不填一级。',
-    '- 从商户名、备注、交易类型都判断不出消费内容时（只有人名、昵称、手机号），编号填 0。',
+    '- 商品说明、备注、对方账号等文字写明了消费用途（话费充值、转账、代缴等）时，以文字为准，不要只凭商户名判断。',
+    '- 从商户名、说明、备注、交易类型都判断不出消费内容时（只有人名、昵称、手机号），编号填 0。',
     '- 商户名是公司全称、从名字看不出实际卖什么（例如「XX网络科技有限公司」），编号也填 0。',
     '- 判断不了就填 0，不要猜。猜错比留空更糟。',
     '- 只输出 JSON，格式 {"r":[{"i":1,"c":25},{"i":2,"c":0}]}，不要任何解释。',

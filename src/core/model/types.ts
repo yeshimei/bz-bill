@@ -185,6 +185,12 @@ export interface TransactionCore {
   originalAmountCents?: number
   /** 折算汇率：1 原币 = fxRate 本位币；缺省表示还没折算 */
   fxRate?: number
+  /**
+   * 自由字段：固定槽位之外的原始列，按原表头原样透传。
+   * 不进指纹、不参与分类判定，只供详情核对与 AI 送模；旧库缺省按空处理，
+   * 不需要数据迁移。值都是字符串，空串与 `/` 占位不写入。
+   */
+  extraFields?: Record<string, string>
 }
 
 export interface Txn extends TransactionCore {

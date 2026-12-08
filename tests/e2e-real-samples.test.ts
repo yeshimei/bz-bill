@@ -60,6 +60,12 @@ describe.skipIf(!HAS_SAMPLE)('真实微信账单 → 完整管线', () => {
       }
     }
 
+    // 本轮：商户单号进 extraFields，交易单号仍落 externalId
+    const withMerchantOrder = result.txns.some(
+      (txn) => (txn.extraFields?.['商户单号'] ?? '') !== '',
+    )
+    expect(withMerchantOrder).toBe(true)
+
     // P0-2 回归：成对退款的支出行与退款行都保留，净支出才是真实值。
     // 旧实现删掉 5 笔支出、留下 5 笔退款，净支出少算 181.77 元。
     const refundedExpenses = result.txns.filter(
@@ -128,5 +134,11 @@ describe.skipIf(!HAS_ALIPAY_SAMPLE)('真实支付宝 2026 账单 → 完整管�
     expect(totals.expenseCents).toBe(196325)
     expect(totals.refundCents).toBe(0)
     expect(totals.netExpenseCents).toBe(196325)
+
+    // 本轮：商家订单号等未映射列进 extraFields，不被归一化丢掉
+    const withMerchantOrder = result.txns.some(
+      (txn) => (txn.extraFields?.['商家订单号'] ?? '') !== '',
+    )
+    expect(withMerchantOrder).toBe(true)
   })
 })

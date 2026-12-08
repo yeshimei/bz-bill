@@ -47,6 +47,9 @@ export function entryFromTxn(txn: Txn, timestamp: string): Entry {
   if (txn.currency) entry.currency = txn.currency
   if (txn.originalAmountCents !== undefined) entry.originalAmountCents = txn.originalAmountCents
   if (txn.fxRate !== undefined) entry.fxRate = txn.fxRate
+  if (txn.extraFields !== undefined && Object.keys(txn.extraFields).length > 0) {
+    entry.extraFields = { ...txn.extraFields }
+  }
 
   return entry
 }

@@ -19,17 +19,40 @@ import type { AiSuggestion } from './types'
 const FLOW_TYPES: readonly FlowType[] = ['expense', 'income', 'refund', 'transfer']
 
 /**
- * 缓存格式版本：记录结构 / 模型口径 / 分类树口径变了就 +1，旧缓存自动失效。
+ * 缓存格式版本：记录结构 / 模型口径 / 分类树口径 / prompt 字段集合变了就 +1，
+ * 旧缓存自动失效。
  *
  * v1 没有版本号，弃权（categoryId === null）也被写进去，结果是「新增分类对
  * 老商户永不生效」。v2 键里带版本、弃权不落缓存；v3 记录内带版本号、模型与
- * 分类树指纹，换模型 / 改树后旧记录不再命中。
+ * 分类树指纹，换模型 / 改树后旧记录不再命中。v4 prompt 补送备注与自由字段，
+ * 缓存键再带上下文指纹。
  */
-export const CACHE_VERSION = 3
+export const CACHE_VERSION = 4
 
-/** 缓存键：版本 + 流类型 + 商户名，用 NUL 分隔避免拼接歧义 */
-export function suggestionKey(flowType: string, merchantKey: string): string {
-  return `v${CACHE_VERSION}\u0000${flowType}\u0000${merchantKey}`
+/** 缓存键：版本 + 流类型 + 商户名 + 上下文指纹，用 NUL 分隔避免拼接歧义 */
+export function suggestionKey(flowType: string, merchantKey: string, ctx = ''): string {
+  return `v${CACHE_VERSION}\u0000${flowType}\u0000${merchantKey}\u0000${ctx}`
+}
+
+/**
+ * 送模上下文指纹：商品说明 / 备注 / 交易类型 / 自由字段排序后哈希。
+ *
+ * 同一商户名但上下文不同（例如同名商户一笔话费一笔奶茶），缓存不能互相顶替；
+ * 键顺序无关，相同内容稳定。
+ */
+export function contextFingerprint(item: {
+  description?: string
+  note?: string
+  tradeType?: string
+  extra?: Record<string, string>
+}): string {
+  const parts: string[] = [item.description ?? '', item.note ?? '', item.tradeType ?? '']
+  if (item.extra !== undefined) {
+    for (const key of Object.keys(item.extra).sort()) {
+      parts.push(`${key}=${item.extra[key] ?? ''}`)
+    }
+  }
+  return sha1Hex(parts.join('␟')).slice(0, 16)
 }
 
 /** 命中缓存需要对齐的元信息：模型 + 分类树指纹 */
@@ -101,6 +124,7 @@ function isSuggestion(value: unknown): value is AiSuggestion {
   if (typeof categoryId === 'string' && categoryId === '') return false
 
   if (record.subCategoryId !== undefined && typeof record.subCategoryId !== 'string') return false
+  if (record.ctx !== undefined && typeof record.ctx !== 'string') return false
 
   return true
 }

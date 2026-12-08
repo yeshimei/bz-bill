@@ -90,6 +90,8 @@ export interface AiSuggestion {
   model: string
   /** 缓存写入时的分类树指纹；树变了旧建议不再命中（P2-16） */
   tree?: string
+  /** 送模上下文指纹：同一商户名但备注 / 说明不同时，缓存不能互相顶替 */
+  ctx?: string
   createdAt: string
 }
 
@@ -98,7 +100,10 @@ export interface AiPromptItem {
   merchantKey: string
   merchant: string
   description?: string
+  note?: string
   tradeType?: string
+  /** 未落进固定槽位的原始字段（对方账号、商户单号、手续费等），原样带给模型 */
+  extra?: Record<string, string>
   flowType: FlowType
 }
 

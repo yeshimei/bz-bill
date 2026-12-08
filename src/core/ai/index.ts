@@ -15,6 +15,7 @@ export {
   cacheEntryMatches,
   categoryTreeFingerprint,
   CACHE_VERSION,
+  contextFingerprint,
   parseSuggestionCache,
   serializeSuggestions,
   suggestionKey,

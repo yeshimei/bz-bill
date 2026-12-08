@@ -11,7 +11,7 @@
  *    真正入库仍然要用户点确认。
  */
 
-import { cacheEntryMatches, categoryTreeFingerprint, suggestionKey } from './cache'
+import { cacheEntryMatches, categoryTreeFingerprint, contextFingerprint, suggestionKey } from './cache'
 import { t } from '../../i18n/strings'
 import { parseClassifyResponse } from './parse'
 import { buildClassifyPrompt } from './prompt'
@@ -62,16 +62,19 @@ function collectItems(txns: Txn[]): Map<string, AiPromptItem> {
     const merchantKey = txn.merchantKey.trim()
     if (merchantKey === '') continue
 
-    const key = suggestionKey(txn.flowType, merchantKey)
-    if (items.has(key)) continue
-
     const item: AiPromptItem = {
       merchantKey,
       merchant: txn.merchant,
       flowType: txn.flowType,
     }
     if (txn.description !== undefined && txn.description !== '') item.description = txn.description
+    if (txn.note !== undefined && txn.note !== '') item.note = txn.note
     if (txn.tradeType !== undefined && txn.tradeType !== '') item.tradeType = txn.tradeType
+    if (txn.extraFields !== undefined) item.extra = txn.extraFields
+
+    const ctx = contextFingerprint(item)
+    const key = suggestionKey(txn.flowType, merchantKey, ctx)
+    if (items.has(key)) continue
 
     items.set(key, item)
   }
@@ -91,6 +94,7 @@ function toSuggestion(
   parsed: ParsedSuggestion,
   model: string,
   createdAt: string,
+  ctx?: string,
 ): AiSuggestion {
   const base: AiSuggestion = {
     merchantKey: parsed.merchantKey,
@@ -101,6 +105,7 @@ function toSuggestion(
     createdAt,
   }
   if (parsed.subCategoryId !== undefined) base.subCategoryId = parsed.subCategoryId
+  if (ctx !== undefined && ctx !== '') base.ctx = ctx
   return base
 }
 
@@ -118,7 +123,7 @@ export async function aiClassifyTxns(
   const cached = new Map<string, AiSuggestion>()
   for (const item of deps.cache ?? []) {
     if (!cacheEntryMatches(item, matchMeta)) continue
-    cached.set(suggestionKey(item.flowType, item.merchantKey), item)
+    cached.set(suggestionKey(item.flowType, item.merchantKey, item.ctx ?? ''), item)
   }
 
   const suggestions: AiSuggestion[] = []
@@ -176,8 +181,10 @@ export async function aiClassifyTxns(
           json: true,
         })
         const createdAt = now()
-        for (const parsed of parseClassifyResponse(response.content, built.items, built.menu)) {
-          suggestions.push(toSuggestion(parsed, deps.model, createdAt))
+        const parsedList = parseClassifyResponse(response.content, built.items, built.menu)
+        for (const [offset, parsed] of parsedList.entries()) {
+          const ctx = built.items[offset] === undefined ? undefined : contextFingerprint(built.items[offset])
+          suggestions.push(toSuggestion(parsed, deps.model, createdAt, ctx))
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -225,6 +232,7 @@ function inheritRefundCategories(suggestions: AiSuggestion[]): AiSuggestion[] {
       createdAt: item.createdAt,
     }
     if (source.subCategoryId !== undefined) inherited.subCategoryId = source.subCategoryId
+    if (source.ctx !== undefined) inherited.ctx = source.ctx
     return inherited
   })
 }

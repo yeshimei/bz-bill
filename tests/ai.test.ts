@@ -7,6 +7,7 @@ import {
   cacheEntryMatches,
   categoryTreeFingerprint,
   CACHE_VERSION,
+  contextFingerprint,
   parseClassifyResponse,
   parseSuggestionCache,
   serializeSuggestions,
@@ -154,8 +155,8 @@ describe('buildClassifyPrompt', () => {
       cats,
     )
 
-    expect(built.prompt).toContain('1|清岗涧卫生室|收款方备注:二维码收款')
-    expect(built.prompt).toContain('2|Valve|Steam Purchase')
+    expect(built.prompt).toContain('1|清岗涧卫生室|收款方备注:二维码收款|')
+    expect(built.prompt).toContain('2|Valve|Steam Purchase|')
     expect(built.items).toHaveLength(2)
     expect(built.items[0]!.merchantKey).toBe('清岗涧卫生室')
   })
@@ -295,7 +296,7 @@ describe('缓存序列化', () => {
   })
 
   it('缓存键带版本号，旧版缓存不会顶替新结果', () => {
-    expect(suggestionKey('expense', '天豪')).toBe('v3\u0000expense\u0000天豪')
+    expect(suggestionKey('expense', '天豪')).toBe('v4\u0000expense\u0000天豪\u0000')
   })
 
   it('坏行跳过，不影响好行', () => {
@@ -436,7 +437,9 @@ describe('aiClassifyTxns', () => {
       port,
       model: 'test-model',
       categories: cats,
-      cache: [suggestion({ tree: categoryTreeFingerprint(cats) })],
+      cache: [
+        suggestion({ tree: categoryTreeFingerprint(cats), ctx: contextFingerprint({}) }),
+      ],
       now: () => NOW,
     })
 

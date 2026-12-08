@@ -356,7 +356,9 @@ export function rawToTxn(raw: RawRecord, source: SourceId, ctx: ToTxnContext): T
     tags,
   }
 
-  const description = optional(pick(index, map.description))
+  let description = optional(pick(index, map.description))
+  // 商品列的 `/`（含全角 ／）是「无内容」占位，和备注、支付方式同口径清掉
+  if (description !== undefined && isSlashPlaceholder(description)) description = undefined
   if (description !== undefined) txn.description = description
 
   const payMethod = optional(pick(index, map.payMethod))
@@ -390,6 +392,21 @@ export function rawToTxn(raw: RawRecord, source: SourceId, ctx: ToTxnContext): T
     txn.currency = currency
     txn.originalAmountCents = amountCents
   }
+
+  // 固定槽位之外的原始列原样透传：不进指纹、不参与分类判定，
+  // 只供详情核对与 AI 送模。已被映射表认走的列不重复放进来。
+  const consumedAliases = new Set<string>()
+  for (const aliases of Object.values(map)) {
+    for (const alias of aliases) consumedAliases.add(canonKey(alias))
+  }
+  const extra: Record<string, string> = {}
+  for (const [header, value] of Object.entries(raw.fields ?? {})) {
+    if (consumedAliases.has(canonKey(header))) continue
+    const text = value.trim()
+    if (text === '' || isSlashPlaceholder(text)) continue
+    extra[header] = text
+  }
+  if (Object.keys(extra).length > 0) txn.extraFields = extra
 
   return txn
 }
