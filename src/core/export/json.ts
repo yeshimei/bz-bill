@@ -223,6 +223,9 @@ function parseEntry(value: unknown, index: number): Entry {
   assignOptionalString(entry, 'sourceStatus', value, path)
   assignOptionalString(entry, 'tradeType', value, path)
 
+  const extraFields = readOptionalStringMap(value, 'extraFields', path)
+  if (extraFields !== undefined) entry.extraFields = extraFields
+
   const reimbursement = readOptionalEnum<'pending' | 'done'>(
     value,
     'reimbursement',
@@ -280,6 +283,27 @@ function readOptionalBoolean(
     throw new Error(t('err.json.boolean', { path, field }))
   }
   return value
+}
+
+/** 自由字段：字符串 → 字符串的可选字典；值不是字符串就报错，不静默吞 */
+function readOptionalStringMap(
+  record: Record<string, unknown>,
+  field: string,
+  path: string,
+): Record<string, string> | undefined {
+  const value = record[field]
+  if (value === undefined) return undefined
+  if (!isRecord(value)) {
+    throw new Error(t('err.json.object', { path: `${path}.${field}` }))
+  }
+  const out: Record<string, string> = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item !== 'string') {
+      throw new Error(t('err.json.string', { path: `${path}.${field}`, field: key }))
+    }
+    out[key] = item
+  }
+  return out
 }
 
 function readOptionalEnum<T extends string>(

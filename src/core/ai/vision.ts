@@ -44,6 +44,10 @@ export interface VisionDraft {
   description?: string
   note?: string
   externalId?: string
+  payMethod?: string
+  status?: string
+  /** 固定槽位之外、模型照抄下来的原始信息（对方账号、商户单号等） */
+  extraFields?: Record<string, string>
   /** 模型原始输出的一行，排查用 */
   rawText: string
   /** 这笔来自第几张图（多图识别时用于关联附件） */
@@ -78,6 +82,20 @@ const DEFAULT_CONCURRENCY = 2
 /** 单张图最多收多少笔，防止模型把整年账单背出来 */
 const MAX_DRAFTS_PER_IMAGE = 80
 
+/** 模型输出里已被固定槽位认走的键；其余键收进 `extraFields` 原样保留 */
+const KNOWN_ROW_KEYS = new Set([
+  't', 'time', 'date', '时间', '日期',
+  'm', 'merchant', '商户', '对方', 'name', 'title',
+  'a', 'amount', '金额', 'money',
+  'd', 'direction', 'flow', '收支', '类型',
+  'desc', 'description', '商品', '摘要', 'item',
+  'n', 'note', '备注',
+  'id', 'orderNo', '单号', '交易号', 'o',
+  'c', 'category', '分类',
+  'p', 'payMethod', '支付方式', '方式',
+  's', 'status', '状态', '交易状态',
+])
+
 /** 默认当前时间：本地日历日期 0 点。`toISOString()` 是 UTC，东八区凌晨会退回前一天 */
 export function defaultNow(): string {
   return `${localDateString()}T00:00:00`
@@ -107,7 +125,7 @@ export function buildVisionPrompt(today: string): string {
     '只输出 JSON，不要解释：',
     '{"t":[{"t":"2026-03-02 12:31","m":"瑞幸咖啡","a":"18.00","d":"支出","c":"餐饮","n":""}]}',
     '',
-    '字段：t=时间，m=商户/对方，a=金额（元，正数，字符串），d=收支，c=分类提示，n=备注',
+    '字段：t=时间，m=商户/对方，a=金额（元，正数，字符串），d=收支，c=分类提示，n=备注，p=支付方式，s=交易状态，o=订单号；截图里还有的其他信息（对方账号、商户单号等），用短键名原样带上',
     '',
     '## 规则',
     '- 截图里有几笔就输出几笔，按从上到下的顺序，不要合并、不要汇总。',
@@ -314,7 +332,9 @@ export function parseVisionResponse(
     const merchant = textOf(row, ['m', 'merchant', '商户', '对方', 'name', 'title'])
     const description = textOf(row, ['desc', 'description', '商品', '摘要', 'item'])
     const note = textOf(row, ['n', 'note', '备注'])
-    const externalId = textOf(row, ['id', 'orderNo', '单号', '交易号'])
+    const externalId = textOf(row, ['id', 'orderNo', '单号', '交易号', 'o'])
+    const payMethod = textOf(row, ['p', 'payMethod', '支付方式', '方式'])
+    const status = textOf(row, ['s', 'status', '状态', '交易状态'])
 
     const draft: VisionDraft = {
       occurredAt: occurredAt ?? `${today}T00:00:00`,
@@ -328,6 +348,22 @@ export function parseVisionResponse(
     if (description !== '' && description !== draft.merchant) draft.description = description
     if (note !== '') draft.note = note
     if (externalId !== '') draft.externalId = externalId
+    if (payMethod !== '') draft.payMethod = payMethod
+    if (status !== '') draft.status = status
+
+    const extra: Record<string, string> = {}
+    for (const [key, value] of Object.entries(row)) {
+      if (KNOWN_ROW_KEYS.has(key)) continue
+      const text =
+        typeof value === 'string'
+          ? value.trim()
+          : typeof value === 'number' && Number.isFinite(value)
+            ? String(value)
+            : ''
+      if (text === '') continue
+      extra[key] = text
+    }
+    if (Object.keys(extra).length > 0) draft.extraFields = extra
 
     const key = draftKey(draft)
     if (seen.has(key)) {
@@ -379,6 +415,9 @@ export function draftsToRecords(
     if (draft.description !== undefined) fields['商品'] = draft.description
     if (draft.note !== undefined) fields['备注'] = draft.note
     if (draft.externalId !== undefined) fields['交易号'] = draft.externalId
+    if (draft.payMethod !== undefined) fields['支付方式'] = draft.payMethod
+    if (draft.status !== undefined && draft.flowType !== 'refund') fields['交易状态'] = draft.status
+    if (draft.extraFields !== undefined) Object.assign(fields, draft.extraFields)
 
     const record: RawRecord = {
       batchId: '',
