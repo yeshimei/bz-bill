@@ -973,6 +973,7 @@ export const ZH = {
   'revi.rv.tab.orange': '需要留意',
   'revi.rv.tab.green': '自动确认',
   'revi.rv.tab.red': '冲突',
+  'revi.rv.tab.meta': '{label} · {n} 组',
   'revi.rv.pane.yellow.title': '需要你判断',
   'revi.rv.pane.yellow.sub': '这些商户名认不出来，选个分类就行。同一个商户只做一次决定。',
   'revi.rv.pane.orange.title': '需要留意',
@@ -1763,6 +1764,11 @@ export const ZH = {
   'plan.row.export': 'CSV / JSON / Markdown 导出',
   'plan.row.chat': '账本问答',
   'plan.row.chat.note': '数字本地算，模型只解释',
+
+  // ── 半屏分类选择器 ──
+  'picker.title': '选择分类',
+  'picker.search.placeholder': '搜分类名称',
+  'picker.empty': '没有匹配的分类',
 }
 
 /** 全部可用文案 key。英文包必须逐条覆盖，漏一条 `tsc` 报错。 */

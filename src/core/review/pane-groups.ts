@@ -270,3 +270,52 @@ export function actionTally(decisions: readonly Decision[]): Partial<Record<Revi
   }
   return tally
 }
+
+// ── 待办分组流转 ──
+
+/** 还有待办的分组，保持展示顺序 */
+export function pendingGroups(groups: readonly PaneGroup[]): PaneGroup[] {
+  return groups.filter((group) => group.pending > 0)
+}
+
+/**
+ * 确认当前组之后，下一个有待办的分组 key。
+ *
+ * `currentKey` 为 null 或不在列表里 → 第一个有待办的组；当前组已是最后一个
+ * 有待办的 → null（留在本档空态，不硬跳）。
+ */
+export function nextPendingGroupKey(
+  groups: readonly PaneGroup[],
+  currentKey: string | null,
+): string | null {
+  const pending = pendingGroups(groups)
+  if (pending.length === 0) return null
+  if (currentKey === null) return pending[0]!.key
+
+  const index = pending.findIndex((group) => group.key === currentKey)
+  if (index === -1) return pending[0]!.key
+  return pending[index + 1]?.key ?? null
+}
+
+/** 档间流转的固定顺序：先判断、再留意、再冲突，绿档不用处理 */
+const PANE_ORDER: readonly PaneKey[] = ['yellow', 'orange', 'red', 'green']
+
+/**
+ * 处理完当前档后，下一个有待办的档。
+ *
+ * 先从当前档往后找；后面都空了再绕回开头（比如红档清完、黄档还挂着）。
+ * 没有任何有待办的档 → null。
+ */
+export function nextPendingPane(
+  panes: ReadonlyArray<{ key: PaneKey; pending: number }>,
+  current: PaneKey,
+): PaneKey | null {
+  const pendingByKey = new Map(panes.map((pane) => [pane.key, pane.pending]))
+  const start = PANE_ORDER.indexOf(current)
+  const rotated = [...PANE_ORDER.slice(start + 1), ...PANE_ORDER.slice(0, start + 1)]
+  for (const key of rotated) {
+    if (key === current) continue
+    if ((pendingByKey.get(key) ?? 0) > 0) return key
+  }
+  return null
+}

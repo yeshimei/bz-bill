@@ -974,6 +974,7 @@ export const EN: Record<MsgKey, string> = {
   'revi.rv.tab.orange': 'To note',
   'revi.rv.tab.green': 'Auto',
   'revi.rv.tab.red': 'Conflict',
+  'revi.rv.tab.meta': '{label} · {n} groups',
   'revi.rv.pane.yellow.title': 'Needs your call',
   'revi.rv.pane.yellow.sub': 'These merchant names are unfamiliar — pick a category. One decision per merchant.',
   'revi.rv.pane.orange.title': 'Worth a look',
@@ -1768,4 +1769,9 @@ export const EN: Record<MsgKey, string> = {
   'plan.row.export': 'CSV / JSON / Markdown export',
   'plan.row.chat': 'Ask the ledger',
   'plan.row.chat.note': 'numbers computed locally, model only explains',
+
+  // ── Half-screen category picker ──
+  'picker.title': 'Choose category',
+  'picker.search.placeholder': 'Search categories',
+  'picker.empty': 'No matching category',
 }
