@@ -12,19 +12,19 @@
 import { Modal, Notice, type App } from 'obsidian'
 
 import { isImageAttachment } from '../core/attachments/paths'
-import { BUILTIN_CATEGORIES } from '../core/classify'
 import { buildEntryPatch, parseTagText } from '../core/entry/edit'
 import type { EntryEditDraft } from '../core/entry/edit'
 import { centsToYuan } from '../core/normalize/money'
-import type { Account, Category, Entry } from '../core/model/types'
+import type { Account, Entry } from '../core/model/types'
+import { categoryLabelOf, categoryPatch, type PickedCategory } from '../core/classify/category-tree'
 import type BzBillPlugin from '../main'
 import { t, type MsgKey } from '../i18n/strings'
 import { accountLabelOf } from '../i18n/labels'
 import { currencySymbol, currencyUnit } from '../core/ledger/currency'
-import { categoryIcon } from './category-icons'
 import { confirmAction } from './confirm-modal'
 import { flowName, formatCents, sourceName } from './format'
-import { button, combobox, type ComboOption } from './kit'
+import { button } from './kit'
+import { CategoryPickerModal } from './category-picker'
 import { notifySaved } from './saved-notify'
 
 export class BillDetailModal extends Modal {
@@ -109,23 +109,39 @@ export class BillDetailModal extends Modal {
       value: entry.merchant,
     })
 
-    // 分类：一级 + 缩进的二级，可搜索；不再用系统下拉——层级在 select 里
-    // 只能靠 optgroup 表达，展开一次要滚很久，也看不出图标
-    let pickedCategory = entry.subCategoryId ?? entry.categoryId ?? ''
+    // 分类：半屏选择器，一级 / 二级都能选；可清空成不分类
+    let pickedCategory: PickedCategory =
+      entry.subCategoryId !== undefined
+        ? { categoryId: entry.categoryId ?? '', subCategoryId: entry.subCategoryId }
+        : entry.categoryId !== undefined
+          ? { categoryId: entry.categoryId }
+          : { categoryId: '' }
     const categoryWrap = field(t('settings.section.categories'), t('detail.searchCategory'), true)
-    combobox(categoryWrap, {
-      options: categoryChoices(
-        entry.flowType === 'income' ? 'income' : 'expense',
-        this.plugin.allCategories(),
-      ),
-      value: pickedCategory,
-      placeholder: t('detail.placeholder.category'),
-      allowCustom: false,
-      icon: 'shapes',
-      emptyText: t('entry.empty.category'),
-      onChange: (value) => {
-        pickedCategory = value
-      },
+    const categoryTrigger = categoryWrap.createEl('button', {
+      cls: 'bz-input bz-cat-trigger',
+      type: 'button',
+    })
+    const paintCategory = (): void => {
+      categoryTrigger.setText(
+        categoryLabelOf(
+          this.plugin.allCategories(),
+          pickedCategory.categoryId,
+          pickedCategory.subCategoryId,
+        ) ?? t('detail.noCategory'),
+      )
+    }
+    paintCategory()
+    categoryTrigger.addEventListener('click', () => {
+      const kind = entry.flowType === 'income' ? 'income' : 'expense'
+      new CategoryPickerModal(this.app, {
+        categories: this.plugin.allCategories().filter((category) => !category.hidden && category.kind === kind),
+        value: pickedCategory.categoryId === '' ? undefined : pickedCategory,
+        onPick: (pick) => {
+          if (pick === null) return
+          pickedCategory = pick
+          paintCategory()
+        },
+      }).open()
     })
 
     const noteInput = field(t('detail.field.note'), t('detail.field.noteHint'), true).createEl('textarea', {
@@ -199,14 +215,10 @@ export class BillDetailModal extends Modal {
           reimbursement,
         }
 
-        const picked = this.plugin.categoryById(pickedCategory)
-        if (picked !== undefined) {
-          if (picked.parentId !== undefined) {
-            draft.categoryId = picked.parentId
-            draft.subCategoryId = picked.id
-          } else {
-            draft.categoryId = picked.id
-          }
+        const pickedPatch = categoryPatch(pickedCategory)
+        if (pickedPatch !== null) {
+          draft.categoryId = pickedPatch.categoryId
+          draft.subCategoryId = pickedPatch.subCategoryId ?? ''
         }
 
         const result = buildEntryPatch(entry, draft)
@@ -381,51 +393,4 @@ function extraFieldLabel(header: string): string {
     if (pattern.test(header)) return t(key)
   }
   return header
-}
-
-/** 分类下拉：一级 + 缩进的二级，一级本身也能选；自定义分类一并进入 */
-export function fillCategoryOptions(
-  select: HTMLSelectElement,
-  categories: Category[] = BUILTIN_CATEGORIES,
-): void {
-  const none = select.createEl('option', { text: t('detail.noCategory') })
-  none.value = ''
-
-  for (const top of categories) {
-    if (top.parentId !== undefined) continue
-    const children = categories.filter((category) => category.parentId === top.id)
-    if (children.length === 0) {
-      const option = select.createEl('option', { text: top.name })
-      option.value = top.id
-      continue
-    }
-    const group = select.createEl('optgroup', { attr: { label: top.name } })
-    const topOption = group.createEl('option', { text: top.name })
-    topOption.value = top.id
-    for (const child of children) {
-      const option = group.createEl('option', { text: child.name })
-      option.value = child.id
-    }
-  }
-}
-
-/** 详情页的分类选项：只给当前收支方向对应的那一侧 */
-function categoryChoices(kind: 'expense' | 'income', categories: Category[]): ComboOption[] {
-  const options: ComboOption[] = [{ value: '', label: t('detail.noCategory'), icon: 'circle-help' }]
-
-  for (const top of categories) {
-    if (top.parentId !== undefined || top.kind !== kind || top.hidden) continue
-    options.push({ value: top.id, label: top.name, icon: categoryIcon(top.id) })
-    for (const child of categories) {
-      if (child.parentId !== top.id || child.hidden) continue
-      options.push({
-        value: child.id,
-        label: child.name,
-        icon: categoryIcon(child.id),
-        depth: 1,
-      })
-    }
-  }
-
-  return options
 }

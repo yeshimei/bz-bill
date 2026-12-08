@@ -33,13 +33,15 @@ import { pendingRefunds, refundLinkStatus } from '../core/refund/status'
 import { linkRefund } from '../core/refund/link'
 import { rowTitle } from '../core/entry/label'
 import { categoryDeviated } from '../core/classify/deviation'
+import { categoryLabelOf, categoryPatch, type PickedCategory } from '../core/classify/category-tree'
 import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
 import { restoreDroppedRecords } from '../core/review/restore'
 import { renderIgnoredList } from './ignored-list'
 import { AutoList } from './autolist'
 import { autolistStart, BILLS_BATCH } from './list-window'
 import type BzBillPlugin from '../main'
-import { BillDetailModal, fillCategoryOptions } from './bill-detail-modal'
+import { BillDetailModal } from './bill-detail-modal'
+import { CategoryPickerModal } from './category-picker'
 import { bindClickAway, type ClickAway } from './click-away'
 import { clearOnReset } from './bills-selection'
 import { confirmAction } from './confirm-modal'
@@ -1511,8 +1513,33 @@ export class BillsPane extends Pane {
     const bar = page.createDiv({ cls: 'bz-batch-ops' })
     const count = bar.createSpan({ cls: 'bz-batch-count', text: t('bills.batch.selected', { n: this.selected.size }) })
 
-    const select = bar.createEl('select', { cls: 'bz-input bz-batch-cat' })
-    fillCategoryOptions(select, this.plugin.allCategories())
+    // 批量改分类：半屏选择器；选二级时一级 + 二级一起写入，保持多笔同改的语义
+    let pickedBatch: PickedCategory = { categoryId: '' }
+    const batchTrigger = bar.createEl('button', {
+      cls: 'bz-input bz-batch-cat bz-cat-trigger',
+      type: 'button',
+    })
+    const paintBatchCategory = (): void => {
+      batchTrigger.setText(
+        categoryLabelOf(
+          this.plugin.allCategories(),
+          pickedBatch.categoryId,
+          pickedBatch.subCategoryId,
+        ) ?? t('bills.batch.recategorise'),
+      )
+    }
+    paintBatchCategory()
+    batchTrigger.addEventListener('click', () => {
+      new CategoryPickerModal(this.app, {
+        categories: this.plugin.allCategories().filter((category) => !category.hidden),
+        value: pickedBatch.categoryId === '' ? undefined : pickedBatch,
+        onPick: (pick) => {
+          if (pick === null) return
+          pickedBatch = pick
+          paintBatchCategory()
+        },
+      }).open()
+    })
 
     button(bar, {
       label: t('bills.batch.selectAll'),
@@ -1531,14 +1558,16 @@ export class BillsPane extends Pane {
       variant: 'ink',
       disabled: this.selected.size === 0,
       onClick: () => {
-        const picked = this.plugin.categoryById(select.value)
-        if (picked === undefined) {
+        const patch = categoryPatch(pickedBatch)
+        if (patch === null) {
           new Notice(t('bills.batch.noCategory'))
           return
         }
-        const patch = picked.parentId
-          ? { categoryId: picked.parentId, subCategoryId: picked.id }
-          : { categoryId: picked.id, subCategoryId: undefined }
+        const renamed = categoryLabelOf(
+          this.plugin.allCategories(),
+          patch.categoryId,
+          patch.subCategoryId,
+        ) ?? ''
 
         void (async () => {
           // 批量改分类：按分片合并写，逐条 updateEntry 会把同一个月重写 N 次
@@ -1546,7 +1575,7 @@ export class BillsPane extends Pane {
             [...this.selected].map((id) => ({ id, patch })),
           )
           this.refundCache.invalidate()
-          new Notice(t('bills.batch.renamed', { n: this.selected.size, name: picked.name }))
+          new Notice(t('bills.batch.renamed', { n: this.selected.size, name: renamed }))
           this.selected.clear()
           this.selectMode = false
           await this.render()

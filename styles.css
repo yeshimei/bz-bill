@@ -13443,6 +13443,14 @@ button.bz-rv-cat-trigger {
   cursor: pointer;
 }
 
+/* 录入 / 详情 / 批量的分类触发器：同输入框外观，整行可点 */
+button.bz-cat-trigger {
+  appearance: none;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+}
+
 /* 三档都清完：顶部三个框高亮提示，不用再去空分组里翻 */
 .bz-rv-tabs.is-all-clear .bz-rv-tab {
   border-color: color-mix(in srgb, var(--bz-accent) 35%, var(--bz-line));

@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest'
 import type { Category } from '../src/core/model/types'
 import {
   buildCategoryTree,
+  categoryLabelOf,
+  categoryPatch,
   filterCategoryTree,
   resolveCategoryPick,
 } from '../src/core/classify/category-tree'
@@ -100,5 +102,39 @@ describe('resolveCategoryPick', () => {
     expect(resolveCategoryPick([orphan], 'cat_orphan_child')).toEqual({
       categoryId: 'cat_orphan_child',
     })
+  })
+})
+
+describe('categoryPatch · 选中值写成入库 patch', () => {
+  it('取消（null）或清空分类 → null，不带 categoryId', () => {
+    expect(categoryPatch(null)).toBeNull()
+    expect(categoryPatch({ categoryId: '' })).toBeNull()
+  })
+
+  it('只选一级 → patch 只带一级，不带 subCategoryId', () => {
+    expect(categoryPatch({ categoryId: 'cat_transport' })).toEqual({
+      categoryId: 'cat_transport',
+    })
+  })
+
+  it('选二级 → 一级 + 二级一起写入', () => {
+    expect(
+      categoryPatch({ categoryId: 'cat_transport', subCategoryId: 'cat_transport_taxi' }),
+    ).toEqual({ categoryId: 'cat_transport', subCategoryId: 'cat_transport_taxi' })
+  })
+})
+
+describe('categoryLabelOf · 触发器上显示的分类名', () => {
+  it('有二级优先显示二级名', () => {
+    expect(categoryLabelOf(CATS, 'cat_transport', 'cat_transport_taxi')).toBe('打车')
+  })
+
+  it('没有二级回退一级名', () => {
+    expect(categoryLabelOf(CATS, 'cat_transport')).toBe('交通')
+  })
+
+  it('空分类或找不到 → undefined', () => {
+    expect(categoryLabelOf(CATS, '')).toBeUndefined()
+    expect(categoryLabelOf(CATS, 'cat_nope')).toBeUndefined()
   })
 })

@@ -88,3 +88,28 @@ export function resolveCategoryPick(
   }
   return { categoryId: picked.id }
 }
+
+/** 选中值写成入库 patch：二级时一级 + 二级一起带；清空 / 取消返回 null */
+export function categoryPatch(
+  pick: PickedCategory | null,
+): { categoryId: string; subCategoryId?: string } | null {
+  if (pick === null || pick.categoryId === '') return null
+  return pick.subCategoryId === undefined
+    ? { categoryId: pick.categoryId }
+    : { categoryId: pick.categoryId, subCategoryId: pick.subCategoryId }
+}
+
+/** 触发器上显示的分类名：有二级优先二级，取不到回一级；空 / 找不到返回 undefined */
+export function categoryLabelOf(
+  categories: readonly Category[],
+  categoryId: string | undefined,
+  subCategoryId?: string,
+): string | undefined {
+  if (categoryId === undefined || categoryId === '') return undefined
+  const sub =
+    subCategoryId === undefined
+      ? undefined
+      : categories.find((category) => category.id === subCategoryId)
+  if (sub !== undefined) return sub.name
+  return categories.find((category) => category.id === categoryId)?.name
+}

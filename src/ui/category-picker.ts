@@ -29,6 +29,8 @@ export interface CategoryPickerOptions {
   categories: readonly Category[]
   /** 当前选中，用来高亮 */
   value?: PickedCategory
+  /** 清空行文案；不给用默认「不分类」 */
+  noneLabel?: string
   /** 选中回填；点遮罩 / Esc 取消时回调 null */
   onPick: (pick: PickedCategory | null) => void
 }
@@ -90,7 +92,7 @@ export class CategoryPickerModal extends Modal {
 
     // 「不分类」一直挂在最上面，跟搜索无关
     const none = this.listEl.createEl('button', { cls: 'bz-cat-row', type: 'button' })
-    none.createSpan({ cls: 'bz-cat-row-label', text: t('revi.rv.edit.noCategory') })
+    none.createSpan({ cls: 'bz-cat-row-label', text: this.options.noneLabel ?? t('revi.rv.edit.noCategory') })
     none.addEventListener('click', () => this.clearPick())
 
     if (roots.length === 0) {

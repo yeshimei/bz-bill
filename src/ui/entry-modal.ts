@@ -16,12 +16,13 @@ import { Modal, Notice, type App } from 'obsidian'
 import type { Category, Entry } from '../core/model/types'
 import type { ManualEntryInput, ManualFlow } from '../core/manual/record'
 import { validateManualEntry } from '../core/manual/record'
+import { categoryLabelOf, categoryPatch, type PickedCategory } from '../core/classify/category-tree'
 import type BzBillPlugin from '../main'
 import { t, type MsgKey } from '../i18n/strings'
 import { currencySymbol, currencyUnit } from '../core/ledger/currency'
 import { can } from '../license/entitlement'
-import { categoryIcon } from './category-icons'
 import { confirmAction } from './confirm-modal'
+import { CategoryPickerModal } from './category-picker'
 import { entryTabNeedsUnlock, entryTabsView, type EntryTab } from './entry-gate'
 import { formatCents } from './format'
 import { focusScrollDelta, type RectLike } from './focus-scroll'
@@ -67,38 +68,11 @@ function inferMime(file: File): string {
   return 'image/png'
 }
 
-/**
- * 分类下拉的选项：一级 + 缩进的二级。
- *
- * 一级分类本身也是可选项——商户是「餐饮」整体的时候，用户不该被迫
- * 往下钻一层。退款按收入侧给选项，因为它冲的是收入方向的流水。
- */
-function categoryOptionsFor(flow: ManualFlow, categories: Category[]): ComboOption[] {
-  if (flow === 'transfer') {
-    return [{ value: '', label: t('entry.flow.none'), icon: 'arrow-left-right' }]
-  }
-
-  // 退款冲的是支出，分类也应落在支出侧：给收入分类会让退款在统计里
-  // 挂到「工资」这类名下，和「退款继承原消费分类」的口径正好相反。
+/** 某一流向下可选的分类：转账不计收支不给分类；退款冲支出侧 */
+function categoriesForFlow(flow: ManualFlow, all: readonly Category[]): Category[] {
+  if (flow === 'transfer') return []
   const kind = flow === 'income' ? 'income' : 'expense'
-  const options: ComboOption[] = [
-    { value: '', label: t('entry.flow.auto'), hint: t('entry.flow.autoHint'), icon: 'sparkles' },
-  ]
-
-  for (const top of categories) {
-    if (top.parentId !== undefined || top.kind !== kind || top.hidden) continue
-    options.push({ value: top.id, label: top.name, icon: categoryIcon(top.id) })
-    for (const child of categories.filter((category) => category.parentId === top.id)) {
-      if (child.hidden) continue
-      options.push({
-        value: child.id,
-        label: child.name,
-        icon: categoryIcon(child.id),
-        depth: 1,
-      })
-    }
-  }
-  return options
+  return all.filter((category) => !category.hidden && category.kind === kind)
 }
 
 export class EntryModal extends Modal {
@@ -396,20 +370,42 @@ export class EntryModal extends Modal {
       })()
     }
 
-    // 分类：一级 + 缩进的二级，带 Obsidian 原生图标；输入即可过滤
+    // 分类：半屏选择器，一级 / 二级都能选；留空交给规则 + 词典自动判断
+    let pickedCategory: PickedCategory = { categoryId: '' }
     const categoryField = field(t('entry.field.category'), t('entry.field.categoryHint'), true)
-    const categoryCombo = combobox(categoryField, {
-      options: categoryOptionsFor('expense', this.plugin.allCategories()),
-      placeholder: t('entry.placeholder.category'),
-      allowCustom: false,
-      icon: 'shapes',
-      emptyText: t('entry.empty.category'),
+    const categoryTrigger = categoryField.createEl('button', {
+      cls: 'bz-input bz-cat-trigger',
+      type: 'button',
+    })
+    const paintCategory = (): void => {
+      categoryTrigger.setText(
+        categoryLabelOf(
+          this.plugin.allCategories(),
+          pickedCategory.categoryId,
+          pickedCategory.subCategoryId,
+        ) ?? t('entry.flow.auto'),
+      )
+    }
+    paintCategory()
+    categoryTrigger.addEventListener('click', () => {
+      const flow = flowSelect.value as ManualFlow
+      new CategoryPickerModal(this.app, {
+        categories: categoriesForFlow(flow, this.plugin.allCategories()),
+        value: pickedCategory.categoryId === '' ? undefined : pickedCategory,
+        noneLabel: t('entry.flow.auto'),
+        onPick: (pick) => {
+          if (pick === null) return
+          pickedCategory = pick
+          paintCategory()
+        },
+      }).open()
     })
 
     flowSelect.addEventListener('change', () => {
       const flow = flowSelect.value as ManualFlow
-      categoryCombo.setOptions(categoryOptionsFor(flow, this.plugin.allCategories()))
-      categoryCombo.setValue('')
+      pickedCategory = { categoryId: '' }
+      paintCategory()
+      categoryField.setCssProps({ display: flow === 'transfer' ? 'none' : '' })
       const needsRefund = flow === 'refund'
       refundWrap.setCssProps({ display: needsRefund ? '' : 'none' })
       if (needsRefund) loadRefundOptions()
@@ -445,14 +441,16 @@ export class EntryModal extends Modal {
     }
 
     const write = (): void => {
-      const categoryId = categoryCombo.getValue().trim()
-      const picked = this.plugin.allCategories().find((item) => item.id === categoryId)
+      const pickedPatch = categoryPatch(pickedCategory)
       const categoryFields =
-        categoryId === ''
+        pickedPatch === null
           ? {}
-          : picked?.parentId === undefined
-            ? { categoryId }
-            : { categoryId: picked.parentId, subCategoryId: categoryId }
+          : {
+              categoryId: pickedPatch.categoryId,
+              ...(pickedPatch.subCategoryId === undefined
+                ? {}
+                : { subCategoryId: pickedPatch.subCategoryId }),
+            }
 
       const input: ManualEntryInput = {
         date: dateInput.value.trim(),
