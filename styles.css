@@ -13206,3 +13206,137 @@ body:not(.is-mobile) .bz-rv-modal-card {
 body:not(.is-mobile) .bz-rv-modal-foot {
   padding-bottom: 14px;
 }
+
+/* ==========================================================================
+   审核页 · 半屏分类选择器（review-picker-groups）
+   --------------------------------------------------------------------------
+   自己的底部抽屉：标题 + 搜索框固定在上面，分类列表自己滚动；行与行之间靠
+   留白和悬停区分，不画全宽分隔线。桌面端居中半屏，移动端贴底。
+   ========================================================================== */
+
+.modal.bz-cat-picker .modal-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  max-height: min(72dvh, 560px);
+}
+
+.bz-cat-picker-head {
+  flex: none;
+}
+
+.bz-cat-picker-title {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--bz-ink);
+}
+
+.bz-cat-picker-search {
+  flex: none;
+  width: 100%;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--bz-line);
+  background: var(--bz-surface-soft);
+  color: var(--bz-ink);
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+  box-shadow: none;
+}
+
+.bz-cat-picker-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bz-cat-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--bz-ink);
+  font-family: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bz-cat-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.bz-cat-row.is-sub {
+  padding-left: 32px;
+}
+
+.bz-cat-row-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--bz-muted);
+}
+
+.bz-cat-row-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.bz-cat-row-caret {
+  flex: none;
+  color: var(--bz-muted);
+  font-size: 14px;
+}
+
+.bz-cat-row.is-current .bz-cat-row-label {
+  color: var(--bz-accent);
+  font-weight: 600;
+}
+
+.bz-cat-row.is-current::after {
+  content: '✓';
+  flex: none;
+  color: var(--bz-accent);
+}
+
+.bz-cat-picker-empty {
+  padding: 28px 10px;
+  color: var(--bz-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 编辑弹窗里的分类触发器：长得跟输入框一致，但是个按钮 */
+button.bz-rv-cat-trigger {
+  appearance: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 三档都清完：顶部三个框高亮提示，不用再去空分组里翻 */
+.bz-rv-tabs.is-all-clear .bz-rv-tab {
+  border-color: color-mix(in srgb, var(--bz-accent) 35%, var(--bz-line));
+  background: color-mix(in srgb, var(--bz-accent) 8%, transparent);
+}
+
+.bz-rv-tabs.is-all-clear .bz-rv-tab b {
+  color: var(--bz-accent);
+}
+
+/* 全清是浅绿底：当前档不能再沿用深色底的白字，标签回到常规墨色 */
+.bz-rv-tabs.is-all-clear .bz-rv-tab.is-on {
+  color: var(--bz-muted);
+}
+
+.bz-rv-tabs.is-all-clear .bz-rv-tab.is-on b {
+  color: var(--bz-accent);
+}

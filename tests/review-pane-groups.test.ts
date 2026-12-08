@@ -9,8 +9,17 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ConflictPair } from '../src/core/review/conflict'
-import { fixedTierLookup, groupPane, pendingOf, totalOf } from '../src/core/review/pane-groups'
+import {
+  fixedTierLookup,
+  groupPane,
+  nextPendingGroupKey,
+  nextPendingPane,
+  pendingGroups,
+  pendingOf,
+  totalOf,
+} from '../src/core/review/pane-groups'
 import type { Decision, Txn } from '../src/core/model/types'
+import type { PaneGroup, PaneKey } from '../src/core/review/pane-groups'
 
 function txn(overrides: Partial<Txn> = {}): Txn {
   return {
@@ -325,5 +334,93 @@ describe('pendingOf / totalOf', () => {
     expect(pendingOf(decisions, 'yellow')).toBe(1)
     expect(totalOf(decisions, 'orange')).toBe(1)
     expect(pendingOf(decisions, 'orange')).toBe(1)
+  })
+})
+
+describe('pendingGroups / nextPendingGroupKey · 确认后跳到下一组', () => {
+  function yellowGroups(
+    spec: Array<{ id: string; merchant: string; state: Decision['state'] }>,
+  ): PaneGroup[] {
+    const txns = spec.map((row) =>
+      txn({ id: row.id, merchant: row.merchant, merchantKey: row.merchant }),
+    )
+    const decisions = spec.map((row) =>
+      decision({ txnId: row.id, state: row.state, confidence: 0.82 }),
+    )
+    return groupPane({ txns, decisions, pane: 'yellow' })
+  }
+
+  it('pendingGroups 只留还有待办的组，展示顺序不变', () => {
+    const groups = yellowGroups([
+      { id: 'a', merchant: '小店', state: 'pending' },
+      { id: 'b', merchant: '大店', state: 'confirmed' },
+      { id: 'c', merchant: '中店', state: 'pending' },
+    ])
+
+    expect(pendingGroups(groups).map((group) => group.name)).toEqual(
+      groups.filter((group) => group.pending > 0).map((group) => group.name),
+    )
+  })
+
+  it('确认当前组后 → 下一个有待办的组；当前已是最后一组 → null', () => {
+    const groups = yellowGroups([
+      { id: 'a', merchant: '小店', state: 'pending' },
+      { id: 'b', merchant: '中店', state: 'pending' },
+    ])
+    const pending = pendingGroups(groups)
+
+    expect(nextPendingGroupKey(groups, pending[0]!.key)).toBe(pending[1]!.key)
+    expect(nextPendingGroupKey(groups, pending[1]!.key)).toBeNull()
+  })
+
+  it('没给当前组 → 第一个有待办的组；全部确认 → null', () => {
+    const confirmed = yellowGroups([
+      { id: 'a', merchant: '小店', state: 'confirmed' },
+      { id: 'b', merchant: '中店', state: 'confirmed' },
+    ])
+    expect(nextPendingGroupKey(confirmed, null)).toBeNull()
+
+    const mixed = yellowGroups([
+      { id: 'a', merchant: '小店', state: 'pending' },
+      { id: 'b', merchant: '中店', state: 'confirmed' },
+    ])
+    const pending = pendingGroups(mixed)
+    expect(nextPendingGroupKey(mixed, null)).toBe(pending[0]!.key)
+  })
+})
+
+describe('nextPendingPane · 档间流转', () => {
+  it('当前档清完 → 按 yellow → orange → red → green 顺序找下一个有待办的档', () => {
+    const panes: Array<{ key: PaneKey; pending: number }> = [
+      { key: 'yellow', pending: 0 },
+      { key: 'orange', pending: 2 },
+      { key: 'red', pending: 0 },
+      { key: 'green', pending: 0 },
+    ]
+
+    expect(nextPendingPane(panes, 'yellow')).toBe('orange')
+    expect(nextPendingPane(panes, 'orange')).toBeNull()
+  })
+
+  it('后面的档都空了，绕回前面找有待办的档', () => {
+    const panes: Array<{ key: PaneKey; pending: number }> = [
+      { key: 'yellow', pending: 1 },
+      { key: 'orange', pending: 0 },
+      { key: 'red', pending: 3 },
+      { key: 'green', pending: 0 },
+    ]
+
+    expect(nextPendingPane(panes, 'red')).toBe('yellow')
+  })
+
+  it('当前档自己还挂着待办：不能绕回自己，返回 null', () => {
+    const panes: Array<{ key: PaneKey; pending: number }> = [
+      { key: 'yellow', pending: 2 },
+      { key: 'orange', pending: 0 },
+      { key: 'red', pending: 0 },
+      { key: 'green', pending: 0 },
+    ]
+
+    expect(nextPendingPane(panes, 'yellow')).toBeNull()
   })
 })

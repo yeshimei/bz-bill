@@ -12,11 +12,12 @@
 import { Modal } from 'obsidian'
 
 import { buildTxnPatch } from '../core/entry/edit'
-import type { Decision, ReviewAction, Txn } from '../core/model/types'
+import type { Category, Decision, ReviewAction, Txn } from '../core/model/types'
+import type { PickedCategory } from '../core/classify/category-tree'
 import { t } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 
-import type { CategoryOption } from './review-render'
+import { CategoryPickerModal } from './category-picker'
 
 export interface ReviewEditResult {
   /** 改动前的值，交给调用方判断「变了什么」再决定记哪条规则 */
@@ -31,7 +32,7 @@ export interface ReviewEditResult {
 export interface ReviewEditOptions {
   txn: Txn
   decision: Decision
-  categories: readonly CategoryOption[]
+  categories: readonly Category[]
   /** 系统判定的理由，只读显示 */
   reasonText: string
   onSave: (result: ReviewEditResult) => void
@@ -48,10 +49,29 @@ function actionLabel(action: ReviewAction): string {
 
 export class ReviewEditModal extends Modal {
   private readonly options: ReviewEditOptions
+  /** 本弹窗本地的分类选中值；保存时随结果带出 */
+  private picked: PickedCategory
 
   constructor(app: BzBillPlugin['app'], options: ReviewEditOptions) {
     super(app)
     this.options = options
+    const { txn } = options
+    this.picked =
+      txn.categoryId === undefined || txn.categoryId === ''
+        ? { categoryId: '' }
+        : { categoryId: txn.categoryId, subCategoryId: txn.subCategoryId }
+  }
+
+  /** 分类名：优先二级，取不到回一级；没选返回 undefined（触发器显示占位文案） */
+  private categoryLabel(): string | undefined {
+    const { categories } = this.options
+    if (this.picked.categoryId === '') return undefined
+    const sub =
+      this.picked.subCategoryId === undefined
+        ? undefined
+        : categories.find((item) => item.id === this.picked.subCategoryId)
+    if (sub !== undefined) return sub.name
+    return categories.find((item) => item.id === this.picked.categoryId)?.name
   }
 
   override onOpen(): void {
@@ -139,14 +159,25 @@ export class ReviewEditModal extends Modal {
     actionSelect.value = decision.action
 
     const categoryWrap = field(t('revi.rv.edit.category'))
-    const categorySelect = categoryWrap.createEl('select', { cls: 'bz-rv-input' })
-    const none = categorySelect.createEl('option', { text: t('revi.rv.edit.noCategory') })
-    none.value = ''
-    for (const category of categories) {
-      const option = categorySelect.createEl('option', { text: category.label })
-      option.value = category.id
+    const categoryTrigger = categoryWrap.createEl('button', {
+      cls: 'bz-rv-input bz-rv-cat-trigger',
+      type: 'button',
+    })
+    const paintCategory = (): void => {
+      categoryTrigger.setText(this.categoryLabel() ?? t('revi.rv.edit.noCategory'))
     }
-    categorySelect.value = txn.categoryId ?? ''
+    paintCategory()
+    categoryTrigger.addEventListener('click', () => {
+      new CategoryPickerModal(this.app, {
+        categories,
+        value: this.picked.categoryId === '' ? undefined : this.picked,
+        onPick: (pick) => {
+          if (pick === null) return
+          this.picked = pick
+          paintCategory()
+        },
+      }).open()
+    })
 
     const noteInput = field(t('revi.rv.edit.note')).createEl('input', {
       cls: 'bz-rv-input',
@@ -200,8 +231,8 @@ export class ReviewEditModal extends Modal {
       const result: ReviewEditResult = {
         txn,
         merchant: merchantInput.value.trim(),
-        categoryId: categorySelect.value,
-        subCategoryId: '',
+        categoryId: this.picked.categoryId,
+        subCategoryId: this.picked.subCategoryId ?? '',
         action: actionSelect.value as ReviewAction,
         note: noteInput.value.trim(),
       }

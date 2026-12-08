@@ -2,7 +2,7 @@ import { Notice } from 'obsidian'
 
 import { applyChanges } from '../core/change/apply'
 import { FREE_MERCHANT_RULES, ruleQuotaStatus, type RuleQuotaStatus } from '../core/classify/quota'
-import type { ChangeRecord, Decision, Entry, Rule, Txn } from '../core/model/types'
+import type { Category, ChangeRecord, Decision, Entry, Rule, Txn } from '../core/model/types'
 import { commitDecisions } from '../core/pipeline/commit'
 import type { ImportResult } from '../core/pipeline/index'
 import { linkRefundsAfterCommit } from '../core/refund/link'
@@ -23,6 +23,9 @@ import { learnFromEdit } from '../core/review/learn'
 import {
   fixedTierLookup,
   groupPane,
+  nextPendingGroupKey,
+  nextPendingPane,
+  pendingGroups,
   type PaneGroup,
   type PaneKey,
   type TierLookup,
@@ -34,6 +37,7 @@ import {
   type ReviewRendered,
 } from '../core/review/state'
 import { tierOf } from '../core/review/tier'
+import type { PickedCategory } from '../core/classify/category-tree'
 import { t } from '../i18n/strings'
 import { isPaid } from '../license/entitlement'
 import type BzBillPlugin from '../main'
@@ -43,12 +47,12 @@ import { sourceName } from './format'
 import { button, createPage, emptyState } from './kit'
 import { Pane, type ShellHost } from './pane'
 import { ReviewEditModal } from './review-edit-modal'
+import { CategoryPickerModal } from './category-picker'
 import { ReviewInfoModal } from './review-info-modal'
 import { lineModel, type ReviewLineModel } from './review-model'
 import {
   PAGE_SIZE,
   renderReview,
-  type CategoryOption,
   type ReviewMenuAction,
   type ReviewRenderContext,
   type ReviewHandlers,
@@ -309,22 +313,39 @@ export class ReviewPane extends Pane {
     return { total, pending }
   }
 
-  /** 各档标签上的数字：黄橙红显示「还剩多少」，绿档显示总数 */
+  /** 各档标签上的数字：黄橙红显示「还剩多少」，绿档显示总数；另带每档剩余组数 */
   private tabCounts(): {
     yellow: number
     orange: number
     green: number
     red: number
     redTotal: number
+    groups: Record<PaneKey, number>
   } {
     const red = this.paneCounts('red')
+    const groups = {} as Record<PaneKey, number>
+    for (const pane of ['yellow', 'orange', 'green', 'red'] as PaneKey[]) {
+      const paneGroups = this.groupsFor(pane)
+      // 绿档不用处理，组数显示总数；其余三档数还挂着待办的组
+      groups[pane] = pane === 'green' ? paneGroups.length : pendingGroups(paneGroups).length
+    }
     return {
       yellow: this.paneCounts('yellow').pending,
       orange: this.paneCounts('orange').pending,
       green: this.paneCounts('green').total,
       red: red.pending,
       redTotal: red.total,
+      groups,
     }
+  }
+
+  /** 黄 / 橙 / 红三档都没有待办了：顶部三框高亮提示，不用再去空组里翻 */
+  private allClear(): boolean {
+    return (
+      this.paneCounts('yellow').pending === 0 &&
+      this.paneCounts('orange').pending === 0 &&
+      this.paneCounts('red').pending === 0
+    )
   }
 
   /** 底部进度：绿档全算完成，黄橙按已确认算 */
@@ -347,13 +368,9 @@ export class ReviewPane extends Pane {
     )
   }
 
-  private categoryOptions(): CategoryOption[] {
-    const options: CategoryOption[] = []
-    for (const category of this.plugin.allCategories()) {
-      if (category.hidden) continue
-      options.push({ id: category.id, label: category.name })
-    }
-    return options
+  /** 选择器用的全部分类：隐藏的不进列表，保留一级 / 二级父子关系 */
+  private categoryList(): Category[] {
+    return this.plugin.allCategories().filter((category) => !category.hidden)
   }
 
   private categoryLabelOf(categoryId: string | undefined): string {
@@ -520,7 +537,7 @@ export class ReviewPane extends Pane {
       },
       similarityOf: (txnId) => this.decisionByTxnId.get(txnId)?.confidence ?? 0,
       shownOf: (key) => this.shownOf(key, groups),
-      categories: this.categoryOptions(),
+      categories: this.categoryList(),
       hitIds: hidden === null ? null : this.hitIdsOf(hidden),
       search: hidden === null ? null : { total: hitTotal, inPane: hitInPane },
       aiHint: this.aiSummary,
@@ -528,6 +545,7 @@ export class ReviewPane extends Pane {
       total: this.decisions.length,
       done: this.doneCount(),
       ready: this.readyToSubmit(),
+      allClear: this.allClear(),
       failedRows: result.failedRows.length,
       changes: this.changes.filter((change) => change.batchId === result.batch.id).length,
       nothingToAdd: this.decisions.every((decision) => decision.action === 'drop'),
@@ -633,7 +651,7 @@ export class ReviewPane extends Pane {
       },
       onToss: (txnId) => this.toggleToss(txnId),
       onEdit: (txnId) => this.openEditor(txnId),
-      onGroupCategory: (key, categoryId) => this.applyGroupCategory(key, categoryId),
+      onPickGroupCategory: (key) => this.openGroupCategoryPicker(key),
       onConfirmGroup: (key) => this.confirmGroup(key),
       onGroupDrop: (key) => this.setGroupAction(key, 'drop'),
       onGroupKeep: (key) => this.setGroupAction(key, 'accept'),
@@ -771,13 +789,27 @@ export class ReviewPane extends Pane {
     return this.groupsFor(this.activePane).find((group) => group.key === key)
   }
 
-  /** 整组选分类：组内每一笔都改成这个分类，并记一条商户规则 */
-  private applyGroupCategory(key: string, categoryId: string): void {
+  /** 打开半屏分类选择器，给某一整组换分类 */
+  private openGroupCategoryPicker(key: string): void {
     const group = this.findGroup(key)
     if (group === undefined) return
 
-    const picked = this.plugin.categoryById(categoryId)
-    if (picked === undefined) return
+    new CategoryPickerModal(this.app, {
+      categories: this.categoryList(),
+      value:
+        group.categoryId === undefined || group.categoryId === ''
+          ? undefined
+          : { categoryId: group.categoryId, subCategoryId: group.subCategoryId },
+      onPick: (pick) => {
+        if (pick !== null) this.applyGroupCategory(key, pick)
+      },
+    }).open()
+  }
+
+  /** 整组选分类：组内每一笔都改成这个分类，并记一条商户规则 */
+  private applyGroupCategory(key: string, pick: PickedCategory): void {
+    const group = this.findGroup(key)
+    if (group === undefined) return
 
     const rows: { txn: Txn; decision: Decision }[] = []
     for (const txnId of group.txnIds) {
@@ -787,19 +819,24 @@ export class ReviewPane extends Pane {
       rows.push({ txn, decision })
     }
 
-    // 改数据与学规则放在 core 里一起做：先改后学的话比较恒等，
-    // 整组选分类永远记不下规则（P1-10）
-    const rules = categorizeGroup(
-      rows,
-      categoryId,
-      picked.parentId !== undefined ? picked.id : undefined,
-    )
-    if (rules.length > 0) void this.rememberRules(rules)
+    if (pick.categoryId === '') {
+      // 「不分类」：清掉组内分类，不记规则
+      for (const { txn } of rows) {
+        txn.categoryId = undefined
+        txn.subCategoryId = undefined
+      }
+    } else {
+      // 改数据与学规则放在 core 里一起做：先改后学的话比较恒等，
+      // 整组选分类永远记不下规则（P1-10）
+      const rules = categorizeGroup(rows, pick.categoryId, pick.subCategoryId)
+      if (rules.length > 0) void this.rememberRules(rules)
+    }
+
     this.persistDecisions()
     this.render()
   }
 
-  /** 确认本组：整组标已确认，分类已经在下拉里落过了 */
+  /** 确认本组：整组标已确认，分类已经在选择器里落过了 */
   private confirmGroup(key: string): void {
     const group = this.findGroup(key)
     if (group === undefined) return
@@ -809,7 +846,7 @@ export class ReviewPane extends Pane {
       if (decision !== undefined) decision.state = 'confirmed'
     }
     this.persistDecisions()
-    this.render()
+    this.advanceAfterGroup(key)
   }
 
   /** 橙档整组改动作：都删 / 都改为录入 */
@@ -825,7 +862,54 @@ export class ReviewPane extends Pane {
       if (action === 'accept') delete decision.dropReason
     }
     this.persistDecisions()
+    this.advanceAfterGroup(key)
+  }
+
+  /**
+   * 整组确认 / 整组删留之后：先在本档找下一个还有待办的组并滚过去；
+   * 本档清完就切到下一个有待办的档；都清完留在原地（三框高亮提示）。
+   */
+  private advanceAfterGroup(currentKey: string): void {
+    const paneGroups = this.groupsFor(this.activePane)
+    const nextKey = nextPendingGroupKey(paneGroups, currentKey)
+    if (nextKey !== null) {
+      this.renderWithAnchor(nextKey)
+      return
+    }
+
+    const panePending = (['yellow', 'orange', 'red', 'green'] as PaneKey[]).map((pane) => ({
+      key: pane,
+      pending: this.paneCounts(pane).pending,
+    }))
+    const nextPane = nextPendingPane(panePending, this.activePane)
+    if (nextPane !== null) {
+      this.activePane = nextPane
+      this.shown.clear()
+      this.render()
+      this.scrollToTop()
+      return
+    }
     this.render()
+  }
+
+  private scrollerEl(): HTMLElement | null {
+    const scroller = this.contentEl.querySelector('.bz-rv-scroll')
+    return scroller instanceof HTMLElement ? scroller : null
+  }
+
+  /** 重绘后把目标组滚到可视区；找不到（被搜索过滤掉等）就保持重绘前的滚动位置 */
+  private renderWithAnchor(anchorKey: string): void {
+    const before = this.scrollerEl()?.scrollTop ?? 0
+    this.render()
+    const after = this.scrollerEl()
+    if (after === null) return
+    for (const card of after.findAll('[data-group-key]')) {
+      if (card.dataset.groupKey === anchorKey) {
+        card.scrollIntoView({ block: 'nearest' })
+        return
+      }
+    }
+    after.scrollTop = before
   }
 
   private openEditor(txnId: string): void {
@@ -839,7 +923,7 @@ export class ReviewPane extends Pane {
     const modal = new ReviewEditModal(this.app, {
       txn,
       decision,
-      categories: this.categoryOptions(),
+      categories: this.categoryList(),
       reasonText: decision.reasonText ?? '',
       onSave: (result) => this.applyEdit(result),
     })
@@ -862,6 +946,7 @@ export class ReviewPane extends Pane {
     if (txn === undefined || decision === undefined) return
 
     txn.categoryId = result.categoryId === '' ? undefined : result.categoryId
+    txn.subCategoryId = result.subCategoryId === '' ? undefined : result.subCategoryId
     txn.note = result.note === '' ? undefined : result.note
     decision.action = result.action
     // 用户亲手定过的一律算确认：他不点第二遍

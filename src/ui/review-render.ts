@@ -9,7 +9,7 @@
  * 备注都是外部文本，拼字符串迟早会撞上 `<` 或者 `&`。全部走 DOM API。
  */
 
-import type { ReviewTier } from '../core/model/types'
+import type { Category } from '../core/model/types'
 import type { CandidateView } from '../core/review/candidates'
 import type { ConflictPair, ConflictSide } from '../core/review/conflict'
 import type { PaneGroup, PaneKey } from '../core/review/pane-groups'
@@ -27,12 +27,6 @@ export type ReviewMenuAction =
   | 'importMore'
   | 'abandon'
 
-/** 下拉里的一项分类 */
-export interface CategoryOption {
-  id: string
-  label: string
-}
-
 export interface ReviewCounts {
   yellow: number
   orange: number
@@ -41,6 +35,8 @@ export interface ReviewCounts {
   red: number
   /** 红档一共几笔：决定红标签在不在，不因确认完就消失 */
   redTotal: number
+  /** 每档还剩多少个待办分组（标签上「N 组」的那个数） */
+  groups: Record<PaneKey, number>
 }
 
 export interface ReviewSearchResult {
@@ -67,8 +63,8 @@ export interface ReviewRenderContext {
   similarityOf: (txnId: string) => number
   /** 这张卡展开了几笔；0 表示收起 */
   shownOf: (groupKey: string) => number
-  /** 分类下拉的选项 */
-  categories: CategoryOption[]
+  /** 分类选择器的全部分类，保留一级 / 二级父子关系 */
+  categories: readonly Category[]
   /** 搜索命中的交易 id；null 表示没在搜索 */
   hitIds: ReadonlySet<string> | null
   search: ReviewSearchResult | null
@@ -80,6 +76,8 @@ export interface ReviewRenderContext {
   done: number
   /** 两档都清完了 */
   ready: boolean
+  /** 黄 / 橙 / 红三档都清完了：顶部三框高亮提示 */
+  allClear: boolean
   /** 失败行数量，决定菜单里那一项显不显示 */
   failedRows: number
   changes: number
@@ -97,7 +95,8 @@ export interface ReviewHandlers {
   onMoreLines(groupKey: string): void
   onToss(txnId: string): void
   onEdit(txnId: string, ownerName: string): void
-  onGroupCategory(groupKey: string, categoryId: string): void
+  /** 打开半屏分类选择器，给某一整组换分类 */
+  onPickGroupCategory(groupKey: string): void
   onConfirmGroup(groupKey: string): void
   onGroupDrop(groupKey: string): void
   onGroupKeep(groupKey: string): void
@@ -162,6 +161,18 @@ function money(cents: number): string {
   })
 }
 
+/** 分类名：优先二级，取不到回一级；都没有返回 undefined（触发器显示占位文案） */
+function categoryName(
+  categories: readonly Category[],
+  categoryId: string | undefined,
+  subCategoryId: string | undefined,
+): string | undefined {
+  if (categoryId === undefined || categoryId === '') return undefined
+  const sub = subCategoryId ? categories.find((item) => item.id === subCategoryId) : undefined
+  if (sub !== undefined) return sub.name
+  return categories.find((item) => item.id === categoryId)?.name
+}
+
 function sumLabelKey(kind: string): MsgKey {
   if (kind === 'refund') return 'revi.rv.sum.refund'
   if (kind === 'in') return 'revi.rv.sum.in'
@@ -212,16 +223,37 @@ function renderTop(top: HTMLElement, ctx: ReviewRenderContext, handlers: ReviewH
   }
 
   const tabs = top.createDiv({ cls: 'bz-rv-tabs' })
-  const entries: { key: PaneKey; label: string; count: number }[] = [
-    { key: 'yellow', label: t('revi.rv.tab.yellow'), count: ctx.counts.yellow },
-    { key: 'orange', label: t('revi.rv.tab.orange'), count: ctx.counts.orange },
-    { key: 'green', label: t('revi.rv.tab.green'), count: ctx.counts.green },
+  if (ctx.allClear) tabs.addClass('is-all-clear')
+  const entries: { key: PaneKey; label: string; count: number; groups: number }[] = [
+    {
+      key: 'yellow',
+      label: t('revi.rv.tab.yellow'),
+      count: ctx.counts.yellow,
+      groups: ctx.counts.groups.yellow,
+    },
+    {
+      key: 'orange',
+      label: t('revi.rv.tab.orange'),
+      count: ctx.counts.orange,
+      groups: ctx.counts.groups.orange,
+    },
+    {
+      key: 'green',
+      label: t('revi.rv.tab.green'),
+      count: ctx.counts.green,
+      groups: ctx.counts.groups.green,
+    },
   ]
   // 红档只有真出冲突才占位置：常态是 0 笔，多一个永久空标签只是噪音。
   // 用 total 判断：确认完最后一张卡时标签不能当场消失，否则用户还停在红档
   // 却找不到入口，卡片却在下面画着。
   if (ctx.counts.redTotal > 0) {
-    entries.unshift({ key: 'red', label: t('revi.rv.tab.red'), count: ctx.counts.red })
+    entries.unshift({
+      key: 'red',
+      label: t('revi.rv.tab.red'),
+      count: ctx.counts.red,
+      groups: ctx.counts.groups.red,
+    })
   }
 
   for (const entry of entries) {
@@ -231,7 +263,7 @@ function renderTop(top: HTMLElement, ctx: ReviewRenderContext, handlers: ReviewH
     // 清完的档数字变绿，但标签还能点回去看
     if (entry.key !== 'green' && entry.count === 0) tab.addClass('is-clear')
     tab.createEl('b', { text: String(entry.count) })
-    tab.createSpan({ text: entry.label })
+    tab.createSpan({ text: t('revi.rv.tab.meta', { label: entry.label, n: entry.groups }) })
     tab.addEventListener('click', () => handlers.onPane(entry.key))
   }
 
@@ -378,17 +410,14 @@ function renderGroupOps(
   if (pane === 'yellow') {
     const ops = card.createDiv({ cls: 'bz-rv-card-ops' })
 
-    const select = ops.createEl('select', { cls: 'bz-pill is-cat' })
-    select.setAttribute('aria-label', t('revi.rv.edit.category'))
-    const blank = select.createEl('option', { text: t('revi.rv.edit.category') })
-    blank.value = ''
-    for (const category of ctx.categories) {
-      const option = select.createEl('option', { text: category.label })
-      option.value = category.id
-    }
-    select.value = group.categoryId ?? ''
-    select.addEventListener('change', () => {
-      if (select.value !== '') handlers.onGroupCategory(group.key, select.value)
+    const trigger = ops.createEl('button', { cls: 'bz-pill is-cat', type: 'button' })
+    trigger.setAttribute('aria-label', t('revi.rv.edit.category'))
+    trigger.setText(
+      categoryName(ctx.categories, group.categoryId, group.subCategoryId) ??
+        t('revi.rv.edit.category'),
+    )
+    trigger.addEventListener('click', () => {
+      handlers.onPickGroupCategory(group.key)
     })
 
     const confirm = ops.createEl('button', { cls: 'bz-btn', type: 'button' })
@@ -484,6 +513,7 @@ function renderCard(
   if (group.risky) classes.push('is-risky')
   if (group.confirmed) classes.push('is-done')
   const card = host.createDiv({ cls: classes.join(' ') })
+  card.dataset.groupKey = group.key
 
   const head = card.createDiv({ cls: 'bz-rv-card-head' })
   const ownerName =
