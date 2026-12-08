@@ -24,9 +24,11 @@ import { categoryIcon } from './category-icons'
 import { confirmAction } from './confirm-modal'
 import { entryTabNeedsUnlock, entryTabsView, type EntryTab } from './entry-gate'
 import { formatCents } from './format'
+import { focusScrollDelta, type RectLike } from './focus-scroll'
 import { button, combobox, icon, type ComboHandle, type ComboOption } from './kit'
 import { trackModal } from './modal-registry'
 import { openUnlock } from './unlock-modal'
+import { bindViewportChange } from './viewport'
 
 const FLOW_OPTIONS: readonly { value: ManualFlow; labelKey: MsgKey }[] = [
   { value: 'expense', labelKey: 'entry.flow.expense' },
@@ -111,6 +113,14 @@ export class EntryModal extends Modal {
   private merchants: ComboOption[] = []
   private merchantCombo: ComboHandle | null = null
   private lightbox: HTMLElement | null = null
+  /** 视口监听解绑；键盘弹出 / 收起后把聚焦字段再滚进可视区 */
+  private viewportCleanup: (() => void) | null = null
+
+  /** 聚焦任一表单字段时滚进内容区可视范围，不被软键盘挡住 */
+  private readonly handleFocusIn = (event: FocusEvent): void => {
+    const target = event.target
+    if (target instanceof HTMLElement) this.scrollFocusedIntoView(target)
+  }
 
   private readonly pasteHandler = (event: ClipboardEvent): void => {
     if (this.tab !== 'screenshot') return
@@ -157,6 +167,8 @@ export class EntryModal extends Modal {
     document.addEventListener('paste', this.pasteHandler)
     document.addEventListener('keydown', this.escapeHandler, true)
     this.render()
+    this.contentEl.addEventListener('focusin', this.handleFocusIn)
+    this.bindViewportReflow()
     void this.loadMerchants()
   }
 
@@ -165,9 +177,39 @@ export class EntryModal extends Modal {
     this.untrack = () => undefined
     document.removeEventListener('paste', this.pasteHandler)
     document.removeEventListener('keydown', this.escapeHandler, true)
+    this.contentEl.removeEventListener('focusin', this.handleFocusIn)
+    this.viewportCleanup?.()
+    this.viewportCleanup = null
     this.closeLightbox()
     this.releaseImages()
     this.contentEl.empty()
+  }
+
+  /** 键盘弹出 / 收起后，重新把当前聚焦字段滚进可视区 */
+  private bindViewportReflow(): void {
+    const reflow = (): void => {
+      const active = document.activeElement
+      if (active instanceof HTMLElement && this.contentEl.contains(active)) {
+        this.scrollFocusedIntoView(active)
+      }
+    }
+    this.viewportCleanup = bindViewportChange(reflow)
+  }
+
+  /** 容器与可视视口的交集：键盘挡住的下半截不算可视区 */
+  private visibleRect(container: RectLike): RectLike {
+    const vv = window.visualViewport
+    if (vv == null) return container
+    const top = Math.max(container.top, vv.offsetTop)
+    const bottom = Math.min(container.bottom, vv.offsetTop + vv.height)
+    return { top, bottom }
+  }
+
+  /** 把聚焦字段滚到可视区内，留 12px 呼吸位；已在区内则不动 */
+  private scrollFocusedIntoView(target: HTMLElement): void {
+    const containerRect = this.contentEl.getBoundingClientRect()
+    const delta = focusScrollDelta(target.getBoundingClientRect(), this.visibleRect(containerRect), 12)
+    if (delta !== 0) this.contentEl.scrollTop += delta
   }
 
   private releaseImages(): void {

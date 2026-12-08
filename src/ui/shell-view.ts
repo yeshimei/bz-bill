@@ -20,6 +20,7 @@ import { ReviewPane } from './review-view'
 import { SettingsPane } from './settings-tab'
 import { mountUpdateBar } from './update-bar'
 import { setSvg } from './dom'
+import { bindBillViewport } from './viewport'
 
 export const SHELL_VIEW_TYPE = 'bz-bill-shell'
 
@@ -101,6 +102,8 @@ export class ShellView extends ItemView implements ShellHost {
   private current: PaneId = 'home'
   /** 切页序号：连点两个 tab 时只让最后那次落地 */
   private switchToken = 0
+  /** 可视视口监听解绑：键盘避让的 --bz-vvh 变量与键盘态类名 */
+  private viewportCleanup: (() => void) | null = null
 
   constructor(leaf: WorkspaceLeaf, plugin: BzBillPlugin) {
     super(leaf)
@@ -120,6 +123,7 @@ export class ShellView extends ItemView implements ShellHost {
   }
 
   override async onOpen(): Promise<void> {
+    this.viewportCleanup = bindBillViewport()
     this.renderShell()
     this.go('home', { refresh: false })
     /* 升级后第一次打开主面板：弹一次这一版的更新日志（每版一次，
@@ -475,6 +479,8 @@ export class ShellView extends ItemView implements ShellHost {
   }
 
   override async onClose(): Promise<void> {
+    this.viewportCleanup?.()
+    this.viewportCleanup = null
     for (const instance of this.panes.values()) instance.unload()
     this.panes.clear()
     this.paneEls.clear()
