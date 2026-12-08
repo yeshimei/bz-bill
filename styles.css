@@ -4146,9 +4146,19 @@ button.bz-combo-custom:hover {
 
 @media (max-width: 720px) {
   /* 手机底部那条悬浮工具栏会盖住输入区：给它让出高度，发送按钮才点得到；
-     聊天页输入区本身贴底，只需要让开工具栏，不要再叠「最后一行」那份留白 */
+     聊天页输入区本身贴底，只需要让开工具栏，不要再叠「最后一行」那份留白。
+     高度接 --bz-vvh（visualViewport 精修，见 ui/viewport.ts）：软键盘弹出时
+     页面随可视视口收缩，输入区贴到键盘上方；未注入变量时退回 100% 旧链路。 */
   body.is-mobile .bz-chat-page {
-    padding: 12px 12px calc(74px + env(safe-area-inset-bottom, 0px));
+    height: var(--bz-vvh, 100%);
+    box-sizing: border-box;
+    padding: 12px 12px calc(52px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 键盘弹出时悬浮工具栏已被顶走，不再留 52px 工具栏位，否则输入区与键盘之间
+     会空出一整条白 */
+  :root.bz-keyboard-open body.is-mobile .bz-chat-page {
+    padding-bottom: 12px;
   }
 
   /* 聊天页自己给输入区让位，不能再叠一层，否则整页被顶上去一截。
@@ -4440,13 +4450,24 @@ button.bz-year-month-enter {
   stroke-width: 30px;
 }
 
-/* 图例：色点 + 名字 + 金额 + 占比 */
+/* 图例：色点 + 名字 + 金额 + 占比。
+   每行都是同一套四列网格：名字占满中间，金额 / 占比各成一列，
+   各行百分比落在同一竖列上，不会随名字长短左右漂。 */
 .bz-chart-legend {
   display: grid;
-  gap: 4px;
+  row-gap: 6px;
   margin-top: 10px;
   /* 别撑满整行：面板宽 800px 时，百分比会被推到天边，眼睛要横跳 */
   max-width: 270px;
+}
+
+.bz-chart-legend-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: 10px;
+  align-items: center;
+  font-size: 12.5px;
+  line-height: 1.35;
 }
 
 /* 横条的每个条都是同一个色，画色点只会让人以为颜色有含义 */
@@ -4456,14 +4477,6 @@ button.bz-year-month-enter {
 
 .bz-chart[data-form='bar-horizontal'] .bz-chart-dot {
   display: none;
-}
-
-.bz-chart-legend-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  line-height: 1.35;
 }
 
 .bz-chart-dot {
@@ -4487,7 +4500,6 @@ button.bz-year-month-enter {
 }
 
 .bz-chart-legend-label {
-  flex: 0 1 auto;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -4496,15 +4508,13 @@ button.bz-year-month-enter {
 
 /* 金额紧跟名字，不推到行尾：手机 390px 上「名字 … 三百像素 … 金额」没法读 */
 .bz-chart-legend-value {
-  flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
   color: var(--bz-ink, var(--text-normal));
 }
 
-/* 占比推到行尾，各行百分比对齐成一列 */
+/* 占比固定右对齐成一列，各行百分比竖线对齐 */
 .bz-chart-legend-share {
-  margin-left: auto;
-  min-width: 32px;
+  min-width: 36px;
   text-align: right;
   font-variant-numeric: tabular-nums;
   color: var(--bz-faint, var(--text-faint));
@@ -4527,8 +4537,12 @@ button.bz-year-month-enter {
 }
 
 .bz-chart[data-form='donut'] .bz-chart-legend {
-  /* 别 grow：撑满剩余宽度会把金额推到三百像素外，眼睛要横跳 */
-  flex: 0 1 300px;
+  /* 别 grow：撑满剩余宽度会把金额推到三百像素外，眼睛要横跳。
+     flex-basis 必须是 auto：窄屏 body 收成竖排后，basis 会去撑高度，
+     三行图例被拉成三段大留白（2026-12-08 真机反馈）。 */
+  flex: 0 1 auto;
+  width: 300px;
+  max-width: 100%;
   margin-top: 0;
 }
 
@@ -4546,6 +4560,12 @@ button.bz-year-month-enter {
 
   .bz-chart[data-form='donut'] .bz-chart-plot {
     flex: 0 0 auto;
+  }
+
+  /* 竖排后图例铺满宽度，四列网格在窄屏上对齐到同一竖列 */
+  .bz-chart[data-form='donut'] .bz-chart-legend {
+    width: 100%;
+    max-width: none;
   }
 }
 /* --------------------------------------------------------------------------
@@ -7570,15 +7590,16 @@ button.bz-year-month-enter {
 /* ── 模型选择弹窗 ── */
 .modal.bz-model-picker .bz-model-search {
   width: 100%;
-  height: 34px;
+  height: 36px;
   margin-bottom: 10px;
-  padding: 0 10px;
+  padding: 0 11px;
   border: 1px solid var(--bz-line);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--bz-surface-soft);
   color: var(--bz-ink);
   font-family: inherit;
-  font-size: 12.5px;
+  /* 与其它弹窗 .bz-input 同号，不再是偏小的 12.5px */
+  font-size: 13px;
 }
 
 .modal.bz-model-picker .bz-model-list {
@@ -7616,13 +7637,13 @@ button.bz-year-month-enter {
 }
 
 .modal.bz-model-picker .bz-model-id {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
 }
 
 .modal.bz-model-picker .bz-model-detail {
   margin-left: auto;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--bz-faint);
 }
 
@@ -11911,6 +11932,20 @@ body.is-mobile .bz-entry .bz-entry-tab {
 body.is-mobile .bz-entry .bz-input {
   height: 44px;
   font-size: 16px;
+}
+
+/* 模型选择弹窗：移动端字号与记一笔弹窗输入 / 行文案对齐（16px） */
+body.is-mobile .modal.bz-model-picker .bz-model-search {
+  height: 44px;
+  font-size: 16px;
+}
+
+body.is-mobile .modal.bz-model-picker .bz-model-id {
+  font-size: 16px;
+}
+
+body.is-mobile .modal.bz-model-picker .bz-model-detail {
+  font-size: 12px;
 }
 
 body.is-mobile .bz-entry-foot .bz-btn {

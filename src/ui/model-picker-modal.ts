@@ -41,7 +41,8 @@ export class ModelPickerModal extends Modal {
 
     this.listEl = this.contentEl.createDiv({ cls: 'bz-model-list' })
     this.renderList()
-    search.focus()
+    // 弹窗动画 / 焦点陷阱落地前同步 focus 留不住，延后一帧再聚焦搜索框
+    window.setTimeout(() => search.focus(), 0)
   }
 
   private renderList(): void {
