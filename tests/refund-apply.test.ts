@@ -34,7 +34,7 @@ function refund(id: string, overrides: Partial<Entry> = {}): Entry {
 }
 
 function pair(refundId: string, expenseId: string, amountCents: number): RefundPair {
-  return { refundId, expenseId, amountCents, score: 0.5 }
+  return { refundId, expenseId, amountCents, score: 0.5, via: 'fuzzy' }
 }
 
 describe('applyRefundPairs 写库前额度复核', () => {

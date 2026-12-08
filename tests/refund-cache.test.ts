@@ -28,7 +28,7 @@ function entry(id: string, overrides: Partial<Entry> = {}): Entry {
   }
 }
 
-const pair: RefundPair = { refundId: 'r1', expenseId: 'e1', amountCents: 4000, score: 0.4 }
+const pair: RefundPair = { refundId: 'r1', expenseId: 'e1', amountCents: 4000, score: 0.4, via: 'fuzzy' }
 
 describe('RefundPairCache · 退款配对结果缓存', () => {
   it('账本条目没变时连续两次取配对，只重算一次，且沿用同一份结果', () => {

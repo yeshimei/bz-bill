@@ -39,7 +39,7 @@ describe('pairRefunds', () => {
         occurredAt: '2026-11-05T12:00:00+08:00',
       }),
     ])
-    expect(pairs).toEqual([{ refundId: 'r1', expenseId: 'e1', amountCents: 10000, score: 1 }])
+    expect(pairs).toEqual([{ refundId: 'r1', expenseId: 'e1', amountCents: 10000, score: 1, via: 'fuzzy' }])
   })
 
   it('部分退款也能配，优先金额最接近的那笔', () => {
@@ -103,6 +103,16 @@ describe('pairRefunds', () => {
       entry('r1', { flowType: 'refund', direction: 'in', refundOf: 'e1' }),
     ])
     expect(pairs).toEqual([])
+  })
+
+  it('skipLinked:false 时，已挂上且规则仍配到同一笔的退款保留在结果里（供自动 / 手动反推）', () => {
+    const pairs = pairRefunds(
+      [entry('e1'), entry('r1', { flowType: 'refund', direction: 'in', refundOf: 'e1' })],
+      { skipLinked: false },
+    )
+    expect(pairs).toEqual([
+      { refundId: 'r1', expenseId: 'e1', amountCents: 10000, score: 1, via: 'fuzzy' },
+    ])
   })
 
   it('一笔支出可以被多次部分退款各配一次', () => {
@@ -187,7 +197,91 @@ describe('pairRefunds', () => {
       }),
     ])
 
-    expect(pairs).toEqual([{ refundId: 'r3', expenseId: 'e1', amountCents: 2000, score: 0.2 }])
+    expect(pairs).toEqual([{ refundId: 'r3', expenseId: 'e1', amountCents: 2000, score: 0.2, via: 'fuzzy' }])
+  })
+
+  it('订单号一致：即使商户名不同也配上，渠道记 order', () => {
+    const pairs = pairRefunds([
+      entry('e1', { merchant: '小店', merchantKey: '小店', externalId: 'ODN-1001' }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 10000,
+        date: '2026-11-05',
+        occurredAt: '2026-11-05T12:00:00+08:00',
+        merchant: '退款客服',
+        merchantKey: '退款客服',
+        externalId: 'ODN-1001',
+      }),
+    ])
+    expect(pairs).toEqual([
+      { refundId: 'r1', expenseId: 'e1', amountCents: 10000, score: 1, via: 'order' },
+    ])
+  })
+
+  it('订单号不同：商户金额都相同也不配', () => {
+    expect(
+      pairRefunds([
+        entry('e1', { externalId: 'A' }),
+        entry('r1', {
+          flowType: 'refund',
+          direction: 'in',
+          amountCents: 10000,
+          date: '2026-11-05',
+          occurredAt: '2026-11-05T12:00:00+08:00',
+          externalId: 'B',
+        }),
+      ]),
+    ).toEqual([])
+  })
+
+  it('订单号一致但超过 30 天窗口：单号优先，仍配上', () => {
+    const pairs = pairRefunds([
+      entry('e1', {
+        date: '2026-08-01',
+        occurredAt: '2026-08-01T12:00:00+08:00',
+        externalId: 'X9',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 10000,
+        date: '2026-11-05',
+        occurredAt: '2026-11-05T12:00:00+08:00',
+        externalId: 'X9',
+      }),
+    ])
+    expect(pairs[0]?.expenseId).toBe('e1')
+    expect(pairs[0]?.via).toBe('order')
+  })
+
+  it('手工录入的退款不参与自动配对，仍走手动挂接', () => {
+    expect(
+      pairRefunds([
+        entry('e1', { merchant: '甲', merchantKey: '甲' }),
+        entry('r1', {
+          flowType: 'refund',
+          direction: 'in',
+          amountCents: 10000,
+          date: '2026-11-05',
+          sourceRef: { source: 'manual', batchId: 'b', rowNo: 2 },
+        }),
+      ]),
+    ).toEqual([])
+  })
+
+  it('没有订单号：走商户 + 金额 + 时间弱配，渠道记 fuzzy', () => {
+    const pairs = pairRefunds([
+      entry('e1', { merchant: '京东', merchantKey: '京东' }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 10000,
+        date: '2026-11-05',
+        occurredAt: '2026-11-05T12:00:00+08:00',
+      }),
+    ])
+    expect(pairs[0]?.via).toBe('fuzzy')
   })
 
   it('同名桶里只有超期支出时，仍能配到包含名的近期支出', () => {

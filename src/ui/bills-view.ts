@@ -1,4 +1,4 @@
-import { Notice } from 'obsidian'
+import { Modal, Notice } from 'obsidian'
 
 import { entriesForExport, toCsv, toJson, toMarkdown, type ExportScope } from '../core/export/index'
 import { toMonthlyReport } from '../core/export/report'
@@ -18,7 +18,7 @@ import {
   yearsOf,
 } from '../core/ledger/stats'
 import type { MonthBucket, Totals } from '../core/ledger/stats'
-import type { DroppedRecord, Entry, FlowType } from '../core/model/types'
+import type { DroppedRecord, Entry, FlowType, Rule } from '../core/model/types'
 import {
   buildBillUnits,
   selectBillUnits,
@@ -28,7 +28,11 @@ import {
   type BillUnitFilter,
 } from '../core/refund/units'
 import { RefundPairCache } from '../core/refund/cache'
-import { pairRefunds } from '../core/refund/pair'
+import { pairRefunds, type RefundPair } from '../core/refund/pair'
+import { pendingRefunds, refundLinkStatus } from '../core/refund/status'
+import { linkRefund } from '../core/refund/link'
+import { rowTitle } from '../core/entry/label'
+import { categoryDeviated } from '../core/classify/deviation'
 import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
 import { restoreDroppedRecords } from '../core/review/restore'
 import { renderIgnoredList } from './ignored-list'
@@ -162,6 +166,10 @@ export class BillsPane extends Pane {
   private anchoredOnce = false
   /** 退款配对结果缓存：条目没变时重绘不重跑全表配对 */
   private refundCache = new RefundPairCache()
+  /** 本次渲染用到的确定性配对结果：用来反推自动 / 手动挂载 */
+  private currentPairs: RefundPair[] = []
+  /** 用户规则：分类偏离判定要拿它重算默认分类 */
+  private rules: Rule[] = []
 
   /** 年视图里收起了哪些月，key 形如 `2026-11` */
   private foldedMonths = new Set<string>()
@@ -190,6 +198,8 @@ export class BillsPane extends Pane {
     const token = ++this.renderToken
 
     const entries = await this.plugin.repo.listEntries()
+    if (token !== this.renderToken) return
+    this.rules = await this.plugin.repo.listRules()
     if (token !== this.renderToken) return
     // 「已忽略」要读另一份数据；只有切到这一栏时才读，平时不多一次 IO
     const dropped = this.filter === 'ignored' ? await this.plugin.repo.listDropped() : []
@@ -865,7 +875,7 @@ export class BillsPane extends Pane {
       // 搜索框承诺「商户、备注、金额」，就真的把金额和日期也算进去：
       // 用户搜「128」多半是想找那笔 128 元的账，不是找名字里带 128 的商户
       const haystack =
-        `${entry.merchant} ${entry.note ?? ''} ${entry.categoryId ?? ''} ` +
+        `${entry.merchant} ${entry.description ?? ''} ${entry.note ?? ''} ${entry.categoryId ?? ''} ` +
         `${entry.date} ${formatCents(entry.amountCents)} ${entry.amountCents / 100}`
       if (!haystack.toLowerCase().includes(keyword)) return false
     }
@@ -876,12 +886,19 @@ export class BillsPane extends Pane {
 
   /** 当前区间 + 分类 + 方向 + 搜索之后的展示单元，按主条目时间倒序 */
   private currentUnits(periodEntries: Entry[]): BillUnit[] {
-    const pairs = this.refundCache.pairsFor(this.allEntries, pairRefunds)
+    // 账单页反推「自动 / 手动」要对已挂退款再算一遍规则，所以这里不跳过已挂条目；
+    // 写库路径（main.ts 的 pairRefundsNow → applyRefundPairs）用默认 skipLinked，不重提已挂的。
+    const pairs = this.refundCache.pairsFor(this.allEntries, (entries) =>
+      pairRefunds(entries, { skipLinked: false }),
+    )
+    this.currentPairs = pairs
     const units = buildBillUnits(periodEntries, this.allEntries, pairs).filter((unit) =>
       unitEntries(unit).some((entry) => this.entryPassesFilters(entry)),
     )
+    // 未挂载退款单独进「待挂载」区，不混在日常账单列表里翻
+    const attached = units.filter((unit) => !(unit.kind === 'refund' && unit.expense === null))
     const filter: BillUnitFilter = this.filter === 'ignored' ? 'all' : this.filter
-    return selectBillUnits(units, filter)
+    return selectBillUnits(attached, filter)
   }
 
   private renderList(container: HTMLElement, periodEntries: Entry[]): void {
@@ -889,8 +906,12 @@ export class BillsPane extends Pane {
     this.listAutos = []
     container.empty()
     const units = this.currentUnits(periodEntries)
+    const pending = pendingRefunds(
+      this.allEntries.filter((entry) => entry.flowType === 'refund'),
+      this.currentPairs,
+    ).filter((entry) => this.entryPassesFilters(entry))
 
-    if (units.length === 0) {
+    if (units.length === 0 && pending.length === 0) {
       emptyState(container, {
         icon: 'search',
         title: this.categoryFilter !== null ? t('bills.empty.categoryTitle') : t('bills.empty.periodTitle'),
@@ -901,6 +922,8 @@ export class BillsPane extends Pane {
       })
       return
     }
+
+    if (pending.length > 0) this.renderPendingSection(container, pending)
 
     if (this.dim === 'year') {
       // 年视图按账目统计：单元展开成条目，方向/关键词/分类筛选与列表同口径
@@ -1017,7 +1040,7 @@ export class BillsPane extends Pane {
 
     const main = row.createDiv({ cls: 'bz-bill-main' })
     const name = main.createDiv({ cls: 'bz-bill-name' })
-    name.createSpan({ text: entry.merchant || t('home.noMerchant') })
+    name.createSpan({ text: rowTitle(entry) || t('home.noMerchant') })
     name.createSpan({ cls: 'bz-src', text: sourceName(entry.sourceRef.source) })
     const refundSum = refunds.reduce((sum, refund) => sum + refund.amountCents, 0)
     if (refunds.length > 0) {
@@ -1037,6 +1060,10 @@ export class BillsPane extends Pane {
     sub.createSpan({
       text: categoryId ? (this.plugin.categoryById(categoryId)?.name ?? t('home.uncategorized')) : t('home.uncategorized'),
     })
+    // 手改分类后与系统默认分类不一致：挂个提示徽章，改回默认就消失
+    if (categoryDeviated(entry, this.rules)) {
+      sub.createSpan({ cls: 'bz-bill-tag is-warn', text: t('bills.category.deviated') })
+    }
 
     // 标签与报销：出差垫付这类账不改变收支，但需要一眼看出「还没报」
     for (const tag of (entry.tags ?? []).slice(0, 3)) {
@@ -1071,6 +1098,9 @@ export class BillsPane extends Pane {
   /**
    * 退款子行：挂在支出下面，显示退款金额和「冲销哪笔」。
    * 没有父行的未匹配退款也走这里，只是副标题换成提示。
+   *
+   * 行内分四栏：连接线、状态 / 说明、金额、操作按钮各自独立——
+   * 以前状态标签、金额、按钮挤在同一行，窄屏上互相压住、显示不全。
    */
   private renderRefundRow(
     section: HTMLElement,
@@ -1088,6 +1118,10 @@ export class BillsPane extends Pane {
     const name = main.createDiv({ cls: 'bz-bill-name' })
     name.createSpan({ text: flowLabelOf('refund') })
     name.createSpan({ cls: 'bz-src', text: sourceName(refund.sourceRef.source) })
+    const linkStatus = refundLinkStatus(refund, this.currentPairs)
+    if (linkStatus === 'auto') {
+      name.createSpan({ cls: 'bz-bill-tag is-refund', text: t('bills.refund.auto') })
+    }
 
     const sub = main.createDiv({ cls: 'bz-bill-sub' })
     sub.createSpan({ text: formatShortTime(refund.occurredAt) })
@@ -1108,10 +1142,114 @@ export class BillsPane extends Pane {
     amount.appendText(formatSigned(refund.amountCents, 'refund'))
     amount.createEl('small', { text: flowLabelOf('refund') })
 
+    const actions = row.createDiv({ cls: 'bz-bill-actions' })
+    if (linkStatus === 'pending') {
+      const attachBtn = button(actions, {
+        label: t('bills.refund.attach'),
+        size: 'sm',
+        variant: 'quiet',
+        onClick: () => this.openExpensePicker(refund),
+      })
+      attachBtn.addEventListener('click', (event) => event.stopPropagation())
+    } else {
+      const unlinkBtn = button(actions, {
+        label: t('bills.refund.unlink'),
+        size: 'sm',
+        variant: 'quiet',
+        onClick: () => void this.unlinkRefund(refund),
+      })
+      unlinkBtn.addEventListener('click', (event) => event.stopPropagation())
+    }
+
     row.addClass('is-clickable')
     row.addEventListener('click', () => {
       new BillDetailModal(this.app, this.plugin, refund, () => void this.render()).open()
     })
+  }
+
+  /** 待挂载退款专区：没挂上原消费的退款集中在这里，不用去日常列表里翻 */
+  private renderPendingSection(container: HTMLElement, refunds: readonly Entry[]): void {
+    const section = container.createDiv({ cls: 'bz-pending-refunds' })
+    const head = section.createDiv({ cls: 'bz-pending-head' })
+    head.createSpan({ cls: 'bz-pending-title', text: t('bills.refund.pendingTitle') })
+    head.createSpan({ cls: 'bz-pending-count', text: t('bills.countLabel', { n: refunds.length }) })
+    section.createDiv({ cls: 'bz-pending-hint', text: t('bills.refund.pendingHint') })
+    for (const refund of refunds) this.renderRefundRow(section, refund, null)
+  }
+
+  /** 选一笔支出挂到退款上：弹窗内搜索商户 / 备注，点选即写库 */
+  private openExpensePicker(refund: Entry): void {
+    const expenses = this.allEntries.filter((entry) => entry.flowType === 'expense')
+    const modal = new Modal(this.app)
+    modal.contentEl.addClass('bz-refund-picker-modal')
+
+    const root = modal.contentEl
+    root.empty()
+    root.createEl('h2', { cls: 'bz-picker-title', text: t('bills.refund.pickTitle') })
+    const search = root.createEl('input', {
+      cls: 'bz-input bz-picker-search',
+      type: 'text',
+      placeholder: t('bills.refund.pickSearch'),
+    })
+    const list = root.createDiv({ cls: 'bz-refund-picker-list' })
+
+    const paint = (needle: string): void => {
+      list.empty()
+      const keyword = needle.trim().toLowerCase()
+      const hits = expenses.filter((entry) => {
+        if (keyword === '') return true
+        const haystack = `${entry.merchant} ${entry.description ?? ''} ${entry.note ?? ''}`
+        return haystack.toLowerCase().includes(keyword)
+      })
+      if (hits.length === 0) {
+        list.createDiv({ cls: 'bz-refund-picker-empty', text: t('bills.refund.pickEmpty') })
+        return
+      }
+      for (const expense of hits) {
+        const item = list.createEl('button', { cls: 'bz-refund-picker-item' })
+        item.type = 'button'
+        item.createSpan({ text: rowTitle(expense) })
+        item.createSpan({
+          cls: 'bz-refund-picker-meta',
+          text: `${expense.date} · ${formatCents(expense.amountCents)}`,
+        })
+        item.addEventListener('click', () => {
+          void (async () => {
+            const ok = await linkRefund(this.plugin.repo, refund.id, expense.id)
+            modal.close()
+            if (!ok) {
+              new Notice(t('bills.refund.pickEmpty'))
+              return
+            }
+            this.refundCache.invalidate()
+            new Notice(t('bills.refund.linkedOk'))
+            await this.render()
+            void this.plugin.refreshViews()
+          })()
+        })
+      }
+    }
+
+    search.addEventListener('input', () => paint(search.value))
+    paint('')
+    modal.open()
+  }
+
+  /** 撤销挂载：把退款退回待挂载区，规则重算不会再自动占这笔支出的额度 */
+  private async unlinkRefund(refund: Entry): Promise<void> {
+    const ok = await confirmAction(this.app, {
+      title: t('bills.refund.unlink'),
+      body: t('bills.refund.unlinkBody'),
+      confirmLabel: t('bills.refund.unlink'),
+      danger: true,
+      icon: 'alert',
+    })
+    if (!ok) return
+    await this.plugin.repo.updateEntry(refund.id, { refundOf: undefined })
+    this.refundCache.invalidate()
+    new Notice(t('bills.refund.unlinkedOk'))
+    await this.render()
+    void this.plugin.refreshViews()
   }
 
   // ============================================================

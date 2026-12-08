@@ -13206,3 +13206,89 @@ body:not(.is-mobile) .bz-rv-modal-card {
 body:not(.is-mobile) .bz-rv-modal-foot {
   padding-bottom: 14px;
 }
+
+/* ==========================================================================
+   账单页与退款反馈修复（2026-12-08 批次）
+   - 退款子行：状态 / 说明 / 金额 / 操作按钮分栏，互不压叠、不截断
+   - 待挂载退款专区
+   - 挂接支出选择弹窗
+   ========================================================================== */
+
+.bz-bill.is-refund {
+  grid-template-columns: 38px minmax(0, 1fr) auto auto;
+  gap: 10px;
+}
+
+.bz-bill-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+/* 待挂载退款专区 */
+.bz-pending-refunds {
+  margin: 2px 0 16px;
+  padding: 10px 12px 2px;
+  border: 1px solid var(--bz-line);
+  border-radius: 12px;
+  background: var(--bz-surface-soft);
+}
+
+.bz-pending-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 2px 2px;
+}
+
+.bz-pending-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--bz-ink);
+}
+
+.bz-pending-count {
+  font-size: 11px;
+  color: var(--bz-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-pending-hint {
+  padding: 0 2px 6px;
+  font-size: 11.5px;
+  color: var(--bz-muted);
+}
+
+/* 挂接支出选择弹窗 */
+.modal.bz-refund-picker-modal {
+  width: min(420px, 92vw);
+  max-width: min(420px, 92vw);
+  padding: 0;
+  border-radius: 18px;
+  border: 1px solid var(--bz-line);
+  overflow: hidden;
+  background: var(--bz-paper);
+}
+
+.bz-refund-picker-modal .modal-content {
+  padding: 18px 18px 14px;
+}
+
+.bz-picker-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--bz-ink);
+}
+
+.bz-picker-search {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 520px) {
+  .bz-bill.is-refund {
+    grid-template-columns: 42px minmax(0, 1fr) auto auto;
+    gap: 8px;
+  }
+}
