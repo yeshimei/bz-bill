@@ -22,6 +22,7 @@ import {
 import { t } from '../i18n/strings'
 import { categoryIcon } from './category-icons'
 import { obsidianIcon } from './kit'
+import { captureScrollAnchor, restoreScrollAnchor } from './scroll-anchor'
 
 export interface CategoryPickerOptions {
   /** 标题；不给用默认「选择分类」 */
@@ -120,7 +121,7 @@ export class CategoryPickerModal extends Modal {
         event.stopPropagation()
         if (this.collapsed.has(node.category.id)) this.collapsed.delete(node.category.id)
         else this.collapsed.add(node.category.id)
-        this.renderList()
+        this.renderListKeepingScroll()
       })
     }
     row.addEventListener('click', () => this.pick(node.category.id))
@@ -136,6 +137,13 @@ export class CategoryPickerModal extends Modal {
       if (current?.subCategoryId === child.category.id) childRow.addClass('is-current')
       childRow.addEventListener('click', () => this.pick(child.category.id))
     }
+  }
+
+  /** 分组展开 / 收起后重画列表：先记下滚动距离，重画后原样写回 */
+  private renderListKeepingScroll(): void {
+    const anchor = captureScrollAnchor(this.listEl)
+    this.renderList()
+    restoreScrollAnchor(this.listEl, anchor)
   }
 
   private pick(id: string): void {

@@ -789,9 +789,21 @@ export class BillsPane extends Pane {
       more.textContent = this.chipsExpanded ? t('bills.cat.collapse') : t('bills.cat.more', { n: items.length - 4 })
       more.addEventListener('click', () => {
         this.chipsExpanded = !this.chipsExpanded
-        void this.render()
+        this.repaintChips()
       })
     }
+  }
+
+  /** 只重画分类条：展开 / 收起剩余分类时不动列表，也不把页面顶回顶部 */
+  private repaintChips(): void {
+    const page = this.page
+    if (page === null) return
+    page.querySelector('.bz-cat-strip')?.remove()
+    this.renderChips(page, this.periodEntries)
+    const strip = page.querySelector<HTMLElement>('.bz-cat-strip')
+    const anchor =
+      page.querySelector('.bz-filter-bar') ?? page.querySelector('.bz-bills-body')
+    if (strip !== null && anchor !== null) page.insertBefore(strip, anchor)
   }
 
   private renderFilterBar(page: HTMLElement, periodEntries: Entry[]): void {

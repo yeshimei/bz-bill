@@ -46,6 +46,7 @@ import { FailureListModal } from './failure-list-modal'
 import { sourceName } from './format'
 import { button, createPage, emptyState } from './kit'
 import { Pane, type ShellHost } from './pane'
+import { captureScrollAnchor, restoreScrollAnchor } from './scroll-anchor'
 import { ReviewEditModal } from './review-edit-modal'
 import { CategoryPickerModal } from './category-picker'
 import { ReviewInfoModal } from './review-info-modal'
@@ -641,13 +642,13 @@ export class ReviewPane extends Pane {
         const current = this.shownOf(key, group === undefined ? [] : [group])
         const next = current > 0 ? 0 : Math.min(PAGE_SIZE, group?.count ?? PAGE_SIZE)
         this.shown.set(key, next)
-        this.render()
+        this.renderKeepingScroll()
       },
       onMoreLines: (key) => {
         const group = this.groupsFor(this.activePane).find((item) => item.key === key)
         const current = this.shownOf(key, group === undefined ? [] : [group])
         this.shown.set(key, current + PAGE_SIZE)
-        this.render()
+        this.renderKeepingScroll()
       },
       onToss: (txnId) => this.toggleToss(txnId),
       onEdit: (txnId) => this.openEditor(txnId),
@@ -895,6 +896,16 @@ export class ReviewPane extends Pane {
   private scrollerEl(): HTMLElement | null {
     const scroller = this.contentEl.querySelector('.bz-rv-scroll')
     return scroller instanceof HTMLElement ? scroller : null
+  }
+
+  /**
+   * 展开 / 收起分组卡后重绘：先记下滚动距离，重绘后原样写回。
+   * 整页重建会把空掉瞬间塌到 0 的内容高度夹成 scrollTop 0，不恢复就跳回顶部。
+   */
+  private renderKeepingScroll(): void {
+    const anchor = captureScrollAnchor(this.scrollerEl())
+    this.render()
+    restoreScrollAnchor(this.scrollerEl(), anchor)
   }
 
   /** 重绘后把目标组滚到可视区；找不到（被搜索过滤掉等）就保持重绘前的滚动位置 */
