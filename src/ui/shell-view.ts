@@ -144,7 +144,10 @@ export class ShellView extends ItemView implements ShellHost {
       element.toggleClass('is-active', id === pane)
     }
     for (const [id, buttonElement] of this.tabButtons) {
-      buttonElement.toggleClass('is-active', id === pane)
+      const active = id === pane
+      buttonElement.toggleClass('is-active', active)
+      if (active) buttonElement.setAttribute('aria-current', 'page')
+      else buttonElement.removeAttribute('aria-current')
     }
     this.moreMenu?.hide()
 
@@ -245,7 +248,8 @@ export class ShellView extends ItemView implements ShellHost {
     for (const spec of PANES) {
       const buttonElement = tabs.createEl('button', { cls: 'bz-nav-tab' })
       buttonElement.type = 'button'
-      svg(buttonElement, TAB_ICON[spec.id] ?? '')
+      const iconWrap = buttonElement.createSpan({ cls: 'bz-nav-tab-icon' })
+      svg(iconWrap, TAB_ICON[spec.id] ?? '')
       buttonElement.createSpan({ cls: 'bz-nav-tab-label', text: t(spec.labelKey) })
       if (spec.id === 'review') {
         const badge = buttonElement.createSpan({ cls: 'bz-badge' })
@@ -419,7 +423,7 @@ export class ShellView extends ItemView implements ShellHost {
     divider.show()
   }
 
-  /** 菜单贴住 ⋯ 按钮下沿：顶栏高度会随字号/安全区变，不能写死 top */
+  /** 菜单挂在 ⋯ 下方；顶栏更高时让到顶栏下沿，别压住页签 */
   private positionMoreMenu(): void {
     const menu = this.moreMenu
     const anchor = this.moreBtn
@@ -428,8 +432,11 @@ export class ShellView extends ItemView implements ShellHost {
       (menu.offsetParent as HTMLElement | null)?.getBoundingClientRect() ??
       this.contentEl.getBoundingClientRect()
     const button = anchor.getBoundingClientRect()
+    // 双排顶栏比按钮高：菜单挂在顶栏下沿，别压住页签底边
+    const topbar = this.contentEl.querySelector<HTMLElement>('.bz-topbar')
+    const topbarBottom = topbar?.getBoundingClientRect().bottom ?? 0
     menu.setCssProps({
-      top: `${Math.round(button.bottom - base.top + 6)}px`,
+      top: `${Math.round(Math.max(button.bottom, topbarBottom) - base.top + 6)}px`,
       right: `${Math.round(base.right - button.right)}px`,
       left: 'auto',
     })
