@@ -1420,6 +1420,8 @@ export const EN: Record<MsgKey, string> = {
   'reason.unknownMerchant': 'Merchant not recognised; category needs confirmation',
   'reason.refundKept': 'Already refunded — kept to offset the refund in the same batch',
   'reason.refundReceiptVoid': 'Original spend was voided; the refund receipt is ignored too',
+  'reason.refundReceiptZero': 'Zero-amount refund receipt — not booked',
+  'reason.partialRefundKept': 'Only part of it was refunded — the spend is kept',
   'ai.abstain': 'AI could not tell what this merchant is; pick a category yourself',
   'ai.reason.same': 'AI agrees it is {label}',
   'ai.reason.change': 'AI suggests changing to {label}',

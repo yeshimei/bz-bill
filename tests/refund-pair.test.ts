@@ -200,6 +200,43 @@ describe('pairRefunds', () => {
     expect(pairs).toEqual([{ refundId: 'r3', expenseId: 'e1', amountCents: 2000, score: 0.2, via: 'fuzzy' }])
   })
 
+  it('状态点名了别的退款额：这笔支出留给它，不被金额相近的退款抢走', () => {
+    const parent = entry('e1', {
+      amountCents: 1861,
+      date: '2026-12-06',
+      occurredAt: '2026-12-06T09:00:00+08:00',
+      sourceStatus: '已退款(¥3.00)',
+      merchant: '拼多多平台商户',
+      merchantKey: '拼多多平台商户',
+    })
+    const pairs = pairRefunds([
+      parent,
+      // 12-06 的 16.63 退款：金额离 18.61 最近，旧口径会把父行抢走
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 1663,
+        date: '2026-12-06',
+        occurredAt: '2026-12-06T20:00:00+08:00',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+      }),
+      entry('r2', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 300,
+        date: '2026-12-09',
+        occurredAt: '2026-12-09T20:00:00+08:00',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+      }),
+    ])
+
+    const byRefund = new Map(pairs.map((pair) => [pair.refundId, pair]))
+    expect(byRefund.get('r2')).toMatchObject({ expenseId: 'e1', via: 'status' })
+    expect(byRefund.get('r1')?.expenseId).not.toBe('e1')
+  })
+
   it('订单号一致：即使商户名不同也配上，渠道记 order', () => {
     const pairs = pairRefunds([
       entry('e1', { merchant: '小店', merchantKey: '小店', externalId: 'ODN-1001' }),
@@ -219,10 +256,13 @@ describe('pairRefunds', () => {
     ])
   })
 
-  it('订单号不同：商户金额都相同也不配', () => {
+  it('支付宝订单号不同：商户金额都相同也不配', () => {
     expect(
       pairRefunds([
-        entry('e1', { externalId: 'A' }),
+        entry('e1', {
+          externalId: 'A',
+          sourceRef: { source: 'alipay', batchId: 'b', rowNo: 1 },
+        }),
         entry('r1', {
           flowType: 'refund',
           direction: 'in',
@@ -230,6 +270,7 @@ describe('pairRefunds', () => {
           date: '2026-11-05',
           occurredAt: '2026-11-05T12:00:00+08:00',
           externalId: 'B',
+          sourceRef: { source: 'alipay', batchId: 'b', rowNo: 2 },
         }),
       ]),
     ).toEqual([])
@@ -314,5 +355,132 @@ describe('pairRefunds', () => {
 
     expect(pairs).toHaveLength(1)
     expect(pairs[0]?.expenseId).toBe('e1')
+  })
+
+  // 真实支付宝 2026 账单：退款回执的交易订单号是「原单号_两段后缀」，
+  // 逐字比较永远配不上，只能认前缀。
+  it('支付宝退款回执订单号带 _ 后缀：仍按订单号配回原单，不受 30 天窗口限制', () => {
+    const pairs = pairRefunds([
+      entry('e1', {
+        sourceRef: { source: 'alipay', batchId: 'b', rowNo: 1 },
+        externalId: '2026111023001188641427315628',
+        amountCents: 12257,
+        date: '2026-06-01',
+        occurredAt: '2026-06-01T12:00:00+08:00',
+        merchant: '某店',
+        merchantKey: '某店',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        sourceRef: { source: 'alipay', batchId: 'b', rowNo: 2 },
+        externalId: '2026111023001188641427315628_3316567227015028293_294526346948537286',
+        amountCents: 12257,
+        date: '2026-11-17',
+        occurredAt: '2026-11-17T12:00:00+08:00',
+        merchant: '某店',
+        merchantKey: '某店',
+      }),
+    ])
+
+    expect(pairs).toEqual([
+      { refundId: 'r1', expenseId: 'e1', amountCents: 12257, score: 1, via: 'order' },
+    ])
+  })
+
+  // 真实微信账单：部分退款在原单状态里就写着金额「已退款(¥2.00)」，
+  // 靠这个金额能精确认父行；按「金额最接近」会错挂到 2.36 那笔。
+  it('微信「已退款(¥2.00)」按状态金额配回真正那笔，而不是金额最接近的', () => {
+    const pairs = pairRefunds([
+      entry('e_small', {
+        amountCents: 236,
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        date: '2026-12-05',
+        occurredAt: '2026-12-05T12:00:00+08:00',
+        sourceStatus: '支付成功',
+      }),
+      entry('e_real', {
+        amountCents: 1897,
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        date: '2026-12-08',
+        occurredAt: '2026-12-08T12:00:00+08:00',
+        sourceStatus: '已退款(¥2.00)',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 200,
+        date: '2026-12-10',
+        occurredAt: '2026-12-10T12:00:00+08:00',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        // 微信退款行有自己的交易单号，与支出行天然不同
+        externalId: '50300005442026121012187084684',
+      }),
+    ])
+
+    expect(pairs).toHaveLength(1)
+    expect(pairs[0]?.expenseId).toBe('e_real')
+    expect(pairs[0]?.via).toBe('status')
+  })
+
+  it('状态金额对不上时：不硬配，也不让弱配抢走这笔，改配别的同商户支出', () => {
+    const pairs = pairRefunds([
+      entry('e_real', {
+        amountCents: 1897,
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        date: '2026-12-08',
+        occurredAt: '2026-12-08T12:00:00+08:00',
+        sourceStatus: '已退款(¥2.00)',
+      }),
+      // 另一笔同商户支出，状态里没写退款额，可以接这笔 5.00 的退款
+      entry('e_free', {
+        amountCents: 767,
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        date: '2026-12-09',
+        occurredAt: '2026-12-09T12:00:00+08:00',
+        sourceStatus: '支付成功',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 500,
+        date: '2026-12-10',
+        occurredAt: '2026-12-10T12:00:00+08:00',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+      }),
+    ])
+
+    expect(pairs[0]?.via).toBe('fuzzy')
+    expect(pairs[0]?.expenseId).toBe('e_free')
+  })
+
+  it('同商户只有一笔状态点名的支出：金额对不上就不配，不硬挂', () => {
+    const pairs = pairRefunds([
+      entry('e_real', {
+        amountCents: 1897,
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        date: '2026-12-08',
+        occurredAt: '2026-12-08T12:00:00+08:00',
+        sourceStatus: '已退款(¥2.00)',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 500,
+        date: '2026-12-10',
+        occurredAt: '2026-12-10T12:00:00+08:00',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+      }),
+    ])
+
+    expect(pairs).toEqual([])
   })
 })

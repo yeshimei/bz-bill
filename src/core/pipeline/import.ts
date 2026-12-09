@@ -17,7 +17,12 @@ import { sniffSource } from '../ingest/sniff'
 import { matchTxns } from '../match'
 import { buildDedupKey, resolveFlowType } from '../normalize'
 import { isRefundedStatus } from '../normalize/flow'
-import { merchantsMatch } from '../refund/pair'
+import {
+  merchantsMatch,
+  orderIdsMatch,
+  orderVariants,
+  refundedAmountOfStatus,
+} from '../refund/pair'
 import { applyUserRules } from '../review/apply-rules'
 import { tierOf } from '../review'
 import { externalIdOf, rawToTxn, txnFailureOf } from './to-txn'
@@ -320,23 +325,66 @@ function reconcilePairedRefunds(txns: Txn[], decisions: Decision[]): void {
 }
 
 /**
- * 退款回执必须和原支出同生共死（P1-5）。
+ * 部分退款的支出行必须留下（微信「已退款(¥2.00)」）。
  *
- * 2026 版支付宝的退款回执（不计收支 + 退款成功）是独立一行。原支出在同一
- * 批里被删（交易关闭 / 已退款）时，回执再单独冲减就等于凭空多出一笔退款；
- * 只有原支出被保留（交易成功，已收货后退款）或不在本批（之前批次已入库）
- * 时才留下回执，交给 refund/pair 挂接。
+ * 归一化只看到「支出 + 已退款」就建议 `refunded`（整笔删），这对全额退款成立，
+ * 对部分退款是错的：¥18.97 的订单只退回来 ¥2.00，剩下的仍是花掉的钱，
+ * 整笔删掉等于这笔消费凭空消失，退款那条又只能按「金额最接近」挂到别的单上。
+ *
+ * 状态里写明的退款金额小于支出金额时，支出行按保留处理；挂子行交给
+ * `refund/pair` 的状态通道（额度约束保证不会超出）。
+ */
+function keepPartialRefundExpenses(txns: Txn[], decisions: Decision[]): void {
+  for (let index = 0; index < txns.length; index += 1) {
+    const txn = txns[index]
+    const decision = decisions[index]
+    if (txn === undefined || decision === undefined) continue
+    if (txn.flowType !== 'expense' || decision.dropReason !== 'refunded') continue
+
+    const refunded = refundedAmountOfStatus(txn.sourceStatus ?? '')
+    if (refunded === null || refunded >= txn.amountCents) continue
+
+    const next: Decision = {
+      ...decision,
+      action: 'accept',
+      confidence: 0.9,
+      reasonText: t('reason.partialRefundKept'),
+    }
+    delete next.dropReason
+    decisions[index] = next
+  }
+}
+
+/**
+ * 退款回执与原支出的成对处理（P1-5 修订）。
+ *
+ * 2026 版支付宝的退款回执（不计收支 + 退款成功）是独立一行，原单同时被平台
+ * 标成「交易关闭」。两种情形要分开：
+ *
+ * - **原单只是交易关闭**：钱付过又退回来了。父行救回来（标已全额退款），
+ *   回执留在下面冲销，父行净 0.00 —— 净额不变，退款过程看得见。
+ * - **原单被删是别的原因**（重复 / 转账 / 支付失败等）：回执一并忽略，
+ *   否则会凭空多出一笔退款，把净支出压低。
+ *
+ * 0 元回执（先用后付 0 元单）不动钱，直接忽略，避免列表里出现 +0.00 的孤儿行。
  */
 function reconcileRefundReceipts(txns: Txn[], decisions: Decision[]): void {
   const expensesByAmount = new Map<number, number[]>()
+  const expensesByOrder = new Map<string, number[]>()
   for (let index = 0; index < txns.length; index += 1) {
     const txn = txns[index]
     if (txn === undefined || txn.flowType !== 'expense') continue
     const list = expensesByAmount.get(txn.amountCents)
     if (list === undefined) expensesByAmount.set(txn.amountCents, [index])
     else list.push(index)
+
+    const orderId = txn.externalId ?? ''
+    for (const variant of orderVariants(orderId)) {
+      const orderList = expensesByOrder.get(variant)
+      if (orderList === undefined) expensesByOrder.set(variant, [index])
+      else orderList.push(index)
+    }
   }
-  if (expensesByAmount.size === 0) return
 
   /** 一笔支出只能配一笔退款：同额的多笔支出不能都被同一条回执抵掉 */
   const paired = new Set<number>()
@@ -345,22 +393,53 @@ function reconcileRefundReceipts(txns: Txn[], decisions: Decision[]): void {
     const decision = decisions[index]
     if (refund === undefined || decision === undefined) continue
     if (refund.flowType !== 'refund' || decision.action === 'drop') continue
+
+    // 0 元回执不动钱，不入账；先处理，免得它参与配对占额度
+    if (refund.amountCents === 0) {
+      decisions[index] = {
+        ...decision,
+        action: 'drop',
+        dropReason: 'refunded',
+        confidence: 0.9,
+        reasonText: t('reason.refundReceiptZero'),
+      }
+      continue
+    }
+
     if (refund.merchantKey === '') continue
 
-    const candidates = expensesByAmount.get(refund.amountCents) ?? []
     /**
-     * 先找被保留的支出：同额两笔支出时，reconcilePairedRefunds 已经判定
-     * 其中一笔是这条退款的原支出并留下它，回执必须跟着那笔走，不能再
-     * 去配另一笔被删的同额支出。
+     * 先按订单号认单：支付宝回执沿用原单号（末尾追加后缀），比「同额同商户」
+     * 精确；同额多笔时也不会挂错。认不出来再退回金额 + 商户 + 日期。
      */
-    const pick = (keptOnly: boolean): number => {
+    const orderId = refund.externalId ?? ''
+    const orderCandidates = new Set<number>()
+    for (const variant of orderVariants(orderId)) {
+      for (const expenseIndex of expensesByOrder.get(variant) ?? []) {
+        const expense = txns[expenseIndex]
+        if (expense === undefined) continue
+        if (!orderIdsMatch(expense.externalId ?? '', orderId)) continue
+        orderCandidates.add(expenseIndex)
+      }
+    }
+
+    /**
+     * 从候选池里挑一笔原支出：同一天取后出现的那行（退款多对应最近一笔消费）。
+     * 单号候选池已经由单号认定，不再重复要求商户同名——回执与原单的商户
+     * 写法可能不同（淘宝 / 天猫），单号才是准的。
+     */
+    const pick = (
+      pool: Iterable<number>,
+      keptOnly: boolean,
+      requireMerchant = true,
+    ): number => {
       let best = -1
       let bestDate = ''
-      for (const expenseIndex of candidates) {
+      for (const expenseIndex of pool) {
         if (paired.has(expenseIndex)) continue
         const expense = txns[expenseIndex]
         if (expense === undefined) continue
-        if (!merchantsMatch(expense.merchantKey, refund.merchantKey)) continue
+        if (requireMerchant && !merchantsMatch(expense.merchantKey, refund.merchantKey)) continue
         if (expense.date > refund.date) continue
         const kept = decisions[expenseIndex]?.action !== 'drop'
         if (keptOnly && !kept) continue
@@ -372,11 +451,30 @@ function reconcileRefundReceipts(txns: Txn[], decisions: Decision[]): void {
       }
       return best
     }
-    let best = pick(true)
-    if (best < 0) best = pick(false)
+
+    const amountCandidates = expensesByAmount.get(refund.amountCents) ?? []
+    let best = pick(orderCandidates, true, false)
+    if (best < 0) best = pick(orderCandidates, false, false)
+    if (best < 0) best = pick(amountCandidates, true)
+    if (best < 0) best = pick(amountCandidates, false)
     if (best < 0) continue
     paired.add(best)
-    if (decisions[best]?.action !== 'drop') continue
+
+    const expenseDecision = decisions[best]
+    if (expenseDecision === undefined || expenseDecision.action !== 'drop') continue
+
+    // 钱确实退回来了：父行救回，回执留下当子行，净额相抵
+    if (expenseDecision.dropReason === 'closed') {
+      const rescued: Decision = {
+        ...expenseDecision,
+        action: 'accept',
+        confidence: 0.9,
+        reasonText: t('reason.refundKept'),
+      }
+      delete rescued.dropReason
+      decisions[best] = rescued
+      continue
+    }
 
     decisions[index] = {
       ...decision,
@@ -724,6 +822,8 @@ export async function importRecords(
 
   // 成对退款在同一批里出现时，支出行不能删（见 reconcilePairedRefunds 注释）
   reconcilePairedRefunds(txns, decisions)
+  // 只退了一部分的支出也不能整笔删（见 keepPartialRefundExpenses 注释）
+  keepPartialRefundExpenses(txns, decisions)
   // 原支出在本批被删时，退款回执一并删除（同生共死，P1-5）
   reconcileRefundReceipts(txns, decisions)
 
