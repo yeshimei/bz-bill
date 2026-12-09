@@ -32,28 +32,100 @@ function dictResult(entry: MerchantDictEntry, confidence: number): ClassifyResul
       }
 }
 
+// ============================================================
+// 词典索引
+// ============================================================
+
+/**
+ * 2865 条词典不能每次分类都全表遍历：一次导入几千笔就是千万级 `includes`。
+ *
+ * - 精确命中：按 key 建 `Map`，O(1)。
+ * - 包含命中：按 key 的首字建桶，只在 haystack 里出现过的首字桶内找最长匹配。
+ *   代价从「全表」降到「haystack 里各首字桶大小之和」。
+ *
+ * 语义必须与改造前的全表遍历一致：多个 key 同时命中时取最长；
+ * **同长度取数组靠前者**。桶内条目保留原始下标，跨桶比较时用
+ * `长度 >，或长度相等且下标更小` 复现这个 tie-break。
+ */
+interface IndexedEntry {
+  entry: MerchantDictEntry
+  /** 在词典数组里的原始下标，用于「同长度取靠前」 */
+  index: number
+  keyLength: number
+}
+
+interface DictIndex {
+  exact: Map<string, MerchantDictEntry>
+  buckets: Map<string, IndexedEntry[]>
+}
+
+/** 按词典数组引用缓存索引；默认词典只建一次，测试注入的临时词典也各建一次 */
+const INDEX_CACHE = new WeakMap<MerchantDictEntry[], DictIndex>()
+
+function buildIndex(dict: MerchantDictEntry[]): DictIndex {
+  const exact = new Map<string, MerchantDictEntry>()
+  const buckets = new Map<string, IndexedEntry[]>()
+
+  dict.forEach((entry, index) => {
+    if (entry.key === '') return
+    // 与旧实现 `dict.find(...)` 一致：重复 key 只认第一个
+    if (!exact.has(entry.key)) exact.set(entry.key, entry)
+
+    const first = entry.key[0]
+    if (first === undefined) return
+    const item: IndexedEntry = { entry, index, keyLength: entry.key.length }
+    const bucket = buckets.get(first)
+    if (bucket === undefined) buckets.set(first, [item])
+    else bucket.push(item)
+  })
+
+  return { exact, buckets }
+}
+
+function indexOf(dict: MerchantDictEntry[]): DictIndex {
+  let index = INDEX_CACHE.get(dict)
+  if (index === undefined) {
+    index = buildIndex(dict)
+    INDEX_CACHE.set(dict, index)
+  }
+  return index
+}
+
 /** 精确命中：key 与 merchantKey 完全相等。 */
 function findExactEntry(
-  dict: MerchantDictEntry[],
+  index: DictIndex,
   merchantKey: string,
 ): MerchantDictEntry | undefined {
-  return dict.find((entry) => entry.key === merchantKey)
+  return index.exact.get(merchantKey)
 }
 
 /**
  * 包含命中：在 haystack 中找出现过的 key。
  * 多个 key 同时命中时取最长者，保证 `爱奇艺会员` 优先于 `爱奇艺`、`宠物医院` 优先于 `医院`。
  */
-function findLongestEntry(
-  dict: MerchantDictEntry[],
-  haystack: string,
-): MerchantDictEntry | undefined {
-  let best: MerchantDictEntry | undefined
-  for (const entry of dict) {
-    if (entry.key === '' || !haystack.includes(entry.key)) continue
-    if (best === undefined || entry.key.length > best.key.length) best = entry
+function findLongestEntry(index: DictIndex, haystack: string): MerchantDictEntry | undefined {
+  let best: IndexedEntry | undefined
+  const checkedFirst = new Set<string>()
+
+  for (const first of haystack) {
+    if (checkedFirst.has(first)) continue
+    checkedFirst.add(first)
+
+    const bucket = index.buckets.get(first)
+    if (bucket === undefined) continue
+
+    for (const item of bucket) {
+      if (best !== undefined) {
+        if (item.keyLength < best.keyLength) continue
+        // 同长度：下标更靠后的条目不可能赢过已选中的更靠前者
+        if (item.keyLength === best.keyLength && item.index > best.index) continue
+      }
+      if (!haystack.includes(item.entry.key)) continue
+      best = item
+    }
   }
-  return best
+
+  return best?.entry
 }
 
 // ============================================================
@@ -255,12 +327,13 @@ export function classifyTransaction(
   // 以下是支出（含 refund）的原有逻辑，一个字都没改：merchantKey 精确命中 → 包含命中 → 原文关键词
 
   // 词典：merchantKey 精确命中 / 包含命中
+  const dictIndex = indexOf(dict)
   const merchantKey = txn.merchantKey.toLowerCase()
   if (merchantKey !== '') {
-    const exact = findExactEntry(dict, merchantKey)
+    const exact = findExactEntry(dictIndex, merchantKey)
     if (exact !== undefined) return dictResult(exact, 0.95)
 
-    const contained = findLongestEntry(dict, merchantKey)
+    const contained = findLongestEntry(dictIndex, merchantKey)
     // 包含命中不可靠：小米粥铺含「小米」→ 数码、苹果园水果店含「苹果」→ 数码、
     // 全家福饺子馆含「全家」→ 日用。给 0.95 会直接沉进绿区，用户永远看不到；
     // 压到 0.82（低于 green 的 0.9）让它进黄区，按商户聚合后复核一次就够。
@@ -270,7 +343,7 @@ export function classifyTransaction(
   // 关键词命中：merchantKey 不可用时，退回 merchant 原文
   const merchant = txn.merchant.toLowerCase()
   if (merchant !== '') {
-    const keyword = findLongestEntry(dict, merchant)
+    const keyword = findLongestEntry(dictIndex, merchant)
     if (keyword !== undefined) return dictResult(keyword, 0.85)
   }
 

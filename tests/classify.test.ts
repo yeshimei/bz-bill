@@ -304,8 +304,10 @@ describe('classifyTransaction', () => {
   it('词典包含命中（merchantKey 包含 key）只给 0.82，进黄区复核', () => {
     const t = txn({ merchant: '盒马鲜生(上海店)', merchantKey: '盒马鲜生(上海店)' })
     expect(classifyTransaction(t, [])).toEqual({
-      categoryId: 'cat_food',
-      subCategoryId: 'cat_food_grocery',
+      // 2026-12 接入商户词典后，盒马从「餐饮/买菜」挪到「购物/超市」：
+      // 新数据按业态更具体者优先去重，超市比买菜更能表达这笔消费。
+      categoryId: 'cat_shopping',
+      subCategoryId: 'cat_shopping_supermarket',
       confidence: 0.82,
       origin: 'dict',
     })
@@ -677,9 +679,9 @@ describe('内置分类树', () => {
     }
   })
 
-  it('原有 59 个支出分类保持不变', () => {
+  it('支出分类：原有 63 个一条不删，新增 25 个后共 88 个', () => {
     const expenses = BUILTIN_CATEGORIES.filter((c) => c.kind === 'expense')
-    expect(expenses).toHaveLength(63)
+    expect(expenses).toHaveLength(88)
   })
 
   it('2026-11 补的四个二级分类：税费 / 社保 / 软件服务 / 装修建材', () => {
@@ -729,7 +731,7 @@ describe('内置分类树', () => {
     )
   })
 
-  it('其余支出类各 2~5 个二级分类', () => {
+  it('其余支出类各 2~8 个二级分类', () => {
     const detailed = new Set([
       'cat_food',
       'cat_transport',
@@ -741,7 +743,7 @@ describe('内置分类树', () => {
       if (detailed.has(top.id)) continue
       const count = getChildCategories(top.id).length
       expect(count).toBeGreaterThanOrEqual(2)
-      expect(count).toBeLessThanOrEqual(5)
+      expect(count).toBeLessThanOrEqual(8)
     }
   })
 
@@ -801,6 +803,153 @@ describe('收入分类', () => {
       (c) => c.name.includes('退款') || c.id.includes('refund'),
     )
     expect(refundLike).toEqual([])
+  })
+})
+
+// ============================================================
+// 2026-12 商户词典接入：新增的 25 个二级分类
+// ============================================================
+
+/** 25 个新增二级：[ID, 名称, 父级, order]，与 taxonomy.md 逐字对应 */
+const NEW_SUBS: Array<[string, string, string, number]> = [
+  // 餐饮
+  ['cat_food_fastfood', '快餐', 'cat_food', 7],
+  ['cat_food_hotpot', '火锅', 'cat_food', 8],
+  ['cat_food_bbq', '烧烤', 'cat_food', 9],
+  ['cat_food_west', '西餐', 'cat_food', 10],
+  ['cat_food_japan', '日料', 'cat_food', 11],
+  ['cat_food_bakery', '烘焙', 'cat_food', 12],
+  // 购物
+  ['cat_shopping_supermarket', '超市', 'cat_shopping', 5],
+  ['cat_shopping_convenience', '便利店', 'cat_shopping', 6],
+  ['cat_shopping_department', '百货', 'cat_shopping', 7],
+  ['cat_shopping_home', '家居', 'cat_shopping', 8],
+  ['cat_shopping_mom', '母婴', 'cat_shopping', 9],
+  ['cat_shopping_sports', '运动户外', 'cat_shopping', 10],
+  ['cat_shopping_jewelry', '珠宝钟表', 'cat_shopping', 11],
+  ['cat_shopping_auto', '汽车用品', 'cat_shopping', 12],
+  // 交通
+  ['cat_transport_charge', '充电', 'cat_transport', 6],
+  ['cat_transport_toll', '高速通行', 'cat_transport', 7],
+  ['cat_transport_rental', '租车', 'cat_transport', 8],
+  // 居住
+  ['cat_housing_service', '家政维修', 'cat_housing', 5],
+  // 娱乐
+  ['cat_entertainment_show', '演出', 'cat_entertainment', 6],
+  ['cat_entertainment_ktv', 'KTV', 'cat_entertainment', 7],
+  // 医疗
+  ['cat_medical_eye', '眼科', 'cat_medical', 5],
+  ['cat_medical_tcm', '中医', 'cat_medical', 6],
+  // 教育
+  ['cat_education_exam', '考试报名', 'cat_education', 4],
+  // 其他
+  ['cat_other_finance', '金融服务', 'cat_other', 6],
+  ['cat_other_service', '生活服务', 'cat_other', 7],
+]
+
+describe('新增的 25 个二级分类', () => {
+  it('25 个新分类的 ID / 名称 / 父级 / order 全部正确，且只加支出分类', () => {
+    for (const [id, name, parentId, order] of NEW_SUBS) {
+      const cat = getCategoryById(id)
+      expect(cat, `${id} 应存在`).toBeDefined()
+      expect(cat?.name, `${id} 名称`).toBe(name)
+      expect(cat?.parentId, `${id} 父级`).toBe(parentId)
+      expect(cat?.order, `${id} order`).toBe(order)
+      expect(cat?.kind, `${id} kind`).toBe('expense')
+      expect(cat?.builtin).toBe(true)
+      expect(cat?.hidden).toBe(false)
+    }
+  })
+
+  it('老二级分类的 order 一个没动（只加不改）', () => {
+    const OLD_SUB_ORDERS: Array<[string, number]> = [
+      // 餐饮
+      ['cat_food_takeout', 1],
+      ['cat_food_dinein', 2],
+      ['cat_food_coffee', 3],
+      ['cat_food_drink', 4],
+      ['cat_food_snack', 5],
+      ['cat_food_grocery', 6],
+      // 交通
+      ['cat_transport_public', 1],
+      ['cat_transport_taxi', 2],
+      ['cat_transport_fuel', 3],
+      ['cat_transport_parking', 4],
+      ['cat_transport_train_plane', 5],
+      // 购物
+      ['cat_shopping_daily', 1],
+      ['cat_shopping_digital', 2],
+      ['cat_shopping_clothing', 3],
+      ['cat_shopping_beauty', 4],
+      // 居住
+      ['cat_housing_rent', 1],
+      ['cat_housing_property', 2],
+      ['cat_housing_utility', 3],
+      ['cat_housing_renovation', 4],
+      // 通讯
+      ['cat_telecom_phone', 1],
+      ['cat_telecom_broadband', 2],
+      ['cat_telecom_data', 3],
+      // 娱乐
+      ['cat_entertainment_video', 1],
+      ['cat_entertainment_music', 2],
+      ['cat_entertainment_game', 3],
+      ['cat_entertainment_subscription', 4],
+      ['cat_entertainment_sport', 5],
+      // 医疗
+      ['cat_medical_clinic', 1],
+      ['cat_medical_medicine', 2],
+      ['cat_medical_dental', 3],
+      ['cat_medical_checkup', 4],
+      // 教育
+      ['cat_education_tuition', 1],
+      ['cat_education_book', 2],
+      ['cat_education_training', 3],
+      // 人情
+      ['cat_social_redpacket', 1],
+      ['cat_social_gift', 2],
+      ['cat_social_treat', 3],
+      ['cat_social_donation', 4],
+      // 宠物
+      ['cat_pet_medical', 1],
+      ['cat_pet_supplies', 2],
+      ['cat_pet_grooming', 3],
+      ['cat_pet_boarding', 4],
+      // 旅行
+      ['cat_travel_hotel', 1],
+      ['cat_travel_ticket', 2],
+      ['cat_travel_visa', 3],
+      ['cat_travel_tour', 4],
+      // 其他
+      ['cat_other_misc', 1],
+      ['cat_other_uncategorized', 2],
+      ['cat_other_tax', 3],
+      ['cat_other_social_insurance', 4],
+      ['cat_other_software', 5],
+    ]
+    expect(OLD_SUB_ORDERS).toHaveLength(51)
+    for (const [id, order] of OLD_SUB_ORDERS) {
+      expect(getCategoryById(id)?.order, `${id} order 被改了`).toBe(order)
+    }
+  })
+
+  it('每个父级下新分类都排在末尾（order 大于该父级全部老分类）', () => {
+    const newIds = new Set(NEW_SUBS.map(([id]) => id))
+    for (const [, , parentId] of NEW_SUBS) {
+      const children = getChildCategories(parentId)
+      const oldMax = Math.max(
+        ...children.filter((c) => !newIds.has(c.id)).map((c) => c.order),
+      )
+      const newMin = Math.min(
+        ...children.filter((c) => newIds.has(c.id)).map((c) => c.order),
+      )
+      expect(newMin, `${parentId} 的新分类必须接在末尾`).toBeGreaterThan(oldMax)
+    }
+  })
+
+  it('新增分类后仍有 13 个一级分类（不再加一级）', () => {
+    const tops = BUILTIN_CATEGORIES.filter((c) => c.parentId === undefined)
+    expect(tops).toHaveLength(13)
   })
 })
 

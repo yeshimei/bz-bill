@@ -50,6 +50,12 @@ export const BUILTIN_CATEGORIES: Category[] = [
   make('cat_food_drink', '饮品', 4, 'cat_food'),
   make('cat_food_snack', '零食', 5, 'cat_food'),
   make('cat_food_grocery', '买菜', 6, 'cat_food'),
+  make('cat_food_fastfood', '快餐', 7, 'cat_food'),
+  make('cat_food_hotpot', '火锅', 8, 'cat_food'),
+  make('cat_food_bbq', '烧烤', 9, 'cat_food'),
+  make('cat_food_west', '西餐', 10, 'cat_food'),
+  make('cat_food_japan', '日料', 11, 'cat_food'),
+  make('cat_food_bakery', '烘焙', 12, 'cat_food'),
 
   // 交通
   make('cat_transport', '交通', 2),
@@ -58,6 +64,9 @@ export const BUILTIN_CATEGORIES: Category[] = [
   make('cat_transport_fuel', '加油', 3, 'cat_transport'),
   make('cat_transport_parking', '停车', 4, 'cat_transport'),
   make('cat_transport_train_plane', '火车飞机', 5, 'cat_transport'),
+  make('cat_transport_charge', '充电', 6, 'cat_transport'),
+  make('cat_transport_toll', '高速通行', 7, 'cat_transport'),
+  make('cat_transport_rental', '租车', 8, 'cat_transport'),
 
   // 购物
   make('cat_shopping', '购物', 3),
@@ -65,6 +74,14 @@ export const BUILTIN_CATEGORIES: Category[] = [
   make('cat_shopping_digital', '数码', 2, 'cat_shopping'),
   make('cat_shopping_clothing', '服饰', 3, 'cat_shopping'),
   make('cat_shopping_beauty', '美妆', 4, 'cat_shopping'),
+  make('cat_shopping_supermarket', '超市', 5, 'cat_shopping'),
+  make('cat_shopping_convenience', '便利店', 6, 'cat_shopping'),
+  make('cat_shopping_department', '百货', 7, 'cat_shopping'),
+  make('cat_shopping_home', '家居', 8, 'cat_shopping'),
+  make('cat_shopping_mom', '母婴', 9, 'cat_shopping'),
+  make('cat_shopping_sports', '运动户外', 10, 'cat_shopping'),
+  make('cat_shopping_jewelry', '珠宝钟表', 11, 'cat_shopping'),
+  make('cat_shopping_auto', '汽车用品', 12, 'cat_shopping'),
 
   // 居住
   make('cat_housing', '居住', 4),
@@ -72,6 +89,7 @@ export const BUILTIN_CATEGORIES: Category[] = [
   make('cat_housing_property', '物业费', 2, 'cat_housing'),
   make('cat_housing_utility', '水电燃气', 3, 'cat_housing'),
   make('cat_housing_renovation', '装修建材', 4, 'cat_housing'),
+  make('cat_housing_service', '家政维修', 5, 'cat_housing'),
 
   // 通讯
   make('cat_telecom', '通讯', 5),
@@ -86,6 +104,8 @@ export const BUILTIN_CATEGORIES: Category[] = [
   make('cat_entertainment_game', '游戏', 3, 'cat_entertainment'),
   make('cat_entertainment_subscription', '会员订阅', 4, 'cat_entertainment'),
   make('cat_entertainment_sport', '运动', 5, 'cat_entertainment'),
+  make('cat_entertainment_show', '演出', 6, 'cat_entertainment'),
+  make('cat_entertainment_ktv', 'KTV', 7, 'cat_entertainment'),
 
   // 医疗
   make('cat_medical', '医疗', 7),
@@ -93,12 +113,15 @@ export const BUILTIN_CATEGORIES: Category[] = [
   make('cat_medical_medicine', '药品', 2, 'cat_medical'),
   make('cat_medical_dental', '口腔', 3, 'cat_medical'),
   make('cat_medical_checkup', '体检', 4, 'cat_medical'),
+  make('cat_medical_eye', '眼科', 5, 'cat_medical'),
+  make('cat_medical_tcm', '中医', 6, 'cat_medical'),
 
   // 教育
   make('cat_education', '教育', 8),
   make('cat_education_tuition', '学费', 1, 'cat_education'),
   make('cat_education_book', '书籍', 2, 'cat_education'),
   make('cat_education_training', '培训', 3, 'cat_education'),
+  make('cat_education_exam', '考试报名', 4, 'cat_education'),
 
   // 人情
   make('cat_social', '人情', 9),
@@ -128,6 +151,8 @@ export const BUILTIN_CATEGORIES: Category[] = [
   make('cat_other_tax', '税费', 3, 'cat_other'),
   make('cat_other_social_insurance', '社保', 4, 'cat_other'),
   make('cat_other_software', '软件服务', 5, 'cat_other'),
+  make('cat_other_finance', '金融服务', 6, 'cat_other'),
+  make('cat_other_service', '生活服务', 7, 'cat_other'),
 
   // 收入（12 个支出大类之外的唯一收入一级分类）
   makeIncome('cat_income', '收入', 13),

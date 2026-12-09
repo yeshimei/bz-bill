@@ -1,9 +1,17 @@
 /**
  * 内置商户词典：merchantKey 关键词 → 分类。
  *
+ * 数据主体是 `dict-data.ts` 的 `MERCHANT_DICT_ROWS`（2865 条，公开榜单 +
+ * 常识整理，由 merchant-dict/build.py 生成，2026-12 接入）。本文件只保留
+ * 新数据没覆盖的老词条（人情 / 宠物两大类、通用词、平台词），合并时**只补缺**：
+ * 同一个 key 以新数据为准，因为新数据按「业态更具体者优先」做过跨区块去重
+ * （如「盒马」从餐饮/买菜改成购物/超市）。
+ *
  * key 一律用归一化后的写法：小写、无空格（与 normalize/merchant.ts 的产物对齐）。
  * 匹配时先精确命中，再按「最长 key」做包含匹配，所以 `爱奇艺会员` 不会被 `爱奇艺` 抢走。
  */
+
+import { MERCHANT_DICT_ROWS } from './dict-data'
 
 export interface MerchantDictEntry {
   key: string
@@ -11,545 +19,113 @@ export interface MerchantDictEntry {
   subCategoryId?: string
 }
 
-function group(
-  categoryId: string,
-  subCategoryId: string | undefined,
-  keys: string[],
-): MerchantDictEntry[] {
-  return keys.map((key) =>
-    subCategoryId === undefined
-      ? { key, categoryId }
-      : { key, categoryId, subCategoryId },
-  )
+function entry(key: string, categoryId: string, subCategoryId?: string): MerchantDictEntry {
+  return subCategoryId === undefined ? { key, categoryId } : { key, categoryId, subCategoryId }
 }
 
-export const MERCHANT_DICT: MerchantDictEntry[] = [
-  // ============================================================
+/**
+ * 新数据未覆盖、但老词典里有的 60 个词条。
+ *
+ * 2865 条榜单数据没有人情 / 宠物两个大类，也漏掉了一批通用词（咖啡、学校、
+ * 房租）和平台词（bilibili、王者荣耀）。这些词命中率高，丢了不如留着。
+ * 下面如果出现新数据已有的 key，合并时会被过滤掉，不会产生重复 key。
+ */
+const LEGACY_ENTRIES: MerchantDictEntry[] = [
   // 餐饮
-  // ============================================================
-  ...group('cat_food', 'cat_food_takeout', [
-    '美团外卖',
-    '饿了么',
-    '饿了么外卖',
-    '美团',
-    '外卖',
-  ]),
-  ...group('cat_food', 'cat_food_dinein', [
-    '麦当劳',
-    'mcdonald',
-    '肯德基',
-    'kfc',
-    '汉堡王',
-    'burgerking',
-    '必胜客',
-    'pizzahut',
-    '海底捞',
-    '西贝',
-    '太二',
-    '老乡鸡',
-    '真功夫',
-    '吉野家',
-    '赛百味',
-    '华莱士',
-    '德克士',
-    '塔斯汀',
-  ]),
-  ...group('cat_food', 'cat_food_coffee', [
-    '星巴克',
-    '星巴克咖啡',
-    '瑞幸',
-    '瑞幸咖啡',
-    'luckin',
-    'manner',
-    '库迪',
-    '库迪咖啡',
-    '挪瓦',
-    'costa',
-    '太平洋咖啡',
-    'tims',
-    '幸运咖',
-    'mstand',
-    '咖啡',
-  ]),
-  ...group('cat_food', 'cat_food_drink', [
-    '喜茶',
-    '奈雪的茶',
-    '蜜雪冰城',
-    '茶百道',
-    '古茗',
-    '霸王茶姬',
-    '一点点',
-    '沪上阿姨',
-    '奶茶',
-  ]),
-  ...group('cat_food', 'cat_food_snack', [
-    '三只松鼠',
-    '良品铺子',
-    '百草味',
-    '来伊份',
-    '零食很忙',
-    '零食',
-    '哈根达斯',
-  ]),
-  ...group('cat_food', 'cat_food_grocery', [
-    '盒马',
-    '盒马鲜生',
-    '永辉',
-    '永辉超市',
-    '沃尔玛',
-    'walmart',
-    '山姆',
-    '山姆会员店',
-    '大润发',
-    '华润万家',
-    '家乐福',
-    '物美',
-    '钱大妈',
-    '叮咚买菜',
-    '每日优鲜',
-    '朴朴',
-    '菜市场',
-    '超市',
-  ]),
+  entry('太二', 'cat_food', 'cat_food_dinein'),
+  entry('星巴克咖啡', 'cat_food', 'cat_food_coffee'),
+  entry('库迪', 'cat_food', 'cat_food_coffee'),
+  entry('挪瓦', 'cat_food', 'cat_food_coffee'),
+  entry('tims', 'cat_food', 'cat_food_coffee'),
+  entry('咖啡', 'cat_food', 'cat_food_coffee'),
+  entry('一点点', 'cat_food', 'cat_food_drink'),
 
-  // ============================================================
   // 交通
-  // ============================================================
-  ...group('cat_transport', 'cat_transport_public', [
-    '地铁',
-    '公交',
-    '公共交通',
-    '交通卡',
-    '一卡通',
-    '乘车码',
-    '轨道交通',
-    '公交集团',
-  ]),
-  ...group('cat_transport', 'cat_transport_taxi', [
-    '滴滴',
-    '滴滴出行',
-    '高德打车',
-    '高德',
-    '曹操出行',
-    't3出行',
-    '花小猪',
-    '首汽约车',
-    '出租车',
-    '网约车',
-    '共享单车',
-    '美团单车',
-    '哈啰',
-    '青桔',
-  ]),
-  ...group('cat_transport', 'cat_transport_fuel', [
-    '中石化',
-    '中国石化',
-    '中石油',
-    '中国石油',
-    '壳牌',
-    '加油站',
-    '加油',
-    '特来电',
-    '充电桩',
-  ]),
-  ...group('cat_transport', 'cat_transport_parking', [
-    '停车',
-    '停车场',
-    '停车费',
-    '泊车',
-    '捷停车',
-  ]),
-  ...group('cat_transport', 'cat_transport_train_plane', [
-    '12306',
-    '铁路',
-    '中国铁路',
-    '火车',
-    '高铁',
-    '动车',
-    '火车票',
-    '机票',
-    '航空',
-    '国航',
-    '东方航空',
-    '南方航空',
-    '春秋航空',
-    '机场',
-  ]),
+  entry('火车', 'cat_transport', 'cat_transport_train_plane'),
 
-  // ============================================================
   // 购物
-  // ============================================================
-  ...group('cat_shopping', 'cat_shopping_daily', [
-    '7-11',
-    '711',
-    '全家',
-    'familymart',
-    '罗森',
-    'lawson',
-    '美宜佳',
-    '便利蜂',
-    '名创优品',
-    '无印良品',
-    'muji',
-    '宜家',
-    'ikea',
-    '便利店',
-    '日用品',
-  ]),
-  ...group('cat_shopping', 'cat_shopping_digital', [
-    '苹果',
-    'apple',
-    '华为',
-    '小米',
-    '联想',
-    '大疆',
-    '索尼',
-    '数码',
-    '电子产品',
-    '顺电',
-    '苏宁易购',
-  ]),
-  ...group('cat_shopping', 'cat_shopping_clothing', [
-    '优衣库',
-    'uniqlo',
-    'zara',
-    '耐克',
-    'nike',
-    '阿迪达斯',
-    'adidas',
-    '李宁',
-    '安踏',
-    '服饰',
-  ]),
-  ...group('cat_shopping', 'cat_shopping_beauty', [
-    '丝芙兰',
-    'sephora',
-    '屈臣氏',
-    '万宁',
-    '完美日记',
-    '花西子',
-    '欧莱雅',
-    '雅诗兰黛',
-    '兰蔻',
-    '美妆',
-  ]),
-  ...group('cat_shopping', undefined, [
-    '淘宝',
-    '天猫',
-    '京东',
-    'jd',
-    '拼多多',
-    '抖音商城',
-    '唯品会',
-    '得物',
-    '闲鱼',
-    '网易严选',
-    '1688',
-  ]),
+  entry('名创优品', 'cat_shopping', 'cat_shopping_daily'),
+  entry('日用品', 'cat_shopping', 'cat_shopping_daily'),
+  entry('jd', 'cat_shopping'),
 
-  // ============================================================
   // 居住
-  // ============================================================
-  ...group('cat_housing', 'cat_housing_rent', [
-    '房租',
-    '租金',
-    '租房',
-    '自如',
-    '泊寓',
-    '冠寓',
-  ]),
-  ...group('cat_housing', 'cat_housing_property', [
-    '物业费',
-    '物业',
-    '物业管理',
-    '小区物业',
-  ]),
-  ...group('cat_housing', 'cat_housing_utility', [
-    '水费',
-    '电费',
-    '燃气费',
-    '燃气',
-    '煤气',
-    '水电费',
-    '供暖费',
-    '暖气费',
-    '取暖费',
-    '国家电网',
-    '自来水公司',
-    '燃气公司',
-    '热力公司',
-  ]),
+  entry('租金', 'cat_housing', 'cat_housing_rent'),
+  entry('小区物业', 'cat_housing', 'cat_housing_property'),
 
-  // ============================================================
   // 通讯
-  // ============================================================
-  ...group('cat_telecom', 'cat_telecom_phone', [
-    '中国移动',
-    '10086',
-    '中国联通',
-    '10010',
-    '中国电信',
-    '10000',
-    '话费',
-    '手机充值',
-    '天翼',
-  ]),
-  ...group('cat_telecom', 'cat_telecom_broadband', [
-    '宽带',
-    '宽带费',
-    '长城宽带',
-    '中国广电',
-    '广电宽带',
-  ]),
-  ...group('cat_telecom', 'cat_telecom_data', [
-    '流量包',
-    '流量充值',
-    '上网卡',
-  ]),
+  entry('上网卡', 'cat_telecom', 'cat_telecom_data'),
 
-  // ============================================================
   // 娱乐
-  // ============================================================
-  ...group('cat_entertainment', 'cat_entertainment_video', [
-    '爱奇艺',
-    '腾讯视频',
-    '优酷',
-    '哔哩哔哩',
-    'bilibili',
-    'b站',
-    '芒果tv',
-    '咪咕视频',
-    '电影票',
-    '影院',
-    '万达影城',
-    '猫眼',
-    '淘票票',
-  ]),
-  ...group('cat_entertainment', 'cat_entertainment_music', [
-    '网易云音乐',
-    'qq音乐',
-    '酷狗音乐',
-    '酷我音乐',
-    'spotify',
-    '喜马拉雅',
-    '音乐',
-  ]),
-  ...group('cat_entertainment', 'cat_entertainment_game', [
-    '游戏',
-    'steam',
-    '腾讯游戏',
-    '网易游戏',
-    '王者荣耀',
-    '和平精英',
-    '原神',
-    '米哈游',
-    '游戏充值',
-    '网吧',
-  ]),
-  ...group('cat_entertainment', 'cat_entertainment_subscription', [
-    '会员',
-    '会员订阅',
-    '爱奇艺会员',
-    '腾讯视频会员',
-    '优酷会员',
-    'b站大会员',
-    '百度网盘',
-    'wps会员',
-    '京东plus',
-    '88vip',
-    'netflix',
-  ]),
-  ...group('cat_entertainment', 'cat_entertainment_sport', [
-    '健身',
-    '健身房',
-    '乐刻',
-    '威尔仕',
-    '超级猩猩',
-    'keep',
-    '瑜伽',
-    '游泳',
-    '羽毛球',
-    '球馆',
-  ]),
+  entry('bilibili', 'cat_entertainment', 'cat_entertainment_video'),
+  entry('王者荣耀', 'cat_entertainment', 'cat_entertainment_game'),
+  entry('和平精英', 'cat_entertainment', 'cat_entertainment_game'),
+  entry('原神', 'cat_entertainment', 'cat_entertainment_game'),
+  entry('羽毛球', 'cat_entertainment', 'cat_entertainment_sport'),
 
-  // ============================================================
   // 医疗
-  // ============================================================
-  ...group('cat_medical', 'cat_medical_clinic', [
-    '医院',
-    '门诊',
-    '挂号',
-    '诊所',
-    '卫生院',
-  ]),
-  ...group('cat_medical', 'cat_medical_medicine', [
-    '药房',
-    '药店',
-    '大药房',
-    '医药',
-    '药品',
-    '老百姓大药房',
-    '益丰大药房',
-    '一心堂',
-    '大参林',
-    '海王星辰',
-    '叮当快药',
-  ]),
-  ...group('cat_medical', 'cat_medical_dental', [
-    '口腔',
-    '口腔医院',
-    '牙科',
-    '齿科',
-    '种植牙',
-  ]),
-  ...group('cat_medical', 'cat_medical_checkup', [
-    '体检',
-    '美年大健康',
-    '爱康国宾',
-    '慈铭体检',
-  ]),
+  entry('挂号', 'cat_medical', 'cat_medical_clinic'),
+  entry('药品', 'cat_medical', 'cat_medical_medicine'),
 
-  // ============================================================
   // 教育
-  // ============================================================
-  ...group('cat_education', 'cat_education_tuition', [
-    '学费',
-    '学校',
-    '幼儿园',
-    '学杂费',
-  ]),
-  ...group('cat_education', 'cat_education_book', [
-    '书店',
-    '新华书店',
-    '当当',
-    '图书',
-    '教材',
-    '文具',
-  ]),
-  ...group('cat_education', 'cat_education_training', [
-    '培训',
-    '网课',
-    '课程',
-    '学而思',
-    '新东方',
-    '猿辅导',
-    '作业帮',
-    '网易有道',
-    '流利说',
-    '得到',
-    '考试费',
-    '报名费',
-    '驾校',
-  ]),
+  entry('学校', 'cat_education', 'cat_education_tuition'),
+  entry('学杂费', 'cat_education', 'cat_education_tuition'),
+  entry('教材', 'cat_education', 'cat_education_book'),
+  entry('文具', 'cat_education', 'cat_education_book'),
 
-  // ============================================================
   // 人情
-  // ============================================================
-  ...group('cat_social', 'cat_social_redpacket', [
-    '红包',
-    '微信红包',
-    '压岁钱',
-  ]),
-  ...group('cat_social', 'cat_social_gift', [
-    '礼金',
-    '份子钱',
-    '随礼',
-    '礼物',
-  ]),
-  ...group('cat_social', 'cat_social_treat', [
-    '请客',
-    '聚餐',
-    '宴请',
-    '酒席',
-  ]),
-  ...group('cat_social', 'cat_social_donation', [
-    '捐赠',
-    '公益',
-    '慈善',
-    '捐款',
-    '水滴筹',
-  ]),
+  entry('微信红包', 'cat_social', 'cat_social_redpacket'),
+  entry('压岁钱', 'cat_social', 'cat_social_redpacket'),
+  entry('礼金', 'cat_social', 'cat_social_gift'),
+  entry('份子钱', 'cat_social', 'cat_social_gift'),
+  entry('随礼', 'cat_social', 'cat_social_gift'),
+  entry('礼物', 'cat_social', 'cat_social_gift'),
+  entry('请客', 'cat_social', 'cat_social_treat'),
+  entry('聚餐', 'cat_social', 'cat_social_treat'),
+  entry('宴请', 'cat_social', 'cat_social_treat'),
+  entry('酒席', 'cat_social', 'cat_social_treat'),
+  entry('捐赠', 'cat_social', 'cat_social_donation'),
+  entry('公益', 'cat_social', 'cat_social_donation'),
+  entry('慈善', 'cat_social', 'cat_social_donation'),
+  entry('捐款', 'cat_social', 'cat_social_donation'),
+  entry('水滴筹', 'cat_social', 'cat_social_donation'),
 
-  // ============================================================
   // 宠物
-  // ============================================================
-  ...group('cat_pet', 'cat_pet_medical', [
-    '宠物医院',
-    '宠物诊所',
-    '兽医',
-    '瑞鹏',
-  ]),
-  ...group('cat_pet', 'cat_pet_supplies', [
-    '宠物店',
-    '宠物用品',
-    '猫粮',
-    '狗粮',
-    '猫砂',
-  ]),
-  ...group('cat_pet', 'cat_pet_grooming', [
-    '宠物美容',
-    '宠物洗澡',
-  ]),
-  ...group('cat_pet', 'cat_pet_boarding', [
-    '宠物寄养',
-    '寄养',
-    '宠物酒店',
-  ]),
+  entry('宠物医院', 'cat_pet', 'cat_pet_medical'),
+  entry('宠物诊所', 'cat_pet', 'cat_pet_medical'),
+  entry('兽医', 'cat_pet', 'cat_pet_medical'),
+  entry('瑞鹏', 'cat_pet', 'cat_pet_medical'),
+  entry('宠物用品', 'cat_pet', 'cat_pet_supplies'),
+  entry('猫粮', 'cat_pet', 'cat_pet_supplies'),
+  entry('狗粮', 'cat_pet', 'cat_pet_supplies'),
+  entry('猫砂', 'cat_pet', 'cat_pet_supplies'),
+  entry('宠物美容', 'cat_pet', 'cat_pet_grooming'),
+  entry('宠物洗澡', 'cat_pet', 'cat_pet_grooming'),
+  entry('宠物寄养', 'cat_pet', 'cat_pet_boarding'),
+  entry('寄养', 'cat_pet', 'cat_pet_boarding'),
+  entry('宠物酒店', 'cat_pet', 'cat_pet_boarding'),
 
-  // ============================================================
   // 旅行
-  // ============================================================
-  ...group('cat_travel', 'cat_travel_hotel', [
-    '酒店',
-    '宾馆',
-    '民宿',
-    '如家',
-    '汉庭',
-    '全季',
-    '亚朵',
-    '希尔顿',
-    '万豪',
-    '洲际',
-    '锦江之星',
-    'airbnb',
-    '爱彼迎',
-  ]),
-  ...group('cat_travel', 'cat_travel_ticket', [
-    '门票',
-    '景区',
-    '景点',
-    '迪士尼',
-    '环球影城',
-    '欢乐谷',
-    '长隆',
-    '动物园',
-    '海洋馆',
-  ]),
-  ...group('cat_travel', 'cat_travel_visa', [
-    '签证',
-    '签证费',
-    '出入境',
-  ]),
-  ...group('cat_travel', 'cat_travel_tour', [
-    '旅行社',
-    '跟团游',
-    '旅游',
-    '邮轮',
-    '一日游',
-  ]),
-  ...group('cat_travel', undefined, [
-    '携程',
-    '飞猪',
-    '去哪儿',
-    '同程',
-    '途牛',
-  ]),
+  entry('迪士尼', 'cat_travel', 'cat_travel_ticket'),
+  entry('环球影城', 'cat_travel', 'cat_travel_ticket'),
+  entry('签证费', 'cat_travel', 'cat_travel_visa'),
+  entry('邮轮', 'cat_travel', 'cat_travel_tour'),
+  entry('一日游', 'cat_travel', 'cat_travel_tour'),
 
-  // ============================================================
   // 其他
-  // ============================================================
-  ...group('cat_other', 'cat_other_misc', [
-    '其他支出',
-    '杂项',
-  ]),
+  entry('其他支出', 'cat_other', 'cat_other_misc'),
+  entry('杂项', 'cat_other', 'cat_other_misc'),
 ]
+
+function mergeDict(): MerchantDictEntry[] {
+  const entries = MERCHANT_DICT_ROWS.map((row) => entry(row[0], row[1], row[2]))
+  const seen = new Set(entries.map((item) => item.key))
+
+  for (const legacy of LEGACY_ENTRIES) {
+    if (seen.has(legacy.key)) continue
+    seen.add(legacy.key)
+    entries.push(legacy)
+  }
+  return entries
+}
+
+export const MERCHANT_DICT: MerchantDictEntry[] = mergeDict()

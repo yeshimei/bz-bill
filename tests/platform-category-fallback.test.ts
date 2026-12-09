@@ -2,9 +2,9 @@
  * 平台分类兜底。
  *
  * 支付宝 2026 版导出多了一列「交易分类」，是平台自己的一级归类。
- * 真实账单（141 笔）里内置词典只认得 27/89 笔支出——「米线」「绿尚鲜」
- * 「油酥烧饼」这种本地小店，商户名字典根本没收录。平台分类能全覆盖，
- * 所以拿它做**最后兜底**：词典命中就绝不用它。
+ * 2026-12 接入 2865 条商户词典后，连锁品牌基本都能命中；但「绿尚鲜」
+ * 这种本地小店、打码商户名（`柯喜**n`）仍然认不出。平台自己标的一级分类
+ * 能覆盖它们，所以拿它做**最后兜底**：词典命中就绝不用它。
  */
 
 import { describe, expect, it } from 'vitest'
@@ -46,7 +46,7 @@ function categoryOf(txn: Txn): { categoryId: string; subCategoryId?: string; con
 
 describe('支付宝交易分类兜底', () => {
   it('餐饮美食 → 餐饮', () => {
-    expect(categoryOf(makeTxn({ merchant: '米线', tradeType: '餐饮美食' })).categoryId).toBe(
+    expect(categoryOf(makeTxn({ merchant: '绿尚鲜', tradeType: '餐饮美食' })).categoryId).toBe(
       'cat_food',
     )
   })
@@ -84,7 +84,7 @@ describe('支付宝交易分类兜底', () => {
   })
 
   it('置信度低于词典，界面上能看出这是兜底不是定论', () => {
-    const byPlatform = categoryOf(makeTxn({ merchant: '米线', tradeType: '餐饮美食' }))
+    const byPlatform = categoryOf(makeTxn({ merchant: '绿尚鲜', tradeType: '餐饮美食' }))
     const byDict = categoryOf(makeTxn({ merchant: '蜜雪冰城' }))
     expect(byPlatform.confidence).toBeLessThan(byDict.confidence)
     expect(byPlatform.confidence).toBeGreaterThan(0.3)
@@ -99,10 +99,10 @@ describe('平台分类只做兜底', () => {
   })
 
   it('用户规则优先于平台分类', () => {
-    const txn = makeTxn({ merchant: '米线', tradeType: '餐饮美食' })
+    const txn = makeTxn({ merchant: '绿尚鲜', tradeType: '餐饮美食' })
     const rule = {
       id: 'r1',
-      scope: { type: 'merchant' as const, value: '米线' },
+      scope: { type: 'merchant' as const, value: '绿尚鲜' },
       action: 'categorize' as const,
       categoryId: 'cat_other',
       origin: 'user' as const,
@@ -114,7 +114,7 @@ describe('平台分类只做兜底', () => {
   })
 
   it('用户已手工指定分类时，平台分类不动它', () => {
-    const txn = makeTxn({ merchant: '米线', tradeType: '餐饮美食', categoryId: 'cat_travel' })
+    const txn = makeTxn({ merchant: '绿尚鲜', tradeType: '餐饮美食', categoryId: 'cat_travel' })
     expect(classifyTransaction(txn, []).categoryId).toBe('cat_travel')
   })
 })

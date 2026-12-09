@@ -147,10 +147,12 @@ describe('首次导入 fixture', () => {
     expect(res.decisions.every((d) => d.candidates === undefined)).toBe(true)
   })
 
-  it('分档：1 green + 2 yellow（京东/美团是包含命中，张三收入兜底置信不足）', async () => {
+  it('分档：2 green + 1 yellow（京东/美团精确命中，张三收入兜底置信不足）', async () => {
     const res = await importFixture(new MemoryRepo())
 
-    expect(res.stats.tier).toEqual({ green: 1, orange: 0, yellow: 2, red: 0 })
+    // 2026-12 接入 2865 条商户词典后，「京东商城」「美团」都是精确命中 0.95，
+    // 从黄区升到绿区；张三（收入）仍是收入兜底 0.8，留在黄区。
+    expect(res.stats.tier).toEqual({ green: 2, orange: 0, yellow: 1, red: 0 })
   })
 
   it('只写 batch / raw / txn，不写 entries', async () => {
