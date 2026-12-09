@@ -12,7 +12,8 @@
  * - **状态金额匹配（status）**：微信部分退款会把退了多少写在原单状态里
  *   （`已退款(¥24.88)`），金额对得上就是那一笔，比「金额最接近」可靠。
  * - **商户弱匹配（fuzzy）**：没有单号才退到「同商户 + 金额 + 时间相近」，
- *   商户名互相包含也算同一家；退款日期不早于消费日期，且不超过 30 天。
+ *   商户名互相包含、或退款行的商户名写在支出行的商品里，都算同一家；
+ *   退款日期不早于消费日期，且不超过 30 天。
  *
  * 单号口径有两处平台差异，不能一刀切：
  * - 支付宝退款回执沿用原单号，只在末尾追加 `_xxx_xxx`，要按前缀认；
@@ -67,6 +68,23 @@ export function merchantsMatch(a: string, b: string): boolean {
   const shorter = a.length <= b.length ? a : b
   const longer = a.length <= b.length ? b : a
   return shorter.length >= 2 && longer.includes(shorter)
+}
+
+/**
+ * 退款行与支出行是否同一家。
+ *
+ * 除了商户名互相包含，还认「退款行的商户名原样写在支出行的商品描述里」：
+ * 真实微信账单里高德打车的支出行商品写着「高德顺风车订单」，退款行的
+ * 交易对方是「高德顺风车」——两个商户名不构成包含关系，只有描述能对上；
+ * 对不上就会父行被删、退款成孤儿。
+ */
+export function merchantMatchesExpense(
+  refundMerchant: string,
+  expense: { merchantKey: string; description?: string },
+): boolean {
+  if (refundMerchant === '') return false
+  if (merchantsMatch(refundMerchant, expense.merchantKey)) return true
+  return refundMerchant.length >= 2 && (expense.description ?? '').includes(refundMerchant)
 }
 
 function dateMs(date: string): number | null {
@@ -146,14 +164,18 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
     matchedByExpense.set(expenseId, (matchedByExpense.get(expenseId) ?? 0) + refund.amountCents)
   }
 
-  for (const refund of entries) {
-    if (refund.flowType !== 'refund') continue
-    if (skipLinked && refund.refundOf !== undefined && refund.refundOf !== '') continue
+  const pairedRefundIds = new Set<string>()
+
+  /** 给一笔退款找原支出并落位；`exactOnly` 时只收整额（或单号认定） */
+  const attach = (refund: Entry, exactOnly: boolean): void => {
+    if (refund.flowType !== 'refund') return
+    if (pairedRefundIds.has(refund.id)) return
+    if (skipLinked && refund.refundOf !== undefined && refund.refundOf !== '') return
     // 手工录入不自动挂：交给用户在弹窗里手动选原账单
-    if (refund.sourceRef.source === 'manual') continue
+    if (refund.sourceRef.source === 'manual') return
 
     const refundMs = dateMs(refund.date)
-    if (refundMs === null) continue
+    if (refundMs === null) return
 
     // 评估这笔退款自己挂回的支出时，额度要扣掉它自己已占的那一份：
     // 不然反推「自动 / 手动」时，已挂退款永远先被自己占的额度挡在门外。
@@ -208,7 +230,7 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
       for (const expense of expenses) {
         const statusAmount = refundedAmountOfStatus(expense.sourceStatus ?? '')
         if (statusAmount === null || statusAmount !== refund.amountCents) continue
-        if (!merchantsMatch(expense.merchantKey, refund.merchantKey)) continue
+        if (!merchantMatchesExpense(refund.merchantKey, expense)) continue
         const expenseMs = dateMs(expense.date)
         if (expenseMs === null) continue
         const elapsed = refundMs - expenseMs
@@ -226,14 +248,15 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
 
     // ── 通道三：商户 + 金额 + 时间弱配 ───────────────────────────────
     if (best === null && canFallback) {
-      // 精确同名的先收，再把商户名互相包含的补进来：拼多多平台商户 9 月的旧支出
-      // 会占住精确桶，不补扫就永远配不到 10-25 那笔「拼多多」
+      // 精确同名的先收，再把商户名互相包含、或写在支出描述里的补进来：
+      // 拼多多平台商户 9 月的旧支出会占住精确桶，不补扫就永远配不到
+      // 10-25 那笔「拼多多」
       const exact = expensesByMerchant.get(refund.merchantKey) ?? []
       const exactSet = new Set(exact)
       const candidates = exact.concat(
         expenses.filter(
           (expense) =>
-            !exactSet.has(expense) && merchantsMatch(expense.merchantKey, refund.merchantKey),
+            !exactSet.has(expense) && merchantMatchesExpense(refund.merchantKey, expense),
         ),
       )
 
@@ -263,9 +286,13 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
       }
     }
 
-    if (best === null) continue
+    if (best === null) return
+    // 第一轮只认整额（或单号认定）；差额的留到第二轮，等整额的先落位
+    if (exactOnly && best.via !== 'order' && best.diff !== 0) return
+
     const used = matchedByExpense.get(best.expense.id) ?? 0
     matchedByExpense.set(best.expense.id, used + refund.amountCents)
+    pairedRefundIds.add(refund.id)
     pairs.push({
       refundId: refund.id,
       expenseId: best.expense.id,
@@ -273,6 +300,18 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
       score: best.expense.amountCents === 0 ? 0 : refund.amountCents / best.expense.amountCents,
       via: best.via,
     })
+  }
+
+  /**
+   * 两轮走：第一轮只收「剩余额度正好等于退款额」和单号认定的，第二轮再收差额的。
+   *
+   * 全按文件顺序一轮走时，排在前面的小额退款会先占掉整额父单的额度：
+   * 22.70 的父单被 21.65 的退款占掉，整额的 22.70 退款只能往下挤到 26.66、
+   * 26.66 再挤到 33.00，三笔支出的「已退」徽章全错位。整额相等的没有歧义，
+   * 必须先落位。
+   */
+  for (const exactOnly of [true, false]) {
+    for (const refund of entries) attach(refund, exactOnly)
   }
 
   return pairs

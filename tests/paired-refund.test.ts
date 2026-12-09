@@ -146,6 +146,129 @@ describe('成对退款', () => {
     expect(decision?.dropReason).toBe('refunded')
   })
 
+  it('退款行的商户名写在支出商品里：高德顺风车也救得回父行', async () => {
+    const result = await run([
+      raw(
+        1,
+        wechatRow({
+          交易时间: '2025-06-13 09:20:00',
+          交易对方: '高德打车',
+          商品: '高德顺风车订单',
+          '金额(元)': '19.49',
+          当前状态: '已全额退款',
+          交易单号: '4101',
+        }),
+      ),
+      raw(
+        2,
+        wechatRow({
+          交易时间: '2025-06-13 21:30:00',
+          交易类型: '高德顺风车-退款',
+          交易对方: '高德顺风车',
+          商品: '高德顺风车',
+          '收/支': '收入',
+          '金额(元)': '19.49',
+          当前状态: '已全额退款',
+          交易单号: '4102',
+        }),
+      ),
+    ])
+
+    const expense = result.txns.find((txn) => txn.flowType === 'expense')
+    const decision = result.decisions.find((item) => item.txnId === expense?.id)
+    expect(decision?.action).toBe('accept')
+    expect(decision?.dropReason).toBeUndefined()
+  })
+
+  // 真实微信账单 2025-05：100 元的支出有三笔（两笔已全额退款、一笔部分退款），
+  // 整额退款也只有两笔。部分退款那笔只能接自己 14.62 的退款，不能先占掉整额伙伴。
+  it('状态写明部分退款的支出不吃整额退款：三笔 100 元各自对号', async () => {
+    const result = await run([
+      raw(
+        1,
+        wechatRow({
+          交易时间: '2025-05-13 10:00:00',
+          交易对方: '京东',
+          商品: '京东-订单编号315227340743',
+          '金额(元)': '100.00',
+          当前状态: '已全额退款',
+          交易单号: '5101',
+        }),
+      ),
+      raw(
+        2,
+        wechatRow({
+          交易时间: '2025-05-15 10:00:00',
+          交易类型: '京东商城平台商户-退款',
+          交易对方: '京东商城平台商户',
+          商品: '京东商城平台商户',
+          '收/支': '收入',
+          '金额(元)': '100.00',
+          当前状态: '已全额退款',
+          交易单号: '5102',
+        }),
+      ),
+      raw(
+        3,
+        wechatRow({
+          交易时间: '2025-05-16 10:00:00',
+          交易对方: '京东',
+          商品: '京东-饭卡316007858917',
+          '金额(元)': '100.00',
+          当前状态: '已退款(¥14.62)',
+          交易单号: '5103',
+        }),
+      ),
+      raw(
+        4,
+        wechatRow({
+          交易时间: '2025-05-17 10:00:00',
+          交易类型: '京东商城平台商户-退款',
+          交易对方: '京东商城平台商户',
+          商品: '京东商城平台商户',
+          '收/支': '收入',
+          '金额(元)': '14.62',
+          当前状态: '已全额退款',
+          交易单号: '5104',
+        }),
+      ),
+      raw(
+        5,
+        wechatRow({
+          交易时间: '2025-05-18 10:00:00',
+          交易对方: '京东',
+          商品: '京东-饭卡316244864899',
+          '金额(元)': '100.00',
+          当前状态: '已全额退款',
+          交易单号: '5105',
+        }),
+      ),
+      raw(
+        6,
+        wechatRow({
+          交易时间: '2025-05-28 10:00:00',
+          交易类型: '京东商城平台商户-退款',
+          交易对方: '京东商城平台商户',
+          商品: '京东商城平台商户',
+          '收/支': '收入',
+          '金额(元)': '100.00',
+          当前状态: '已全额退款',
+          交易单号: '5106',
+        }),
+      ),
+    ])
+
+    const expenses = result.txns.filter((txn) => txn.flowType === 'expense')
+    expect(expenses).toHaveLength(3)
+    for (const expense of expenses) {
+      const decision = result.decisions.find((item) => item.txnId === expense.id)
+      expect(decision?.action).toBe('accept')
+      expect(decision?.dropReason).toBeUndefined()
+    }
+    // 三笔退款也都在账上，净支出 = 100.00 - 14.62
+    expect(result.stats.drop).toBe(0)
+  })
+
   it('同商户不同金额不配对', async () => {
     const result = await run([
       raw(1, wechatRow()),

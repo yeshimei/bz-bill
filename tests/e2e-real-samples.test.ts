@@ -216,3 +216,112 @@ describe.skipIf(!HAS_ALIPAY_SAMPLE)('真实支付宝 2026 账单 → 完整管�
     expect(withMerchantOrder).toBe(true)
   })
 })
+
+/**
+ * 整年账单（2026-12-09 体检用）：
+ * - 微信 2025 全年 1177 行：商户写法不同的 5 对退款（高德顺风车 3、京东 2）
+ *   必须挂得上，否则父行被删、退款成孤儿；
+ * - 支付宝 2026 全年 502 行：32 条 0 元占位行一条都不许进账本。
+ */
+const WECHAT_YEAR_SAMPLE = 'samples/wechat-2025-year.xlsx'
+const HAS_WECHAT_YEAR_SAMPLE = existsSync(WECHAT_YEAR_SAMPLE)
+
+describe.skipIf(!HAS_WECHAT_YEAR_SAMPLE)('真实微信整年账单 → 完整管线', () => {
+  it('55 笔退款全部挂上父行，高德顺风车与京东的商户写法差异不再漏配', async () => {
+    const bytes = new Uint8Array(readFileSync(WECHAT_YEAR_SAMPLE))
+    const result = await importBytes(
+      { fileName: 'wechat-2025-year.xlsx', bytes },
+      new MemoryRepo(),
+      { parsers: createDefaultParsers() },
+    )
+
+    expect(result.failedRows).toEqual([])
+    expect(result.stats.total).toBe(1177)
+
+    const accepted = new Set(
+      result.decisions.filter((decision) => decision.action === 'accept').map((decision) => decision.txnId),
+    )
+    const entries = result.txns
+      .filter((txn) => accepted.has(txn.id))
+      .map((txn) => entryFromTxn(txn, '2025-12-31T00:00:00.000Z'))
+
+    const refunds = entries.filter((entry) => entry.flowType === 'refund')
+    expect(refunds).toHaveLength(55)
+    const pairs = pairRefunds(entries)
+    expect(pairs).toHaveLength(55)
+
+    // 高德打车（商品写「高德顺风车订单」）↔ 高德顺风车：3 对必须成立
+    const gaode = pairs.filter((pair) => pair.amountCents === 1949 || pair.amountCents === 2353 || pair.amountCents === 3149)
+    expect(gaode).toHaveLength(3)
+    for (const pair of gaode) {
+      expect(entries.find((entry) => entry.id === pair.expenseId)?.merchantKey).toBe('高德打车')
+    }
+
+    // 京东 100 元：两笔整额退款各配一笔整额父单，部分退款那笔不再抢伙伴
+    const jdPairs = pairs.filter((pair) => pair.amountCents === 10000)
+    expect(jdPairs).toHaveLength(2)
+    for (const pair of jdPairs) {
+      const parent = entries.find((entry) => entry.id === pair.expenseId)
+      expect(parent?.sourceStatus).toBe('已全额退款')
+    }
+
+    // 12-05 那一簇：整额退款必须回到自己的父单，不再顺次错位
+    const parentAmountOf = (refundCents: number, date: string): number | undefined => {
+      const pair = pairs.find(
+        (item) => item.amountCents === refundCents && entries.find((entry) => entry.id === item.refundId)?.date === date,
+      )
+      return entries.find((entry) => entry.id === pair?.expenseId)?.amountCents
+    }
+    expect(parentAmountOf(2270, '2025-12-05')).toBe(2270)
+    expect(parentAmountOf(2666, '2025-12-05')).toBe(2666)
+  })
+})
+
+const ALIPAY_YEAR_SAMPLE = 'samples/alipay-2026-year.csv'
+const HAS_ALIPAY_YEAR_SAMPLE = existsSync(ALIPAY_YEAR_SAMPLE)
+
+describe.skipIf(!HAS_ALIPAY_YEAR_SAMPLE)('真实支付宝整年账单 → 完整管线', () => {
+  it('32 条 0 元占位行全部不入账，38 笔退款仍按订单号挂清', async () => {
+    const bytes = new Uint8Array(readFileSync(ALIPAY_YEAR_SAMPLE))
+    const result = await importBytes(
+      { fileName: '支付宝交易明细(20260101-20261209).csv', bytes },
+      new MemoryRepo(),
+      { parsers: createDefaultParsers(), now: () => '2026-12-09T00:00:00.000Z' },
+    )
+
+    expect(result.failedRows).toEqual([])
+    expect(result.stats.total).toBe(502)
+
+    // 0 元支出（先用后付下单、医保不含自费、0 元商品）一条都不进账本
+    const zeroSpends = result.txns.filter(
+      (txn) => txn.amountCents === 0 && txn.flowType === 'expense',
+    )
+    expect(zeroSpends).toHaveLength(32)
+    for (const txn of zeroSpends) {
+      const decision = result.decisions.find((item) => item.txnId === txn.id)
+      expect(decision?.action).toBe('drop')
+      expect(decision?.dropReason).toBe('invalid')
+    }
+
+    const accepted = new Set(
+      result.decisions.filter((decision) => decision.action === 'accept').map((decision) => decision.txnId),
+    )
+    const entries = result.txns
+      .filter((txn) => accepted.has(txn.id))
+      .map((txn) => entryFromTxn(txn, '2026-12-09T00:00:00.000Z'))
+    expect(entries.filter((entry) => entry.amountCents === 0)).toEqual([])
+
+    const pairs = pairRefunds(entries)
+    expect(pairs).toHaveLength(38)
+    expect(pairs.every((pair) => pair.via === 'order')).toBe(true)
+
+    // 18 个「交易关闭」父单全部救回，且每个都挂着退款子行
+    const closed = entries.filter(
+      (entry) => entry.flowType === 'expense' && entry.sourceStatus === '交易关闭',
+    )
+    expect(closed).toHaveLength(18)
+    for (const parent of closed) {
+      expect(pairs.some((pair) => pair.expenseId === parent.id)).toBe(true)
+    }
+  })
+})

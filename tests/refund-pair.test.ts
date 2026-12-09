@@ -460,6 +460,99 @@ describe('pairRefunds', () => {
     expect(pairs[0]?.expenseId).toBe('e_free')
   })
 
+  // 真实微信账单：支出行交易对方是「高德打车」，商品写「高德顺风车订单」；
+  // 退款行交易对方是「高德顺风车」。名字不构成包含关系，只有商品里能对上。
+  it('退款行商户写在支出商品里也算同一家：高德打车 ↔ 高德顺风车', () => {
+    const pairs = pairRefunds([
+      entry('e1', {
+        amountCents: 1949,
+        date: '2025-06-13',
+        occurredAt: '2025-06-13T09:00:00+08:00',
+        merchant: '高德打车',
+        merchantKey: '高德打车',
+        description: '高德顺风车订单',
+        sourceStatus: '已全额退款',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 1949,
+        date: '2025-06-13',
+        occurredAt: '2025-06-13T20:00:00+08:00',
+        merchant: '高德顺风车',
+        merchantKey: '高德顺风车',
+      }),
+    ])
+
+    expect(pairs).toEqual([
+      { refundId: 'r1', expenseId: 'e1', amountCents: 1949, score: 1, via: 'fuzzy' },
+    ])
+  })
+
+  // 真实微信账单 2025-12-05：21.65 的退款行排在前面，先按「金额最接近」
+  // 占了 22.70 父单的额度，整额的 22.70 / 26.66 退款只能往下挤到别的单上，
+  // 三笔支出的「已退」徽章全错位。整额相等的必须优先。
+  it('整额退款优先：金额更小、排得更前的退款不抢走整额父单', () => {
+    const pairs = pairRefunds([
+      entry('e3300', {
+        amountCents: 3300,
+        date: '2025-12-04',
+        occurredAt: '2025-12-04T22:00:00+08:00',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        sourceStatus: '支付成功',
+      }),
+      entry('e2666', {
+        amountCents: 2666,
+        date: '2025-12-05',
+        occurredAt: '2025-12-05T09:10:00+08:00',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        sourceStatus: '已全额退款',
+      }),
+      entry('e2270', {
+        amountCents: 2270,
+        date: '2025-12-05',
+        occurredAt: '2025-12-05T11:10:00+08:00',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+        sourceStatus: '已全额退款',
+      }),
+      entry('r2165', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 2165,
+        date: '2025-12-06',
+        occurredAt: '2025-12-06T20:00:00+08:00',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+      }),
+      entry('r2270', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 2270,
+        date: '2025-12-05',
+        occurredAt: '2025-12-05T20:00:00+08:00',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+      }),
+      entry('r2666', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 2666,
+        date: '2025-12-05',
+        occurredAt: '2025-12-05T21:00:00+08:00',
+        merchant: '拼多多平台商户',
+        merchantKey: '拼多多平台商户',
+      }),
+    ])
+
+    const byRefund = new Map(pairs.map((pair) => [pair.refundId, pair]))
+    expect(byRefund.get('r2270')?.expenseId).toBe('e2270')
+    expect(byRefund.get('r2666')?.expenseId).toBe('e2666')
+    expect(byRefund.get('r2165')?.expenseId).not.toBe('e2270')
+  })
+
   it('同商户只有一笔状态点名的支出：金额对不上就不配，不硬挂', () => {
     const pairs = pairRefunds([
       entry('e_real', {

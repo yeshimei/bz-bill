@@ -20,6 +20,7 @@ const REASON_KEYS: Record<DroppedReasonKind, MsgKey> = {
   duplicate: 'bills.ignored.reason.duplicate',
   closed: 'bills.ignored.reason.closed',
   invalid: 'bills.ignored.reason.invalid',
+  zero: 'bills.ignored.reason.zero',
   refunded: 'bills.ignored.reason.refunded',
   coupon: 'bills.ignored.reason.coupon',
   reversal: 'bills.ignored.reason.reversal',

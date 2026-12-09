@@ -4963,6 +4963,8 @@ button.bz-year-month-enter {
 
 /* 账单行里的标签与报销标记 */
 .bz-bill-tag {
+  /* 徽章不参与压缩：窄屏上先省略商户名，不能把「已退 2.00」挤成「已…」 */
+  flex: none;
   margin-left: 6px;
   padding: 1px 6px;
   border-radius: 99px;

@@ -14,6 +14,7 @@ export type DroppedReasonKind =
   | 'duplicate'
   | 'closed'
   | 'invalid'
+  | 'zero'
   | 'refunded'
   | 'coupon'
   | 'reversal'
@@ -44,6 +45,9 @@ function kindOf(record: DroppedRecord): DroppedReasonKind {
   if (decision.origin === 'user' && decision.dropReason === undefined) return 'deleted'
   const reason = decision.dropReason
   if (reason === undefined) return 'other'
+  // 0 元占位行借的是 invalid（类型表里没有专用值），分组时单列一条，
+  // 否则会和真·支付失败混在一起，用户看不出为什么这笔被洗掉
+  if (reason === 'invalid' && record.txn.amountCents === 0) return 'zero'
   return reason
 }
 

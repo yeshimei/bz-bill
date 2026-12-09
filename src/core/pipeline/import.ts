@@ -18,6 +18,7 @@ import { matchTxns } from '../match'
 import { buildDedupKey, resolveFlowType } from '../normalize'
 import { isRefundedStatus } from '../normalize/flow'
 import {
+  merchantMatchesExpense,
   merchantsMatch,
   orderIdsMatch,
   orderVariants,
@@ -237,7 +238,20 @@ function decideFor(
     }
   }
 
-  // 4. 疑似重复（L2 指纹 / L3 模糊 / 批内指纹）：M0 没有 merge 落库能力，
+  // 4. 0 元占位行：拼多多「先用后付」下单、「医保支付(不含自费)」这类行
+  //    一分钱都不动，留在账本里只会多出 ¥0.00 的支出行，把笔数与分类占比摊薄。
+  //    0 元退款回执不归这里管——它在 reconcileRefundReceipts 里单独处理。
+  if (txn.amountCents === 0 && txn.flowType !== 'refund') {
+    return {
+      ...base,
+      action: 'drop',
+      dropReason: 'invalid',
+      confidence: 0.9,
+      reasonText: t('reason.zeroAmount'),
+    }
+  }
+
+  // 5. 疑似重复（L2 指纹 / L3 模糊 / 批内指纹）：M0 没有 merge 落库能力，
   //    `merge` 会让这笔账在用户点「确认」后静默消失。标 unknown 进黄色区，
   //    用户必须显式改成「录入」或「删除」。
   if (match !== undefined && match.kind === 'candidate') {
@@ -258,7 +272,7 @@ function decideFor(
     }
   }
 
-  // 5. 其余：录入。分类没底气时进黄色区
+  // 6. 其余：录入。分类没底气时进黄色区
   const decision: Decision = { ...base, action: 'accept', confidence: classified.confidence }
   if (classified.confidence < MIN_CLASSIFY_CONFIDENCE) {
     decision.issueGroup = 'merchant_unknown'
@@ -286,18 +300,18 @@ function reconcilePairedRefunds(txns: Txn[], decisions: Decision[]): void {
   if (txns.length < 2) return
 
   // 先按金额分桶，避免每笔支出都扫一遍全部退款行
-  const refundKeysByAmount = new Map<number, string[]>()
+  const refundsByAmount = new Map<number, Txn[]>()
   for (let index = 0; index < txns.length; index += 1) {
     const txn = txns[index]
     const decision = decisions[index]
     if (txn === undefined || decision === undefined) continue
     if (txn.flowType !== 'refund' || txn.merchantKey === '') continue
     if (decision.action === 'drop') continue
-    const list = refundKeysByAmount.get(txn.amountCents)
-    if (list === undefined) refundKeysByAmount.set(txn.amountCents, [txn.merchantKey])
-    else list.push(txn.merchantKey)
+    const list = refundsByAmount.get(txn.amountCents)
+    if (list === undefined) refundsByAmount.set(txn.amountCents, [txn])
+    else list.push(txn)
   }
-  if (refundKeysByAmount.size === 0) return
+  if (refundsByAmount.size === 0) return
 
   for (let index = 0; index < txns.length; index += 1) {
     const txn = txns[index]
@@ -305,10 +319,15 @@ function reconcilePairedRefunds(txns: Txn[], decisions: Decision[]): void {
     if (txn === undefined || decision === undefined) continue
     if (txn.flowType !== 'expense' || decision.dropReason !== 'refunded') continue
     if (txn.merchantKey === '') continue
+    // 状态里写明只退了一部分的支出，不能拿同额的退款来抵：那笔退款是整额
+    // 退给别的单的（京东 100 元的单只退了 14.62，剩下的钱仍花出去了）。
+    // 部分退款由 keepPartialRefundExpenses 保留、由 pair 的状态通道配自己的退款。
+    const declared = refundedAmountOfStatus(txn.sourceStatus ?? '')
+    if (declared !== null && declared < txn.amountCents) continue
 
-    const partners = refundKeysByAmount.get(txn.amountCents)
+    const partners = refundsByAmount.get(txn.amountCents)
     if (partners === undefined) continue
-    const partnerIndex = partners.findIndex((key) => merchantsMatch(key, txn.merchantKey))
+    const partnerIndex = partners.findIndex((partner) => merchantMatchesExpense(partner.merchantKey, txn))
     if (partnerIndex < 0) continue
     // 消费掉这一笔退款，下一笔同额支出不能再用它抵消。
     partners.splice(partnerIndex, 1)
@@ -820,10 +839,12 @@ export async function importRecords(
     decisions.push(decideFor(txn, outcomes.get(txn.id), classified, conflicted.has(txn.id)))
   }
 
+  // 只退了一部分的支出先留下：否则它会以「已退款」的身份去同额桶里抢走
+  // 本该配给整额父单的退款（京东 100 元的单只退了 14.62，却吃掉了另一笔
+  // 整额退款，导致整额父单无伙伴可配、被删）
+  keepPartialRefundExpenses(txns, decisions)
   // 成对退款在同一批里出现时，支出行不能删（见 reconcilePairedRefunds 注释）
   reconcilePairedRefunds(txns, decisions)
-  // 只退了一部分的支出也不能整笔删（见 keepPartialRefundExpenses 注释）
-  keepPartialRefundExpenses(txns, decisions)
   // 原支出在本批被删时，退款回执一并删除（同生共死，P1-5）
   reconcileRefundReceipts(txns, decisions)
 
