@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 
 import {
   BUILTIN_CATEGORIES,
-  MERCHANT_DICT,
   classifyTransaction,
   getCategoryById,
   getChildCategories,
@@ -63,79 +62,6 @@ const TOP_IDS = [
   'cat_travel',
   'cat_other',
   'cat_income',
-]
-
-/** 12 个支出大类：内置词典只覆盖这些。 */
-const EXPENSE_TOP_IDS = TOP_IDS.filter((id) => id !== 'cat_income')
-
-/** 需求点名的词典关键词，必须全部存在。 */
-const REQUIRED_DICT_KEYS = [
-  // 外卖
-  '美团外卖',
-  '饿了么',
-  // 咖啡
-  '星巴克',
-  '瑞幸',
-  'manner',
-  '库迪',
-  // 快餐
-  '麦当劳',
-  '肯德基',
-  '汉堡王',
-  '必胜客',
-  // 便利店
-  '7-11',
-  '全家',
-  '罗森',
-  '美宜佳',
-  // 商超
-  '盒马',
-  '永辉',
-  '沃尔玛',
-  '山姆',
-  '大润发',
-  // 电商
-  '淘宝',
-  '天猫',
-  '京东',
-  '拼多多',
-  '抖音商城',
-  // 出行
-  '滴滴',
-  '高德打车',
-  '地铁',
-  '公交',
-  '12306',
-  '携程',
-  '飞猪',
-  // 加油
-  '中石化',
-  '中石油',
-  // 视频音乐
-  '爱奇艺',
-  '腾讯视频',
-  '优酷',
-  'b站',
-  '网易云音乐',
-  'qq音乐',
-  // 通讯
-  '中国移动',
-  '中国联通',
-  '中国电信',
-  // 医疗
-  '医院',
-  '药房',
-  '大药房',
-  '口腔',
-  // 宠物
-  '宠物医院',
-  '宠物店',
-  // 房租物业
-  '房租',
-  '物业费',
-  '水费',
-  '电费',
-  '燃气费',
 ]
 
 // ============================================================
@@ -950,56 +876,5 @@ describe('新增的 25 个二级分类', () => {
   it('新增分类后仍有 13 个一级分类（不再加一级）', () => {
     const tops = BUILTIN_CATEGORIES.filter((c) => c.parentId === undefined)
     expect(tops).toHaveLength(13)
-  })
-})
-
-// ============================================================
-// MERCHANT_DICT 一致性校验
-// ============================================================
-
-describe('MERCHANT_DICT 一致性', () => {
-  it('至少 100 条', () => {
-    expect(MERCHANT_DICT.length).toBeGreaterThanOrEqual(100)
-  })
-
-  it('key 唯一、非空、小写、无空白', () => {
-    const keys = MERCHANT_DICT.map((e) => e.key)
-    expect(new Set(keys).size).toBe(keys.length)
-
-    for (const entry of MERCHANT_DICT) {
-      expect(entry.key.length).toBeGreaterThan(0)
-      expect(entry.key).toBe(entry.key.toLowerCase())
-      expect(entry.key).not.toMatch(/\s/)
-    }
-  })
-
-  it('每个 categoryId 都是已存在的一级大类', () => {
-    for (const entry of MERCHANT_DICT) {
-      const category = getCategoryById(entry.categoryId)
-      expect(category).toBeDefined()
-      expect(category?.parentId).toBeUndefined()
-    }
-  })
-
-  it('每个 subCategoryId 都存在且挂对父级', () => {
-    for (const entry of MERCHANT_DICT) {
-      if (entry.subCategoryId === undefined) continue
-      const sub = getCategoryById(entry.subCategoryId)
-      expect(sub).toBeDefined()
-      expect(sub?.parentId).toBe(entry.categoryId)
-    }
-  })
-
-  it('覆盖需求点名的常见商户 / 关键词', () => {
-    const keys = new Set(MERCHANT_DICT.map((e) => e.key))
-    const missing = REQUIRED_DICT_KEYS.filter((key) => !keys.has(key))
-    expect(missing).toEqual([])
-  })
-
-  it('12 个支出大类都有词典条目，词典不碰收入分类', () => {
-    const covered = new Set(MERCHANT_DICT.map((e) => e.categoryId))
-    const missing = EXPENSE_TOP_IDS.filter((id) => !covered.has(id))
-    expect(missing).toEqual([])
-    expect(covered.has('cat_income')).toBe(false)
   })
 })

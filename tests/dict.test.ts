@@ -38,6 +38,76 @@ function txn(overrides: Partial<Txn> = {}): Txn {
 
 const KEYS = new Set(MERCHANT_DICT.map((entry) => entry.key))
 
+/** 需求点名的词典关键词，接入前老词典就有的那批，必须一条不丢。 */
+const REQUIRED_DICT_KEYS = [
+  // 外卖
+  '美团外卖',
+  '饿了么',
+  // 咖啡
+  '星巴克',
+  '瑞幸',
+  'manner',
+  '库迪',
+  // 快餐
+  '麦当劳',
+  '肯德基',
+  '汉堡王',
+  '必胜客',
+  // 便利店
+  '7-11',
+  '全家',
+  '罗森',
+  '美宜佳',
+  // 商超
+  '盒马',
+  '永辉',
+  '沃尔玛',
+  '山姆',
+  '大润发',
+  // 电商
+  '淘宝',
+  '天猫',
+  '京东',
+  '拼多多',
+  '抖音商城',
+  // 出行
+  '滴滴',
+  '高德打车',
+  '地铁',
+  '公交',
+  '12306',
+  '携程',
+  '飞猪',
+  // 加油
+  '中石化',
+  '中石油',
+  // 视频音乐
+  '爱奇艺',
+  '腾讯视频',
+  '优酷',
+  'b站',
+  '网易云音乐',
+  'qq音乐',
+  // 通讯
+  '中国移动',
+  '中国联通',
+  '中国电信',
+  // 医疗
+  '医院',
+  '药房',
+  '大药房',
+  '口腔',
+  // 宠物
+  '宠物医院',
+  '宠物店',
+  // 房租物业
+  '房租',
+  '物业费',
+  '水费',
+  '电费',
+  '燃气费',
+]
+
 /** 词典里的 key → 分类，断言时只关心目标分类 */
 function categoryOf(merchant: string): { categoryId: string; subCategoryId?: string } {
   const result = classifyTransaction(txn({ merchant, merchantKey: merchant }), [])
@@ -64,8 +134,8 @@ describe('MERCHANT_DICT 数据完整性', () => {
     }
   })
 
-  it('危险短 key 不在词典里：单字与两字母缩写会被包含匹配到处误伤', () => {
-    for (const dangerous of ['on', 'dr', 'vs', 'hr', 'ea', '后', '薪']) {
+  it('build.py 拦截的危险 key 不在词典里（单字 / 缩写会被包含匹配到处误伤）', () => {
+    for (const dangerous of ['on', 'dr', 'vs', 'hr', 'ea', '后', '薪', '遇·见小面']) {
       expect(KEYS.has(dangerous), `${dangerous} 不该进词典`).toBe(false)
     }
   })
@@ -90,6 +160,11 @@ describe('MERCHANT_DICT 数据完整性', () => {
     }
   })
 
+  it('覆盖需求点名的常见商户 / 关键词', () => {
+    const missing = REQUIRED_DICT_KEYS.filter((key) => !KEYS.has(key))
+    expect(missing).toEqual([])
+  })
+
   it('12 个支出大类都有词典条目（人情 / 宠物靠老词条补齐）', () => {
     const covered = new Set(MERCHANT_DICT.map((entry) => entry.categoryId))
     for (const top of BUILTIN_CATEGORIES) {
@@ -105,19 +180,22 @@ describe('MERCHANT_DICT 数据完整性', () => {
 // ============================================================
 
 describe('老词条补充', () => {
-  it('人情类整类由老词条兜住', () => {
+  // 注意：这里只断言 key 没丢，不断言分类。同 key 冲突时以新数据为准
+  // （新数据按业态更具体去重），72 个与老词典分类不同的 key 逐条列在真机报告里，
+  // 其中明显错位的（诊所→药品、学费→培训、红包→金融服务等）等用户拍板。
+  it('人情类的 key 没有丢（分类以新数据为准）', () => {
     for (const key of ['红包', '礼金', '份子钱', '随礼', '请客', '聚餐', '宴请', '酒席', '捐赠', '捐款', '水滴筹']) {
       expect(KEYS.has(key), `${key} 丢了`).toBe(true)
     }
   })
 
-  it('宠物类整类由老词条兜住', () => {
+  it('宠物类的 key 没有丢（分类以新数据为准）', () => {
     for (const key of ['宠物医院', '宠物诊所', '兽医', '宠物用品', '猫粮', '狗粮', '猫砂', '宠物美容', '宠物寄养', '寄养']) {
       expect(KEYS.has(key), `${key} 丢了`).toBe(true)
     }
   })
 
-  it('通用词与平台词由老词条兜住', () => {
+  it('通用词与平台词的 key 没有丢（分类以新数据为准）', () => {
     for (const key of [
       '咖啡',
       '星巴克咖啡',
@@ -147,6 +225,21 @@ describe('老词条补充', () => {
     expect(categoryOf('永辉超市')).toEqual({
       categoryId: 'cat_shopping',
       subCategoryId: 'cat_shopping_supermarket',
+    })
+  })
+
+  it('新数据只到一级时补回老词典的更细二级，不改一级', () => {
+    expect(categoryOf('房租')).toEqual({
+      categoryId: 'cat_housing',
+      subCategoryId: 'cat_housing_rent',
+    })
+    expect(categoryOf('签证')).toEqual({
+      categoryId: 'cat_travel',
+      subCategoryId: 'cat_travel_visa',
+    })
+    expect(categoryOf('airbnb')).toEqual({
+      categoryId: 'cat_travel',
+      subCategoryId: 'cat_travel_hotel',
     })
   })
 })
