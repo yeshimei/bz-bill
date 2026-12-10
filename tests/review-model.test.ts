@@ -106,6 +106,23 @@ describe('lineModel · 标题优先级', () => {
     expect(line.title).toBe('订单 0280')
   })
 
+  it('往来行没有分类 → 写「转账 · 日期」，不再甩订单尾号', () => {
+    const line = lineModel({
+      ...base,
+      txn: txn({
+        sourceStatus: '交易成功',
+        flowType: 'transfer',
+        merchant: '出门记得带雨伞',
+        occurredAt: '2026-10-13T09:12:00+08:00',
+      }),
+      decision: decision(),
+      categoryLabel: '',
+      ownerName: '出门记得带雨伞',
+    })
+
+    expect(line.title).toBe('转账 · 10-13')
+  })
+
   it('没有订单号但状态是「到账」→ 写状态', () => {
     const line = lineModel({
       ...base,

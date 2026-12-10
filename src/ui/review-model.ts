@@ -69,6 +69,11 @@ function titleOf(input: LineModelInput): string {
   // 分类名先于订单尾号：支付宝的「餐饮美食」一眼能懂，「订单 9102」谁也认不出
   if (categoryLabel !== '') return categoryLabel
 
+  // 往来行不带分类，「订单 0003」比不写还难认：写明是转账加日期，至少能对上人
+  if (txn.flowType === 'transfer') {
+    return `${t('flow.transfer')} · ${txn.occurredAt.slice(5, 10)}`
+  }
+
   const order = typeof txn.externalId === 'string' ? txn.externalId.trim() : ''
   if (order !== '') return t('revi.line.orderTail', { tail: order.slice(-4) })
 
