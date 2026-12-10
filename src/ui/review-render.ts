@@ -276,10 +276,11 @@ function renderTop(top: HTMLElement, ctx: ReviewRenderContext, handlers: ReviewH
     composing = false
     handlers.onQuery(input.value)
   })
-  input.addEventListener('input', (event) => {
-    // TS 的 HTMLElementEventMap 里 input 事件只标注成 Event，运行时才是 InputEvent。
-    // 不用 `instanceof`：社区目录会报跨 window 不安全，改为读规范里的 isComposing。
-    if (composing || (event as InputEvent).isComposing === true) return
+  input.addEventListener('input', () => {
+    // 中文输入法拼字期间不重绘：整页重建会把输入框连同输入法状态一起换掉，
+    // 上屏前的候选字被打断。拼字期间先跳过，compositionend 后再统一过滤一次。
+    // （不读 isComposing：那需要把 Event 断言成 InputEvent，社区目录判多余断言）
+    if (composing) return
     handlers.onQuery(input.value)
   })
 
