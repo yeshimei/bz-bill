@@ -506,16 +506,18 @@ function reconcileRefundReceipts(txns: Txn[], decisions: Decision[]): void {
     const expenseDecision = decisions[best]
     if (expenseDecision === undefined || expenseDecision.action !== 'drop') continue
 
-    // 钱确实退回来了：父行救回，回执留下当子行，净额相抵
+    // 原单是「交易关闭」：这笔钱没有真正花出去（关闭后原路退回），
+    // 父行和回执都不该进账本。以前这里把父行救回来凑「支出 + 退款 = 0」，
+    // 净额虽平，却让「原支出」虚增、审核页多出两张互相抵消的卡。
     if (expenseDecision.dropReason === 'closed') {
-      const rescued: Decision = {
-        ...expenseDecision,
-        action: 'accept',
-        confidence: 0.9,
-        reasonText: t('reason.refundKept'),
+      decisions[index] = {
+        ...decision,
+        action: 'drop',
+        dropReason: 'refunded',
+        confidence: 0.95,
+        reasonText: t('reason.refundReceiptVoid'),
+        auto: true,
       }
-      delete rescued.dropReason
-      decisions[best] = rescued
       continue
     }
 

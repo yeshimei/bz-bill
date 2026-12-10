@@ -152,7 +152,7 @@ describe.skipIf(!HAS_SAMPLE)('真实微信账单 → 完整管线', () => {
 })
 
 describe.skipIf(!HAS_ALIPAY_SAMPLE)('真实支付宝 2026 账单 → 完整管线', () => {
-  it('141 笔全部解析，交易关闭但有退款回执的原单救回，净额不变', async () => {
+  it('141 笔全部解析，交易关闭与退款回执同生共死，净额不变', async () => {
     const bytes = new Uint8Array(readFileSync(ALIPAY_SAMPLE))
     const result = await importBytes(
       { fileName: '支付宝交易明细(20260827-20261127).csv', bytes },
@@ -168,16 +168,16 @@ describe.skipIf(!HAS_ALIPAY_SAMPLE)('真实支付宝 2026 账单 → 完整管�
     const decisionOf = (txnId: string) =>
       result.decisions.find((decision) => decision.txnId === txnId)
 
-    // 2026 版没有「成功退款（元）」列：9 笔退款回执按 refund 入账
+    // 2026 版没有「成功退款（元）」列：9 笔退款回执按 refund 归一化
     const refunds = result.txns.filter((txn) => txn.flowType === 'refund')
     expect(refunds).toHaveLength(9)
 
-    // 金额 > 0 的 6 条回执：原单是「交易关闭」，父行救回、回执保留，界面上
-    // 才会出现「父行 + 退款子行 + 净 0.00」；净额与旧口径一致
+    // 金额 > 0 的 6 条回执：原单是「交易关闭」，两行都不入账——
+    // 否则账本里会出现「支出 + 退款」互相抵消的一对，原支出虚增。
     const positive = refunds.filter((refund) => refund.amountCents > 0)
     expect(positive).toHaveLength(6)
     for (const refund of positive) {
-      expect(decisionOf(refund.id)?.action).toBe('accept')
+      expect(decisionOf(refund.id)?.action).toBe('drop')
     }
 
     // 0 元回执（先用后付）不动钱，不入账
@@ -188,13 +188,14 @@ describe.skipIf(!HAS_ALIPAY_SAMPLE)('真实支付宝 2026 账单 → 完整管�
       expect(decisionOf(refund.id)?.dropReason).toBe('refunded')
     }
 
-    // 6 笔「交易关闭」的原单全部救回
+    // 6 笔「交易关闭」的原单全部删除，不再救回
     const closed = result.txns.filter(
       (txn) => txn.flowType === 'expense' && txn.sourceStatus === '交易关闭',
     )
     expect(closed).toHaveLength(6)
     for (const txn of closed) {
-      expect(decisionOf(txn.id)?.action).toBe('accept')
+      expect(decisionOf(txn.id)?.action).toBe('drop')
+      expect(decisionOf(txn.id)?.dropReason).toBe('closed')
     }
 
     const accepted = new Set(
@@ -205,14 +206,14 @@ describe.skipIf(!HAS_ALIPAY_SAMPLE)('真实支付宝 2026 账单 → 完整管�
       .map((txn) => entryFromTxn(txn, '2026-11-28T00:00:00.000Z'))
 
     const totals = totalsOf(entries)
-    expect(totals.expenseCents).toBe(410486)
-    expect(totals.refundCents).toBe(214161)
+    // 6 笔「交易关闭」原单及其回执都不入账：支出与退款各少 214,161，净额不变
+    expect(totals.expenseCents).toBe(196325)
+    expect(totals.refundCents).toBe(0)
     expect(totals.netExpenseCents).toBe(196325)
 
-    // 6 条回执全部按订单号（原单号 + _ 后缀）挂回原单
+    // 没有原单可挂的退款回执一条都不留下
     const pairs = pairRefunds(entries)
-    expect(pairs).toHaveLength(6)
-    expect(pairs.every((pair) => pair.via === 'order')).toBe(true)
+    expect(pairs).toHaveLength(0)
 
     // 本轮：商家订单号等未映射列进 extraFields，不被归一化丢掉
     const withMerchantOrder = result.txns.some(
@@ -317,16 +318,13 @@ describe.skipIf(!HAS_ALIPAY_YEAR_SAMPLE)('真实支付宝整年账单 → 完整
     expect(entries.filter((entry) => entry.amountCents === 0)).toEqual([])
 
     const pairs = pairRefunds(entries)
-    expect(pairs).toHaveLength(38)
+    expect(pairs).toHaveLength(20)
     expect(pairs.every((pair) => pair.via === 'order')).toBe(true)
 
-    // 18 个「交易关闭」父单全部救回，且每个都挂着退款子行
+    // 「交易关闭」父单不再救回：一条都不进账本，退款回执也一并忽略
     const closed = entries.filter(
       (entry) => entry.flowType === 'expense' && entry.sourceStatus === '交易关闭',
     )
-    expect(closed).toHaveLength(18)
-    for (const parent of closed) {
-      expect(pairs.some((pair) => pair.expenseId === parent.id)).toBe(true)
-    }
+    expect(closed).toHaveLength(0)
   })
 })

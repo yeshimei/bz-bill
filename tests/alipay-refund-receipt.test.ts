@@ -67,7 +67,7 @@ describe('支付宝 2026 退款回执', () => {
     expect(totalsOf(entries).netExpenseCents).toBe(0)
   })
 
-  it('原支出交易关闭 + 金额 > 0 的退款回执：原单救回，两条都保留，净 0', async () => {
+  it('原支出交易关闭 + 金额 > 0 的退款回执：两行都不入账，原支出不虚增', async () => {
     const result = await importBytes(
       {
         fileName: '支付宝交易明细.csv',
@@ -78,23 +78,29 @@ describe('支付宝 2026 退款回执', () => {
     )
 
     expect(result.decisions).toHaveLength(2)
-    // 钱确实退回来了：父行保留（标已全额退款），退款回执也保留
-    expect(result.decisions[0]?.action).toBe('accept')
-    expect(result.decisions[0]?.dropReason).toBeUndefined()
-    expect(result.decisions[1]?.action).toBe('accept')
-    expect(result.decisions[1]?.dropReason).toBeUndefined()
-    expect(result.stats.drop).toBe(0)
+    // 交易关闭 = 没花出去：父行按 closed 删，回执同生共死，
+    // 账本里不该出现互相抵消的一对，否则「原支出」虚增。
+    expect(result.decisions[0]?.action).toBe('drop')
+    expect(result.decisions[0]?.dropReason).toBe('closed')
+    expect(result.decisions[1]?.action).toBe('drop')
+    expect(result.decisions[1]?.dropReason).toBe('refunded')
+    expect(result.stats.drop).toBe(2)
 
-    const entries = result.txns.map((txn) =>
-      entryFromTxn(txn, '2026-11-28T00:00:00.000Z'),
+    const accepted = new Set(
+      result.decisions
+        .filter((decision) => decision.action === 'accept')
+        .map((decision) => decision.txnId),
     )
+    const entries = result.txns
+      .filter((txn) => accepted.has(txn.id))
+      .map((txn) => entryFromTxn(txn, '2026-11-28T00:00:00.000Z'))
     const totals = totalsOf(entries)
-    expect(totals.expenseCents).toBe(12257)
-    expect(totals.refundCents).toBe(12257)
+    expect(totals.expenseCents).toBe(0)
+    expect(totals.refundCents).toBe(0)
     expect(totals.netExpenseCents).toBe(0)
   })
 
-  it('原单与回执的商户写法不同：按单号认单，照样救回父行', async () => {
+  it('原单与回执的商户写法不同：按单号认单，仍然两行都不入账', async () => {
     const closedTaobao =
       '2026-11-10 14:19:23,日用百货,淘宝,/,夹克,支出,122.57,花呗,交易关闭,T1,,\t,,'
     const refundTmall =
@@ -109,9 +115,9 @@ describe('支付宝 2026 退款回执', () => {
       { parsers: [new AlipayParser()], now: () => '2026-11-28T00:00:00.000Z' },
     )
 
-    expect(result.decisions[0]?.action).toBe('accept')
-    expect(result.decisions[1]?.action).toBe('accept')
-    expect(result.stats.drop).toBe(0)
+    expect(result.decisions[0]?.action).toBe('drop')
+    expect(result.decisions[1]?.action).toBe('drop')
+    expect(result.stats.drop).toBe(2)
   })
 
   it('交易关闭但没有退款回执：仍然按 closed 删除', async () => {
