@@ -277,8 +277,9 @@ function renderTop(top: HTMLElement, ctx: ReviewRenderContext, handlers: ReviewH
     handlers.onQuery(input.value)
   })
   input.addEventListener('input', (event) => {
-    // TS 的 HTMLElementEventMap 里 input 事件只标注成 Event，运行时才是 InputEvent
-    if (composing || (event instanceof InputEvent && event.isComposing)) return
+    // TS 的 HTMLElementEventMap 里 input 事件只标注成 Event，运行时才是 InputEvent。
+    // 不用 `instanceof`：社区目录会报跨 window 不安全，改为读规范里的 isComposing。
+    if (composing || (event as InputEvent).isComposing === true) return
     handlers.onQuery(input.value)
   })
 

@@ -4482,7 +4482,7 @@ button.bz-year-month-enter {
 .bz-chart-legend-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
-  column-gap: 10px;
+  gap: 10px;
   align-items: center;
   font-size: 12.5px;
   line-height: 1.35;
@@ -7239,7 +7239,9 @@ button.bz-year-month-enter {
   height: 1px;
   overflow: hidden;
   margin: 0;
-  clip-path: inset(50%);
+  /* sr-only：不用 clip-path（社区目录报只部分支持），透明且不挡点击 */
+  opacity: 0;
+  pointer-events: none;
   white-space: nowrap;
 }
 
@@ -8732,7 +8734,7 @@ button.bz-year-month-enter {
 .modal.bz-rw-modal .modal-close-button,
 .modal.bz-rw-modal .modal-header-button,
 .modal.bz-rw-modal .modal-header button,
-.modal-container:has(.bz-rw-modal) .modal-header-button {
+.modal-container.bz-ours .modal-header-button {
   display: none;
 }
 
@@ -9242,7 +9244,7 @@ button.bz-year-month-enter {
 .modal.bz-chg-note .modal-close-button,
 .modal.bz-chg-note .modal-header-button,
 .modal.bz-chg-note .modal-header button,
-.modal-container:has(.bz-chg-note) .modal-header-button {
+.modal-container.bz-ours .modal-header-button {
   display: none;
 }
 
@@ -10986,12 +10988,11 @@ button.bz-year-month-enter {
    内部 .modal 里根本找不到它（用户截图：自绘细线 × 在白卡内、原生圆角
    方框 × 在卡片外的遮罩上，两颗上下并排）。JS 只能清 modal 内的按钮，
    这里从容器层把它藏掉，保证界面上只剩自绘那一颗。
-   作用域用 :has() 限定在 bill 的两个弹窗打开时，不影响别的插件。
+   作用域靠 main.ts 给容器补的 `.bz-ours`（容器级选择器会被社区目录报性能警告），
+   只有 bill 自己的弹窗打开时才加，不影响别的插件。
    ────────────────────────────────────────────────────────────── */
-.modal-container:has(.bz-chg-note) > button,
-.modal-container:has(.bz-rw-modal) > button,
-.modal-container:has(.bz-chg-note) .modal-header-button,
-.modal-container:has(.bz-rw-modal) .modal-header-button {
+.modal-container.bz-ours > button,
+.modal-container.bz-ours .modal-header-button {
   display: none;
 }
 
@@ -11362,7 +11363,8 @@ button.bz-year-month-enter {
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
   white-space: nowrap;
 }
 
@@ -12104,8 +12106,8 @@ body.is-mobile .bz-confirm-foot .bz-btn {
    三段 flex 之后底栏压根不在滚动区里，长短都不动。
    ========================================================================== */
 
-.bz-rv [hidden] {
-  display: none !important;
+.bz-rv [hidden][hidden] {
+  display: none;
 }
 
 /* 审核 pane 不再自己滚：滚动交给里面的 .bz-rv-scroll */
@@ -13147,26 +13149,26 @@ body.is-mobile .bz-confirm-foot .bz-btn {
    这样内容短的确认框不会撑成半屏空白。
    ========================================================================== */
 
-body.is-mobile .modal-container:has(.modal.bz-sheet) {
+body.is-mobile .modal-container.bz-sheet-host {
   align-items: flex-end;
   padding: 0;
 }
 
-body.is-mobile .modal.bz-sheet {
+body.is-mobile .modal.bz-sheet.bz-sheet {
   /* 支持窗、更新日志这类自带「fixed + 居中」定位，在抽屉里要退回归 flex 排；
      否则 fixed 会脱离容器，贴着视口顶边而不是屏幕底 */
   position: relative;
   top: auto;
   left: auto;
   transform: none;
-  width: 100% !important;
-  max-width: 100% !important;
-  max-height: 88dvh !important;
+  width: 100%;
+  max-width: 100%;
+  max-height: 88dvh;
   margin: 0;
   /* 底部留出 Home 条的高度，按钮不至于贴着屏幕边缘 */
   padding: 0 0 env(safe-area-inset-bottom, 0px);
   border: 0;
-  border-radius: 18px 18px 0 0 !important;
+  border-radius: 18px 18px 0 0;
   overflow: hidden;
   animation: bz-sheet-up 0.22s ease;
 }
@@ -13457,11 +13459,11 @@ body:not(.is-mobile) .modal.bz-rv-sheet {
   box-shadow: none;
 }
 
-body:not(.is-mobile) .bz-rv-modal-card {
-  width: 100% !important;
+body:not(.is-mobile) .bz-rv-modal-card.bz-rv-modal-card {
+  width: 100%;
   max-height: 82%;
-  border-radius: 16px !important;
-  margin: 0 !important;
+  border-radius: 16px;
+  margin: 0;
 }
 
 body:not(.is-mobile) .bz-rv-modal-foot {

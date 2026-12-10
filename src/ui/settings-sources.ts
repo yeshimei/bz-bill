@@ -71,7 +71,9 @@ export function renderSourceList(
       })
       .addButton((button) => {
         button.setButtonText(t('common.delete'))
-        button.setWarning()
+        // setWarning 已弃用，setDestructive 要 Obsidian 1.13+（minAppVersion 1.8.7）；
+        // 直接挂原生样式类，等价且不触发 API 版本检查。
+        button.setClass('mod-warning')
         button.onClick(async () => {
           const ok = await confirmAction(plugin.app, {
             title: t('common.delete'),

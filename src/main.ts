@@ -255,6 +255,7 @@ export default class BzBillPlugin extends Plugin {
     await this.loadCustomCategories()
 
     this.registerView(SHELL_VIEW_TYPE, (leaf: WorkspaceLeaf) => new ShellView(leaf, this))
+    this.watchModalContainers()
 
     // 侧边栏只留两个：进主面板、记一笔。页面切换在面板自己的顶栏里，
     // 不必在 Obsidian 的图标栏上再摆一遍。图标与主面板 tab 共用 PLUGIN_ICON。
@@ -314,6 +315,57 @@ export default class BzBillPlugin extends Plugin {
     // 先恢复待审批次，待审的原始行不能删——用户还没审就补不回来了。
     this.pendingImports = await this.restoreImports()
     void this.pruneRawRecords()
+  }
+
+  /**
+   * 给 Obsidian 的 `.modal-container` 补标记类，替代 CSS `:has()`。
+   *
+   * 社区目录把 `:has()` 标成性能警告（大范围选择器失效），而容器层的那几条
+   * 规则（隐藏原生关闭钮、手机抽屉贴底）只能用容器上的类来表达。宿主把
+   * `.modal-container` 直接插在 body 下，这里只监听 body 的直接子节点；
+   * 命中 bill 自己的弹窗才加类，不影响别的插件。弹窗先插入容器、`onOpen`
+   * 里才添 `.bz-sheet` 等类，所以下一拍再补一次标记。
+   */
+  private watchModalContainers(): void {
+    const marked = (modal: Element): boolean =>
+      modal.classList.contains('bz-sheet') ||
+      modal.classList.contains('bz-rw-modal') ||
+      modal.classList.contains('bz-chg-note')
+    const mark = (container: HTMLElement): void => {
+      if (!container.classList.contains('modal-container')) return
+      const modal = Array.from(container.children).find((el) => el.classList.contains('modal'))
+      if (modal === undefined) return
+      if (modal.classList.contains('bz-sheet')) container.addClass('bz-sheet-host')
+      if (modal.classList.contains('bz-rw-modal') || modal.classList.contains('bz-chg-note')) {
+        container.addClass('bz-ours')
+      }
+    }
+    /** 容器在 onOpen 之前就插进来了：弹窗还没带类时等它 class 变化再补标记 */
+    const watch = (container: HTMLElement): void => {
+      mark(container)
+      const modal = Array.from(container.children).find((el) => el.classList.contains('modal'))
+      if (modal === undefined || marked(modal)) return
+      const watcher = new MutationObserver(() => {
+        if (!marked(modal)) return
+        mark(container)
+        watcher.disconnect()
+      })
+      watcher.observe(modal, { attributes: true, attributeFilter: ['class'] })
+      window.setTimeout(() => watcher.disconnect(), 4000)
+    }
+    for (const container of document.body.findAll('.modal-container')) mark(container)
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of Array.from(record.addedNodes)) {
+          if (!node.instanceOf(HTMLElement)) continue
+          const el = node
+          if (el.classList.contains('modal-container')) watch(el)
+          for (const nested of el.findAll('.modal-container')) watch(nested)
+        }
+      }
+    })
+    observer.observe(document.body, { childList: true })
+    this.register(() => observer.disconnect())
   }
 
   /**
