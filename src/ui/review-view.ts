@@ -18,6 +18,16 @@ import {
   type ConflictPair,
 } from '../core/review/conflict'
 import { buildDroppedRecords } from '../core/review/dropped'
+import {
+  defaultPlan,
+  impactOf,
+  netAmountOf,
+  netTxnOf,
+  rowFlows,
+  type TransferCard,
+  type TransferFlow,
+  type TransferPlan,
+} from '../core/review/counterparty'
 import { applyGroupCategory as categorizeGroup } from '../core/review/group-category'
 import { learnFromEdit } from '../core/review/learn'
 import {
@@ -43,7 +53,7 @@ import { isPaid } from '../license/entitlement'
 import type BzBillPlugin from '../main'
 import { confirmAction } from './confirm-modal'
 import { FailureListModal } from './failure-list-modal'
-import { sourceName } from './format'
+import { sourceName, formatCents } from './format'
 import { button, createPage, emptyState } from './kit'
 import { Pane, type ShellHost } from './pane'
 import { captureScrollAnchor, restoreScrollAnchor } from './scroll-anchor'
@@ -106,6 +116,12 @@ export class ReviewPane extends Pane {
   private query = ''
   /** 每张卡展开到第几笔；0 表示收起 */
   private shown = new Map<string, number>()
+  /**
+   * 转账卡当前选的口径。按 groupKey 记，确认之前不写进 txn——
+   * 改了流向就实时改 txn.flowType 的话，卡上的「支出/收入」汇总会当场翻面，
+   * 用户会以为自己点错了。
+   */
+  private transferPlans = new Map<string, TransferPlan>()
 
   /**
    * 这一笔算哪一档：按**进档时**的档位，不跟着 action 实时变。
@@ -298,6 +314,7 @@ export class ReviewPane extends Pane {
       this.shown.clear()
       this.query = ''
       this.activePane = 'yellow'
+      this.transferPlans.clear()
     }
   }
 
@@ -485,7 +502,10 @@ export class ReviewPane extends Pane {
     const explicit = this.shown.get(key)
     if (explicit !== undefined) return explicit
     if (this.activePane !== 'orange' && this.activePane !== 'red') return 0
-    return groups.find((group) => group.key === key)?.count ?? 0
+    const group = groups.find((item) => item.key === key)
+    // 转账卡是「一组一个决定」，明细默认收起；几十笔全铺开会把别的卡挤到屏幕外
+    if (group?.transfer !== undefined) return 0
+    return group?.count ?? 0
   }
 
   private context(result: ImportResult): ReviewRenderContext {
@@ -538,6 +558,7 @@ export class ReviewPane extends Pane {
       },
       similarityOf: (txnId) => this.decisionByTxnId.get(txnId)?.confidence ?? 0,
       shownOf: (key) => this.shownOf(key, groups),
+      transferPlanOf: (key) => this.transferPlanOf(key),
       categories: this.categoryList(),
       hitIds: hidden === null ? null : this.hitIdsOf(hidden),
       search: hidden === null ? null : { total: hitTotal, inPane: hitInPane },
@@ -656,6 +677,9 @@ export class ReviewPane extends Pane {
       onConfirmGroup: (key) => this.confirmGroup(key),
       onGroupDrop: (key) => this.setGroupAction(key, 'drop'),
       onGroupKeep: (key) => this.setGroupAction(key, 'accept'),
+      onTransferFlow: (key, flow) => this.setTransferFlow(key, flow),
+      onTransferToggle: (key, kind) => this.toggleTransfer(key, kind),
+      onConfirmTransfer: (key) => this.confirmTransfer(key),
       onConflictResolve: (txnId, choice) => this.resolveConflict(txnId, choice),
       onCandidateChoice: (txnId, choice) => this.resolveCandidate(txnId, choice),
       onBulkYellow: () => {
@@ -674,16 +698,7 @@ export class ReviewPane extends Pane {
         this.persistDecisions()
         this.render()
       },
-      onBulkKeepAll: () => {
-        for (const decision of this.decisions) {
-          if (this.tierOfRow(decision) !== 'orange') continue
-          decision.action = 'accept'
-          delete decision.dropReason
-          decision.state = 'confirmed'
-        }
-        this.persistDecisions()
-        this.render()
-      },
+      onBulkSuggest: () => void this.bulkSuggestOrange(),
       onSubmit: () => void this.submit(),
       onAiMerchant: () => void this.runAiMerchant(),
       onAbandon: () => void this.abandon(result),
@@ -860,10 +875,224 @@ export class ReviewPane extends Pane {
       if (decision === undefined) continue
       decision.action = action
       decision.state = 'confirmed'
-      if (action === 'accept') delete decision.dropReason
     }
     this.persistDecisions()
     this.advanceAfterGroup(key)
+  }
+
+  // ── 转账卡：一组一个决定 ──
+
+  private transferPlanOf(key: string): TransferPlan {
+    const stored = this.transferPlans.get(key)
+    if (stored !== undefined) return stored
+    const group = this.findGroup(key)
+    if (group?.transfer === undefined) {
+      return { flow: 'transfer', net: false, excludePrincipal: false }
+    }
+    return defaultPlan(group.transfer)
+  }
+
+  /** 换流向：净额开关回到该流向的建议值，不把上一个流向的开关带过来 */
+  private setTransferFlow(key: string, flow: TransferFlow): void {
+    const group = this.findGroup(key)
+    if (group?.transfer === undefined) return
+    const plan = this.transferPlanOf(key)
+    const advice = defaultPlan(group.transfer)
+    const keepNet = flow === plan.flow
+    this.transferPlans.set(key, {
+      flow,
+      net: flow === advice.flow ? (keepNet ? plan.net : advice.net) : false,
+      excludePrincipal: plan.excludePrincipal,
+    })
+    this.renderKeepingScroll()
+  }
+
+  private toggleTransfer(key: string, kind: 'net' | 'principal'): void {
+    const group = this.findGroup(key)
+    if (group?.transfer === undefined) return
+    const plan = this.transferPlanOf(key)
+    this.transferPlans.set(
+      key,
+      kind === 'net'
+        ? { ...plan, net: !plan.net }
+        : { ...plan, excludePrincipal: !plan.excludePrincipal },
+    )
+    this.renderKeepingScroll()
+  }
+
+  /**
+   * 确认一张转账卡：把每笔改成选定的流向，净额时另写一条汇总账。
+   *
+   * 净额不能靠「把反向的笔删掉」实现——删掉的金额跟差额不是一回事
+   * （收 3,196 / 支 3,479 的差额是 283，不是任何一笔）。所以明细统一
+   * 记往来，钱由一条「与某某往来净额」承载，账面对得上，来源也查得到。
+   */
+  private confirmTransfer(key: string): void {
+    const result = this.current()
+    const group = this.findGroup(key)
+    if (result === null || group?.transfer === undefined) return
+
+    const plan = this.transferPlanOf(key)
+    if (impactOf(group.transfer, plan).conflict !== null) {
+      new Notice(t('revi.rv.transfer.conflictNotice'))
+      return
+    }
+
+    this.applyTransferPlan(result, group, plan)
+    this.persistDecisions()
+    this.advanceAfterGroup(key)
+  }
+
+  /** 把一张转账卡的口径落到每笔交易上；单笔确认与批量「按建议确认」共用 */
+  private applyTransferPlan(
+    result: ImportResult,
+    group: PaneGroup,
+    plan: TransferPlan,
+  ): void {
+    const card = group.transfer
+    if (card === undefined) return
+    if (impactOf(card, plan).conflict !== null) return
+
+    for (const [txnId, flow] of rowFlows(card, plan)) {
+      const txn = this.txns.get(txnId)
+      const decision = this.decisionByTxnId.get(txnId)
+      if (txn === undefined || decision === undefined) continue
+      txn.flowType = flow
+      decision.action = flow === 'transfer' ? 'drop' : 'accept'
+      decision.state = 'confirmed'
+    }
+
+    this.replaceNetTxn(result, card, plan, group)
+  }
+
+  /**
+   * 橙档「按建议确认」：每张转让卡套它的建议口径，其余理由卡照原判删。
+   *
+   * 先给一句影响汇总再动手：这一下会写几百笔，不给预览等于让他闭眼按。
+   */
+  private async bulkSuggestOrange(): Promise<void> {
+    const result = this.current()
+    if (result === null) return
+
+    const groups = this.groupsFor('orange').filter((group) => group.pending > 0)
+    if (groups.length === 0) return
+
+    let expense = 0
+    let income = 0
+    let transfer = 0
+    let dropped = 0
+    for (const group of groups) {
+      if (group.transfer === undefined) {
+        dropped += group.pending
+        continue
+      }
+      for (const flow of rowFlows(group.transfer, defaultPlan(group.transfer)).values()) {
+        if (flow === 'expense') expense += 1
+        else if (flow === 'income') income += 1
+        else transfer += 1
+      }
+    }
+
+    const ok = await confirmAction(this.app, {
+      title: t('revi.rv.bulk.suggestTitle'),
+      body: t('revi.rv.bulk.suggestBody', {
+        out: expense,
+        in: income,
+        skip: transfer,
+        drop: dropped,
+      }),
+      confirmLabel: t('revi.rv.bulk.suggestConfirm'),
+    })
+    if (!ok) return
+
+    for (const group of groups) {
+      if (group.transfer !== undefined) {
+        this.applyTransferPlan(result, group, defaultPlan(group.transfer))
+        continue
+      }
+      for (const txnId of group.txnIds) {
+        const decision = this.decisionByTxnId.get(txnId)
+        if (decision === undefined || decision.state === 'confirmed') continue
+        decision.action = 'drop'
+        decision.state = 'confirmed'
+      }
+    }
+
+    this.persistDecisions()
+    this.render()
+  }
+
+  /**
+   * 写入 / 换掉这一组的净额汇总账。
+   *
+   * 确认过一次再改口径时，旧的那条必须先摘掉：同一组留着两条净额账，
+   * 账面上就多出一笔凭空的收入或支出。
+   */
+  private replaceNetTxn(
+    result: ImportResult,
+    card: TransferCard,
+    plan: TransferPlan,
+    group: PaneGroup,
+  ): void {
+    const id = `net:${result.batch.id}:${card.key}`
+    if (this.txns.has(id)) {
+      this.txns.delete(id)
+      this.decisionByTxnId.delete(id)
+      const txnIndex = result.txns.findIndex((item) => item.id === id)
+      if (txnIndex >= 0) result.txns.splice(txnIndex, 1)
+      const localIndex = this.decisions.findIndex((item) => item.txnId === id)
+      if (localIndex >= 0) this.decisions.splice(localIndex, 1)
+      const resultIndex = result.decisions.findIndex((item) => item.txnId === id)
+      if (resultIndex >= 0) result.decisions.splice(resultIndex, 1)
+    }
+
+    const net = netAmountOf(card, plan)
+    if (net === null) return
+
+    const merchant = card.name !== '' ? card.name : t('revi.rv.transfer.netMerchant')
+    let carrier: Txn | undefined
+    let latest = ''
+    for (const row of card.rows) {
+      const item = this.txns.get(row.txnId)
+      if (item !== undefined && item.occurredAt > latest) {
+        latest = item.occurredAt
+        carrier = item
+      }
+    }
+
+    const txn = netTxnOf(card, plan, {
+      batchId: result.batch.id,
+      source: result.batch.source,
+      merchant,
+      tag: t('revi.rv.transfer.netTag'),
+      note: t('revi.rv.transfer.netNote', {
+        name: merchant,
+        n: net.count,
+        out: formatCents(net.grossOutCents),
+        in: formatCents(net.grossInCents),
+        amount: formatCents(net.cents),
+      }),
+      ...(carrier?.sourceRef === undefined ? {} : { carrier: { sourceRef: carrier.sourceRef, accountId: carrier.accountId } }),
+      ...(group.categoryId === undefined ? {} : { categoryId: group.categoryId }),
+      ...(group.subCategoryId === undefined ? {} : { subCategoryId: group.subCategoryId }),
+    })
+    if (txn === null) return
+
+    result.txns.push(txn)
+    this.txns.set(txn.id, txn)
+
+    const decision: Decision = {
+      txnId: txn.id,
+      action: 'accept',
+      confidence: 1,
+      origin: 'user',
+      locked: true,
+      state: 'confirmed',
+      reasonText: txn.note,
+    }
+    result.decisions.push(decision)
+    this.decisions.push(decision)
+    this.decisionByTxnId.set(txn.id, decision)
   }
 
   /**
@@ -946,6 +1175,7 @@ export class ReviewPane extends Pane {
     categoryId: string
     subCategoryId: string
     action: Decision['action']
+    flow: Txn['flowType']
     note: string
   }): void {
     const snapshot = this.editSnapshot
@@ -959,6 +1189,7 @@ export class ReviewPane extends Pane {
     txn.categoryId = result.categoryId === '' ? undefined : result.categoryId
     txn.subCategoryId = result.subCategoryId === '' ? undefined : result.subCategoryId
     txn.note = result.note === '' ? undefined : result.note
+    txn.flowType = result.flow
     decision.action = result.action
     // 用户亲手定过的一律算确认：他不点第二遍
     decision.state = 'confirmed'
@@ -1466,3 +1697,4 @@ export class ReviewPane extends Pane {
     })
   }
 }
+

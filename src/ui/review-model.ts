@@ -58,6 +58,10 @@ function titleOf(input: LineModelInput): string {
   const who = txn.merchant.trim()
   if (who !== '' && who !== ownerName) return who
 
+  // 自己写的备注比订单号末四位有用得多：转账卡里「房租」「押金」全靠它区分
+  const note = (txn.note ?? '').trim()
+  if (note !== '') return note
+
   const order = typeof txn.externalId === 'string' ? txn.externalId.trim() : ''
   if (order !== '') return t('revi.line.orderTail', { tail: order.slice(-4) })
 

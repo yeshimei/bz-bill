@@ -185,16 +185,16 @@ describe('groupPane · 橙档按理由分组', () => {
       txn({ id: 'c', flowType: 'refund' }),
     ]
     const decisions = [
-      decision({ txnId: 'a', action: 'drop', dropReason: 'transfer' }),
-      decision({ txnId: 'b', action: 'drop', dropReason: 'transfer' }),
+      decision({ txnId: 'a', action: 'drop', dropReason: 'closed' }),
+      decision({ txnId: 'b', action: 'drop', dropReason: 'closed' }),
       decision({ txnId: 'c', action: 'drop', dropReason: 'refunded' }),
     ]
 
     const groups = groupPane({ txns, decisions, pane: 'orange' })
 
     expect(groups).toHaveLength(2)
-    const transfer = groups.find((group) => group.dropReason === 'transfer')
-    expect(transfer?.count).toBe(2)
+    const closed = groups.find((group) => group.dropReason === 'closed')
+    expect(closed?.count).toBe(2)
   })
 
   it('部分退款那组标成 risky（整笔删掉会让净支出少算）', () => {
@@ -239,6 +239,166 @@ describe('groupPane · 橙档按理由分组', () => {
     ]
 
     expect(groupPane({ txns, decisions, pane: 'orange' })[0]!.confirmed).toBe(true)
+  })
+})
+
+describe('groupPane · 橙档个人往来按对方拆卡', () => {
+  it('同一个对方的多笔转账 → 一张转账卡，带建议与两边金额', () => {
+    const txns = [
+      txn({
+        id: 'k1',
+        merchant: '老K',
+        merchantKey: '老K',
+        tradeType: '转账',
+        flowType: 'transfer',
+        direction: 'out',
+        amountCents: 3_479_206,
+      }),
+      txn({
+        id: 'k2',
+        merchant: '老K',
+        merchantKey: '老K',
+        tradeType: '转账',
+        flowType: 'transfer',
+        direction: 'in',
+        amountCents: 3_196_369,
+      }),
+    ]
+    const decisions = [
+      decision({ txnId: 'k1', action: 'drop', dropReason: 'transfer' }),
+      decision({ txnId: 'k2', action: 'drop', dropReason: 'transfer' }),
+    ]
+
+    const groups = groupPane({ txns, decisions, pane: 'orange' })
+
+    expect(groups).toHaveLength(1)
+    expect(groups[0]!.transfer).toMatchObject({
+      name: '老K',
+      kind: 'person',
+      outCents: 3_479_206,
+      inCents: 3_196_369,
+    })
+    expect(groups[0]!.count).toBe(2)
+    // 摘要由渲染层按「转出 / 转入 / 本金」重算，分组层不再产「支出」口径的数字
+    expect(groups[0]!.sums).toEqual([])
+  })
+
+  it('不同对方各成一张卡，不再是一张「个人转账与红包」理由卡', () => {
+    const txns = [
+      txn({
+        id: 'a1',
+        merchant: '阿岚',
+        merchantKey: '阿岚',
+        tradeType: '转账',
+        flowType: 'transfer',
+        direction: 'in',
+        amountCents: 2_124_074,
+      }),
+      txn({
+        id: 'a2',
+        merchant: '阿岚',
+        merchantKey: '阿岚',
+        tradeType: '转账',
+        flowType: 'transfer',
+        direction: 'in',
+        amountCents: 2_124_074,
+      }),
+      txn({
+        id: 'b1',
+        merchant: '李姐',
+        merchantKey: '李姐',
+        tradeType: '转账',
+        note: '房租',
+        flowType: 'transfer',
+        direction: 'out',
+        amountCents: 840_000,
+      }),
+      txn({
+        id: 'b2',
+        merchant: '李姐',
+        merchantKey: '李姐',
+        tradeType: '转账',
+        note: '押金',
+        flowType: 'transfer',
+        direction: 'out',
+        amountCents: 100_000,
+      }),
+    ]
+    const decisions = ['a1', 'a2', 'b1', 'b2'].map((id) =>
+      decision({ txnId: id, action: 'drop', dropReason: 'transfer' }),
+    )
+
+    const groups = groupPane({ txns, decisions, pane: 'orange' })
+
+    expect(groups.map((group) => group.transfer?.name).sort()).toEqual(['李姐', '阿岚'].sort())
+    expect(groups.filter((group) => group.dropReason === 'transfer')).toHaveLength(0)
+  })
+
+  it('账户搬运并成一张账户卡，零钱通和理财不各占一张', () => {
+    const txns = [
+      txn({
+        id: 'w1',
+        merchant: '',
+        merchantKey: '',
+        tradeType: '零钱提现',
+        description: '零钱提现',
+        flowType: 'transfer',
+        direction: 'out',
+        amountCents: 371_787,
+      }),
+      txn({
+        id: 'w2',
+        merchant: '理财通',
+        merchantKey: '理财通',
+        tradeType: '转入零钱通-来自零钱',
+        description: '转入零钱通',
+        flowType: 'transfer',
+        direction: 'out',
+        amountCents: 3_934_036,
+      }),
+    ]
+    const decisions = [
+      decision({ txnId: 'w1', action: 'drop', dropReason: 'transfer' }),
+      decision({ txnId: 'w2', action: 'drop', dropReason: 'wealth' }),
+    ]
+
+    const groups = groupPane({ txns, decisions, pane: 'orange' })
+
+    expect(groups).toHaveLength(1)
+    expect(groups[0]!.transfer?.kind).toBe('account')
+    expect(groups[0]!.count).toBe(2)
+  })
+
+  it('单笔小额散人并进长尾卡，不各占一张', () => {
+    const txns = [
+      txn({
+        id: 'x1',
+        merchant: '路人甲',
+        merchantKey: '路人甲',
+        tradeType: '转账',
+        flowType: 'transfer',
+        direction: 'out',
+        amountCents: 1_500,
+      }),
+      txn({
+        id: 'x2',
+        merchant: '路人乙',
+        merchantKey: '路人乙',
+        tradeType: '转账',
+        flowType: 'transfer',
+        direction: 'in',
+        amountCents: 2_000,
+      }),
+    ]
+    const decisions = ['x1', 'x2'].map((id) =>
+      decision({ txnId: id, action: 'drop', dropReason: 'transfer' }),
+    )
+
+    const groups = groupPane({ txns, decisions, pane: 'orange' })
+
+    expect(groups).toHaveLength(1)
+    expect(groups[0]!.transfer?.kind).toBe('longtail')
+    expect(groups[0]!.count).toBe(2)
   })
 })
 

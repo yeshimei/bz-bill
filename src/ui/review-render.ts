@@ -12,6 +12,13 @@
 import type { Category } from '../core/model/types'
 import type { CandidateView } from '../core/review/candidates'
 import type { ConflictPair, ConflictSide } from '../core/review/conflict'
+import type {
+  TransferCard,
+  TransferFlow,
+  TransferPlan,
+  TransferRow,
+} from '../core/review/counterparty'
+import { impactOf } from '../core/review/counterparty'
 import type { PaneGroup, PaneKey } from '../core/review/pane-groups'
 import { t, type MsgKey } from '../i18n/strings'
 import { sourceName } from './format'
@@ -63,6 +70,8 @@ export interface ReviewRenderContext {
   similarityOf: (txnId: string) => number
   /** 这张卡展开了几笔；0 表示收起 */
   shownOf: (groupKey: string) => number
+  /** 转账卡当前选的流向与开关；没选过就是建议值 */
+  transferPlanOf: (groupKey: string) => TransferPlan
   /** 分类选择器的全部分类，保留一级 / 二级父子关系 */
   categories: readonly Category[]
   /** 搜索命中的交易 id；null 表示没在搜索 */
@@ -100,11 +109,18 @@ export interface ReviewHandlers {
   onConfirmGroup(groupKey: string): void
   onGroupDrop(groupKey: string): void
   onGroupKeep(groupKey: string): void
+  /** 转账卡换流向：支出 / 收入 / 按方向 / 往来 */
+  onTransferFlow(groupKey: string, flow: TransferFlow): void
+  /** 转账卡开关：只记净额 / 押金本金不计 */
+  onTransferToggle(groupKey: string, key: 'net' | 'principal'): void
+  /** 确认整张转账卡：按当前口径落账 */
+  onConfirmTransfer(groupKey: string): void
   onConflictResolve(txnId: string, choice: 'library' | 'incoming'): void
   onCandidateChoice(txnId: string, choice: 'different' | 'duplicate'): void
   onBulkYellow(): void
   onBulkDropAll(): void
-  onBulkKeepAll(): void
+  /** 橙档：每张卡按它的建议口径一次性确认 */
+  onBulkSuggest(): void
   onSubmit(): void
   onAiMerchant(): void
   onAbandon(): void
@@ -185,6 +201,10 @@ function sumTone(kind: string): string {
 }
 
 function renderSums(host: HTMLElement, group: PaneGroup): void {
+  if (group.transfer !== undefined) {
+    renderTransferSums(host, group.transfer)
+    return
+  }
   if (group.sums.length === 0) return
   const strip = host.createDiv({ cls: 'bz-rv-card-sums' })
   for (const sum of group.sums) {
@@ -197,6 +217,44 @@ function renderSums(host: HTMLElement, group: PaneGroup): void {
       }),
     )
   }
+}
+
+/**
+ * 转账卡的摘要写「转出 / 转入」，不写「支出 / 收入」。
+ *
+ * 零钱提现、买理财这些钱没有花掉，标成「支出」会让人以为这一组要进开销。
+ * 本金行单独一枚：押金不是当期收支，混进转出里会让金额对不上。
+ */
+function renderTransferSums(host: HTMLElement, transfer: TransferCard): void {
+  const out: TransferRow[] = []
+  const inn: TransferRow[] = []
+  const principal: TransferRow[] = []
+  for (const row of transfer.rows) {
+    if (row.principal) principal.push(row)
+    else if (row.direction === 'in') inn.push(row)
+    else out.push(row)
+  }
+
+  const strip = host.createDiv({ cls: 'bz-rv-card-sums' })
+  const push = (rows: TransferRow[], label: MsgKey, tone: string): void => {
+    if (rows.length === 0) return
+    const cents = rows.reduce((sum, row) => sum + row.amountCents, 0)
+    const chip = strip.createSpan({ cls: `bz-rv-sum ${tone}`.trim() })
+    chip.setText(
+      t('revi.rv.sum.chip', { label: t(label), n: rows.length, amount: money(cents) }),
+    )
+  }
+  // 红包与收款码不用「转出 / 转入」：那笔钱是人情往来，说成转账会把性质讲错
+  const outLabel: MsgKey =
+    transfer.kind === 'redpacket' ? 'revi.rv.transfer.sum.sent' : 'revi.rv.transfer.sum.out'
+  const inLabel: MsgKey =
+    transfer.kind === 'redpacket' || transfer.kind === 'collect'
+      ? 'revi.rv.transfer.sum.got'
+      : 'revi.rv.transfer.sum.in'
+  push(out, outLabel, '')
+  push(inn, inLabel, '')
+  push(principal, 'revi.rv.transfer.sum.principal', 'is-refund')
+  if (strip.childElementCount === 0) strip.remove()
 }
 
 function renderTop(top: HTMLElement, ctx: ReviewRenderContext, handlers: ReviewHandlers): void {
@@ -406,6 +464,12 @@ function renderGroupOps(
   ctx: ReviewRenderContext,
   handlers: ReviewHandlers,
 ): void {
+  // 个人往来卡先走自己的那一套：三个流向 + 两个开关 + 影响预览
+  if (group.transfer !== undefined) {
+    renderTransferOps(card, group, group.transfer, ctx, handlers)
+    return
+  }
+
   const pane = ctx.pane
   if (pane === 'yellow') {
     const ops = card.createDiv({ cls: 'bz-rv-card-ops' })
@@ -450,6 +514,163 @@ function renderGroupOps(
     const tally = card.createDiv({ cls: 'bz-rv-card-tally' })
     tally.setText(t('revi.rv.card.tally', { drop: group.dropCount, keep: group.keepCount }))
   }
+}
+
+const FLOW_LABEL: Record<TransferFlow, MsgKey> = {
+  expense: 'revi.rv.transfer.flow.expense',
+  income: 'revi.rv.transfer.flow.income',
+  both: 'revi.rv.transfer.flow.both',
+  transfer: 'revi.rv.transfer.flow.transfer',
+}
+
+/** 转账卡卡头：账户与长尾没有对方名，用固定标题 */
+function transferCardName(card: TransferCard): string {
+  if (card.kind === 'account') return t('revi.rv.transfer.name.account')
+  if (card.kind === 'redpacket') return t('revi.rv.transfer.name.redpacket')
+  if (card.kind === 'collect') return t('revi.rv.transfer.name.collect')
+  if (card.kind === 'longtail') return t('revi.rv.transfer.name.longtail')
+  return card.name !== '' ? card.name : t('revi.rv.card.unrecognized')
+}
+
+/**
+ * 一句话说清「为什么建议这么算」。文案只解释，不替用户做决定。
+ *
+ * 单边的组不能说「建议只记净额」：净额是两边的差额，一边没有钱就没有净额可言。
+ */
+function transferAdvice(card: TransferCard): string {
+  const bothWays = card.outCents > 0 && card.inCents > 0
+  const inbound = card.inCents > card.outCents
+  if (card.reason === 'account') return t('revi.rv.transfer.advice.account')
+  if (card.reason === 'redpacket') return t('revi.rv.transfer.advice.redpacket')
+  if (card.reason === 'collect') return t('revi.rv.transfer.advice.collect')
+  if (card.reason === 'platform') return t('revi.rv.transfer.advice.platform')
+  if (card.reason === 'family') {
+    if (!bothWays) {
+      return t(inbound ? 'revi.rv.transfer.advice.familyIn' : 'revi.rv.transfer.advice.familyOut')
+    }
+    return t('revi.rv.transfer.advice.family')
+  }
+  if (card.reason === 'landlord') return t('revi.rv.transfer.advice.landlord')
+  if (card.reason === 'small') return t('revi.rv.transfer.advice.small')
+  if (card.reason === 'friend') {
+    if (!bothWays) {
+      return t(inbound ? 'revi.rv.transfer.advice.friendIn' : 'revi.rv.transfer.advice.friendOut')
+    }
+    return card.advice === 'transfer'
+      ? t('revi.rv.transfer.advice.friendEven')
+      : t('revi.rv.transfer.advice.friend')
+  }
+  return t('revi.rv.transfer.advice.unknown')
+}
+
+/**
+ * 个人往来卡的操作区。
+ *
+ * 一张卡只回答一个问题：这组算支出、收入、按方向，还是往来。
+ * 净额只对「两边都有」的组出现；押金开关只在本金行存在时出现——
+ * 不给不相关的开关，用户就不用先理解它们。
+ */
+function renderTransferOps(
+  card: HTMLElement,
+  group: PaneGroup,
+  transfer: TransferCard,
+  ctx: ReviewRenderContext,
+  handlers: ReviewHandlers,
+): void {
+  const plan = ctx.transferPlanOf(group.key)
+  const impact = impactOf(transfer, plan)
+  const bothWays = transfer.outCents > 0 && transfer.inCents > 0
+
+  card.createDiv({ cls: 'bz-rv-advice', text: transferAdvice(transfer) })
+
+  const flowRow = card.createDiv({ cls: 'bz-rv-flow' })
+  const flows: TransferFlow[] = bothWays
+    ? ['expense', 'income', 'both', 'transfer']
+    : ['expense', 'income', 'transfer']
+  for (const flow of flows) {
+    const btn = flowRow.createEl('button', { cls: 'bz-rv-flow-btn', type: 'button' })
+    btn.setText(t(FLOW_LABEL[flow]))
+    if (plan.flow === flow) btn.addClass('is-on')
+    btn.addEventListener('click', () => handlers.onTransferFlow(group.key, flow))
+  }
+
+  const toggles = card.createDiv({ cls: 'bz-rv-toggles' })
+  if (bothWays && (plan.flow === 'expense' || plan.flow === 'income')) {
+    const label = toggles.createEl('label', { cls: 'bz-rv-check' })
+    const box = label.createEl('input', { type: 'checkbox' })
+    box.checked = plan.net
+    box.addEventListener('change', () => handlers.onTransferToggle(group.key, 'net'))
+    label.createSpan({ text: t('revi.rv.transfer.net') })
+  }
+  if (transfer.principalCents > 0) {
+    const label = toggles.createEl('label', { cls: 'bz-rv-check' })
+    const box = label.createEl('input', { type: 'checkbox' })
+    box.checked = plan.excludePrincipal
+    box.addEventListener('change', () => handlers.onTransferToggle(group.key, 'principal'))
+    label.createSpan({
+      text: t('revi.rv.transfer.principal', { amount: money(transfer.principalCents) }),
+    })
+  }
+
+  const impactEl = card.createDiv({ cls: 'bz-rv-impact' })
+  if (impact.conflict !== null) {
+    impactEl.addClass('is-warn')
+    impactEl.setText(t('revi.rv.transfer.impact.conflict'))
+  } else {
+    const parts: string[] = []
+    if (impact.expenseCents > 0) {
+      parts.push(t('revi.rv.transfer.impact.expense', { amount: money(impact.expenseCents) }))
+    }
+    if (impact.incomeCents > 0) {
+      parts.push(t('revi.rv.transfer.impact.income', { amount: money(impact.incomeCents) }))
+    }
+    if (impact.netCents > 0) {
+      parts.push(t('revi.rv.transfer.impact.net', { n: impact.netCount }))
+    }
+    // 一句就能说完的组合不拆成两行：整组按往来时主行和跳过行说的是同一件事
+    if (parts.length === 0 && impact.skipCents > 0) {
+      impactEl.setText(
+        t('revi.rv.transfer.impact.onlySkip', {
+          n: impact.skipCount,
+          amount: money(impact.skipCents),
+        }),
+      )
+    } else if (parts.length === 0) {
+      impactEl.setText(t('revi.rv.transfer.impact.none'))
+    } else {
+      impactEl.setText(parts.join(' · '))
+      if (impact.skipCents > 0) {
+        impactEl.createDiv({
+          cls: 'bz-rv-impact-skip',
+          text: t('revi.rv.transfer.impact.skip', {
+            n: impact.skipCount,
+            amount: money(impact.skipCents),
+          }),
+        })
+      }
+    }
+  }
+
+  const ops = card.createDiv({ cls: 'bz-rv-card-ops' })
+  if (plan.flow !== 'transfer') {
+    const trigger = ops.createEl('button', { cls: 'bz-pill is-cat', type: 'button' })
+    trigger.setAttribute('aria-label', t('revi.rv.edit.category'))
+    trigger.setText(
+      categoryName(ctx.categories, group.categoryId, group.subCategoryId) ??
+        t('revi.rv.edit.category'),
+    )
+    trigger.addEventListener('click', () => handlers.onPickGroupCategory(group.key))
+  }
+
+  const confirm = ops.createEl('button', { cls: 'bz-btn', type: 'button' })
+  confirm.setText(
+    group.confirmed
+      ? t('revi.rv.transfer.confirmed', { n: group.count })
+      : t('revi.rv.transfer.confirm', { n: group.count }),
+  )
+  if (group.confirmed) confirm.addClass('is-done')
+  if (impact.conflict !== null) confirm.disabled = true
+  confirm.addEventListener('click', () => handlers.onConfirmTransfer(group.key))
 }
 
 /**
@@ -517,13 +738,15 @@ function renderCard(
 
   const head = card.createDiv({ cls: 'bz-rv-card-head' })
   const ownerName =
-    ctx.pane === 'orange'
-      ? dropGroupName(group.dropReason)
-      : ctx.pane === 'red'
-        ? t('revi.rv.red.cardName')
-        : group.name !== ''
-          ? group.name
-          : t('revi.rv.card.unrecognized')
+    group.transfer !== undefined
+      ? transferCardName(group.transfer)
+      : ctx.pane === 'orange'
+        ? dropGroupName(group.dropReason)
+        : ctx.pane === 'red'
+          ? t('revi.rv.red.cardName')
+          : group.name !== ''
+            ? group.name
+            : t('revi.rv.card.unrecognized')
   head.createSpan({ cls: 'bz-rv-card-name', text: ownerName })
   head.createSpan({ cls: 'bz-rv-card-when', text: t('revi.rv.card.when', { n: group.count }) })
 
@@ -602,6 +825,7 @@ function renderBulk(
 
   if (ctx.pane === 'yellow') {
     const pending = ctx.counts.yellow
+    if (pending === 0) return
     const bulk = head.createEl('button', {
       cls: 'bz-btn bz-btn-ink bz-rv-pane-bulk',
       type: 'button',
@@ -612,22 +836,25 @@ function renderBulk(
   }
 
   if (ctx.pane !== 'orange') return
+  // 全确认完还摆着「确认删除这 0 笔」只是噪音
+  if (ctx.counts.orange === 0) return
 
   const pair = head.createDiv({ cls: 'bz-rv-bulk-pair' })
 
-  const drop = pair.createEl('button', {
+  // 默认建议比「一键全删」更值得点：前者会区分支出/收入/往来，后者只是图省事
+  const suggest = pair.createEl('button', {
     cls: 'bz-btn bz-btn-ink bz-rv-pane-bulk',
+    type: 'button',
+    text: t('revi.rv.bulk.orangeSuggest'),
+  })
+  suggest.addEventListener('click', () => handlers.onBulkSuggest())
+
+  const drop = pair.createEl('button', {
+    cls: 'bz-btn bz-rv-pane-bulk',
     type: 'button',
     text: t('revi.rv.bulk.orangeDrop', { n: ctx.counts.orange }),
   })
   drop.addEventListener('click', () => handlers.onBulkDropAll())
-
-  const keep = pair.createEl('button', {
-    cls: 'bz-btn bz-rv-pane-bulk',
-    type: 'button',
-    text: t('revi.rv.bulk.orangeKeep'),
-  })
-  keep.addEventListener('click', () => handlers.onBulkKeepAll())
 }
 
 function renderAiBar(head: HTMLElement, ctx: ReviewRenderContext, handlers: ReviewHandlers): void {

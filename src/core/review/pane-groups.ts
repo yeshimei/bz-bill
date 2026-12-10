@@ -11,8 +11,10 @@
  */
 
 import { tierOf } from './tier'
+import { buildTransferCards } from './counterparty'
 
 import type { ConflictPair } from './conflict'
+import type { TransferCard } from './counterparty'
 import type { Decision, DropReason, FlowType, ReviewAction, ReviewTier, Txn } from '../model/types'
 
 /** 审核页的四档之一 */
@@ -51,6 +53,13 @@ export interface PaneGroup {
   subCategoryId?: string
   /** 红档专用：每一笔冲突的「库里那条 / 这次这条」 */
   conflicts?: ConflictPair[]
+  /**
+   * 橙档转账卡：同一个人（或同一类账户搬运）一张卡。
+   *
+   * 有这张卡时卡头名字、汇总、按钮都不走「理由卡」那一套，
+   * 由 `counterparty.ts` 给出的口径建议与影响预览接管。
+   */
+  transfer?: TransferCard
 }
 
 /** 某一笔算哪一档。默认实时算；UI 传「进档时的档位」避免行当场跳档 */
@@ -72,6 +81,20 @@ const UNNAMED_CARD_KEY = '\u0000unrecognized'
  * 用户要逐笔决定以哪边为准。
  */
 const CONFLICT_CARD_KEY = '\u0000conflict'
+
+/**
+ * 归到「转账卡」的删除理由。
+ *
+ * 这四种都是「钱还在自己名下来回」或「人对人」，按理由整组删是一刀切：
+ * 亲戚给的钱、收的房租、卖二手收的款会被一起抹掉。它们改成按对方拆卡，
+ * 一组回答一个问题。`refunded` / `closed` 这类不属于此列。
+ */
+const TRANSFER_REASONS: readonly DropReason[] = [
+  'transfer',
+  'wealth',
+  'card_repay',
+  'self_transfer',
+]
 
 /**
  * 用「进档时的档位」查。
@@ -158,12 +181,23 @@ export function groupPane(input: GroupPaneInput): PaneGroup[] {
   }
 
   const buckets = new Map<string, Acc>()
+  /** 橙档里按对方重新拆卡的决策（transfer / wealth / card_repay / self_transfer） */
+  const transferDecisions: Decision[] = []
 
   for (const decision of decisions) {
     if (tierOfRow(decision) !== (pane as ReviewTier)) continue
 
     const txn = txnById.get(decision.txnId)
     if (txn === undefined) continue
+
+    if (
+      pane === 'orange' &&
+      decision.dropReason !== undefined &&
+      TRANSFER_REASONS.includes(decision.dropReason)
+    ) {
+      transferDecisions.push(decision)
+      continue
+    }
 
     const key = cardKeyOf(txn, pane, decision)
 
@@ -223,6 +257,54 @@ export function groupPane(input: GroupPaneInput): PaneGroup[] {
     }
 
     groups.push(group)
+  }
+
+  // 橙档的个人往来：按对方拆卡，一张卡只回答「这组算支出还是收入」
+  if (transferDecisions.length > 0) {
+    const cardTxns: Txn[] = []
+    const decisionOf = new Map<string, Decision>()
+    for (const decision of transferDecisions) {
+      const txn = txnById.get(decision.txnId)
+      if (txn === undefined) continue
+      cardTxns.push(txn)
+      decisionOf.set(decision.txnId, decision)
+    }
+
+    for (const card of buildTransferCards(cardTxns)) {
+      const rows = card.rows
+      const cardDecisions = rows
+        .map((row) => decisionOf.get(row.txnId))
+        .filter((item): item is Decision => item !== undefined)
+      if (cardDecisions.length === 0) continue
+
+      const dropCount = cardDecisions.filter((decision) => decision.action === 'drop').length
+      const pending = cardDecisions.filter((decision) => decision.state !== 'confirmed').length
+      const group: PaneGroup = {
+        key: `\u0000cp\u0000${card.key}`,
+        name: card.name,
+        txnIds: rows.map((row) => row.txnId),
+        count: rows.length,
+        // 转账卡的摘要在渲染时按「转出 / 转入 / 本金」重算：写成「支出」会误导
+        sums: [],
+        dropCount,
+        keepCount: cardDecisions.length - dropCount,
+        confirmed: pending === 0,
+        pending,
+        risky: false,
+        transfer: card,
+      }
+      // 组里选过分类就带出来：确认支出 / 收入时分类 pill 要显示已选的那一个
+      for (const row of rows) {
+        const txn = txnById.get(row.txnId)
+        if (txn?.categoryId === undefined || txn.categoryId === '') continue
+        group.categoryId = txn.categoryId
+        if (txn.subCategoryId !== undefined && txn.subCategoryId !== '') {
+          group.subCategoryId = txn.subCategoryId
+        }
+        break
+      }
+      groups.push(group)
+    }
   }
 
   groups.sort(

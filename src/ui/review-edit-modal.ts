@@ -12,12 +12,13 @@
 import { Modal } from 'obsidian'
 
 import { buildTxnPatch } from '../core/entry/edit'
-import type { Category, Decision, ReviewAction, Txn } from '../core/model/types'
+import type { Category, Decision, FlowType, ReviewAction, Txn } from '../core/model/types'
 import type { PickedCategory } from '../core/classify/category-tree'
 import { t } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 
 import { CategoryPickerModal } from './category-picker'
+import { flowName } from './format'
 
 export interface ReviewEditResult {
   /** 改动前的值，交给调用方判断「变了什么」再决定记哪条规则 */
@@ -26,6 +27,8 @@ export interface ReviewEditResult {
   categoryId: string
   subCategoryId: string
   action: ReviewAction
+  /** 这一笔算支出 / 收入 / 退款 / 往来 */
+  flow: FlowType
   note: string
 }
 
@@ -158,6 +161,28 @@ export class ReviewEditModal extends Modal {
     }
     actionSelect.value = decision.action
 
+    // 审转账卡时总会遇到「这一组里有一笔不是那个意思」：备注只写了「水电」但其实是押金。
+    // 逐笔改流向是唯一不用回账单页重来的出路，所以放在这里，不放组级开关里。
+    const flowWrap = field(t('revi.rv.edit.flow'))
+    const flowSelect = flowWrap.createEl('select', { cls: 'bz-rv-input' })
+    const flows: FlowType[] = ['expense', 'income', 'refund', 'transfer']
+    for (const flow of flows) {
+      const option = flowSelect.createEl('option', { text: flowName(flow) })
+      option.value = flow
+    }
+    flowSelect.value = txn.flowType
+
+    // 「这一笔算支出」和「处理方式：删除」是互相打架的两句话：
+    // 选了非往来却仍然删，等于白改。改动一处就把另一处摆到能生效的位置，
+    // 两个下拉都看得见，用户随时能再改回去。
+    flowSelect.addEventListener('change', () => {
+      if (flowSelect.value === 'transfer') return
+      if (actionSelect.value === 'drop') actionSelect.value = 'accept'
+    })
+    actionSelect.addEventListener('change', () => {
+      if (actionSelect.value === 'drop') flowSelect.value = 'transfer'
+    })
+
     const categoryWrap = field(t('revi.rv.edit.category'))
     const categoryTrigger = categoryWrap.createEl('button', {
       cls: 'bz-rv-input bz-rv-cat-trigger',
@@ -234,6 +259,7 @@ export class ReviewEditModal extends Modal {
         categoryId: this.picked.categoryId,
         subCategoryId: this.picked.subCategoryId ?? '',
         action: actionSelect.value as ReviewAction,
+        flow: flowSelect.value as FlowType,
         note: noteInput.value.trim(),
       }
 

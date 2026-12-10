@@ -12596,6 +12596,102 @@ body.is-mobile .bz-confirm-foot .bz-btn {
   font-weight: 600;
 }
 
+/* ── 转账卡：一组一个决定 ── */
+
+/* 建议口径：一句话解释为什么这么算，不替他做决定 */
+.bz-rv-advice {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--bz-muted);
+}
+
+/* 四个流向：支 / 收 / 按方向 / 往来，等宽平铺，手机也不换行挤成两截 */
+.bz-rv-flow {
+  display: flex;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.bz-rv-flow-btn {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px;
+  border: 1px solid var(--bz-line);
+  border-radius: 8px;
+  background: var(--bz-surface);
+  color: var(--bz-ink-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bz-rv-flow-btn:hover {
+  border-color: color-mix(in srgb, var(--bz-line) 30%, var(--bz-muted));
+}
+
+.bz-rv-flow-btn:focus-visible {
+  outline: 2px solid var(--bz-accent);
+  outline-offset: 1px;
+}
+
+.bz-rv-flow-btn:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.bz-rv-flow-btn.is-on {
+  border-color: color-mix(in srgb, var(--bz-accent) 55%, var(--bz-line));
+  background: var(--bz-accent-soft);
+  color: var(--bz-accent-deep);
+  font-weight: 600;
+}
+
+/* 两个开关：只记净额 / 押金本金不计 */
+.bz-rv-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 8px;
+}
+
+.bz-rv-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--bz-ink-2);
+  cursor: pointer;
+}
+
+.bz-rv-check input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--bz-accent);
+}
+
+/* 影响预览：确认之前就能看见会记成多少 */
+.bz-rv-impact {
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--bz-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-rv-impact.is-warn {
+  color: var(--bz-warn);
+}
+
+.bz-rv-impact-skip {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--bz-faint);
+}
+
 /* ── 明细行 ── */
 
 .bz-rv-lines {
