@@ -94,8 +94,11 @@ const KNOWN_ROW_KEYS = new Set([
   'c', 'category', '分类',
   'p', 'payMethod', '支付方式', '方式',
   's', 'status', '状态', '交易状态',
+  // 规范列名本身：模型偶尔会把输出字段写成下游的规范表头，
+  // 这些键已经被下面 `draftsToRecords` 的固定槽位消费，不能当自由字段留着覆盖规范值。
+  '交易时间', '交易对方', '金额(元)', '金额（元）', '收/支',
+  '交易号', '交易状态', '商品', '备注', '支付方式',
 ])
-
 /** 默认当前时间：本地日历日期 0 点。`toISOString()` 是 UTC，东八区凌晨会退回前一天 */
 export function defaultNow(): string {
   return `${localDateString()}T00:00:00`
@@ -393,6 +396,19 @@ function flowWord(flow: FlowType): string {
   return '不计收支'
 }
 
+/** `draftsToRecords` 写死的规范列名：自由字段里出现同名列一律以归一化值为准 */
+const CANONICAL_RECORD_KEYS = new Set([
+  '交易时间',
+  '交易对方',
+  '金额(元)',
+  '收/支',
+  '交易状态',
+  '商品',
+  '备注',
+  '交易号',
+  '支付方式',
+])
+
 /**
  * 草稿 → 原始行。字段名用通用来源的统一字段名，下游由 `to-txn` 映射。
  *
@@ -417,7 +433,14 @@ export function draftsToRecords(
     if (draft.externalId !== undefined) fields['交易号'] = draft.externalId
     if (draft.payMethod !== undefined) fields['支付方式'] = draft.payMethod
     if (draft.status !== undefined && draft.flowType !== 'refund') fields['交易状态'] = draft.status
-    if (draft.extraFields !== undefined) Object.assign(fields, draft.extraFields)
+    if (draft.extraFields !== undefined) {
+      // 自由字段最后合并会把模型原文盖到归一化结果上（模型可能带「金额(元)」
+      // 「交易时间」这类规范表头回来）。同名的规范列一律以代码归一化的值为准。
+      for (const [key, value] of Object.entries(draft.extraFields)) {
+        if (CANONICAL_RECORD_KEYS.has(key)) continue
+        fields[key] = value
+      }
+    }
 
     const record: RawRecord = {
       batchId: '',

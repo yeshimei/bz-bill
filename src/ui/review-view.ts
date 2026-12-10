@@ -53,7 +53,7 @@ import { isPaid } from '../license/entitlement'
 import type BzBillPlugin from '../main'
 import { confirmAction } from './confirm-modal'
 import { FailureListModal } from './failure-list-modal'
-import { sourceName, formatCents, batchSources } from './format'
+import { formatCents, batchSources } from './format'
 import { button, createPage, emptyState } from './kit'
 import { Pane, type ShellHost } from './pane'
 import { captureScrollAnchor, restoreScrollAnchor } from './scroll-anchor'
@@ -686,6 +686,8 @@ export class ReviewPane extends Pane {
       onBulkDropAll: () => {
         for (const decision of this.decisions) {
           if (this.tierOfRow(decision) !== 'orange') continue
+          // 只处理还没定过的行：已确认「留」的不该被「都删」再盖回去
+          if (decision.state === 'confirmed') continue
           decision.action = 'drop'
           decision.state = 'confirmed'
         }
@@ -768,7 +770,7 @@ export class ReviewPane extends Pane {
     }
 
     this.persistDecisions()
-    this.render()
+    this.renderKeepingScroll()
   }
 
   /**
@@ -783,7 +785,7 @@ export class ReviewPane extends Pane {
     if (decision === undefined) return
     applyConflictChoice(decision, choice)
     this.persistDecisions()
-    this.render()
+    this.renderKeepingScroll()
   }
 
   /** 疑似重复的两个动作：不是同一笔 → 录入；删除这条 → 按重复删掉 */
@@ -792,7 +794,7 @@ export class ReviewPane extends Pane {
     if (decision === undefined) return
     applyCandidateChoice(decision, choice)
     this.persistDecisions()
-    this.render()
+    this.renderKeepingScroll()
   }
 
   private findGroup(key: string): PaneGroup | undefined {
@@ -843,7 +845,7 @@ export class ReviewPane extends Pane {
     }
 
     this.persistDecisions()
-    this.render()
+    this.renderKeepingScroll()
   }
 
   /** 确认本组：整组标已确认，分类已经在选择器里落过了 */
@@ -853,7 +855,8 @@ export class ReviewPane extends Pane {
 
     for (const txnId of group.txnIds) {
       const decision = this.decisionByTxnId.get(txnId)
-      if (decision !== undefined) decision.state = 'confirmed'
+      if (decision === undefined || decision.state === 'confirmed') continue
+      decision.state = 'confirmed'
     }
     this.persistDecisions()
     this.advanceAfterGroup(key)
@@ -866,7 +869,8 @@ export class ReviewPane extends Pane {
 
     for (const txnId of group.txnIds) {
       const decision = this.decisionByTxnId.get(txnId)
-      if (decision === undefined) continue
+      // 已确认过的行保持原判：整组「都删 / 都改为录入」不能覆盖用户逐笔点过的结果
+      if (decision === undefined || decision.state === 'confirmed') continue
       decision.action = action
       decision.state = 'confirmed'
     }
@@ -1205,7 +1209,8 @@ export class ReviewPane extends Pane {
     }
 
     this.persistDecisions()
-    this.render()
+    // 编辑弹窗关掉后回原位置：整页重建会把滚动位置夹成 0
+    this.renderKeepingScroll()
   }
 
   /**
@@ -1482,7 +1487,7 @@ export class ReviewPane extends Pane {
       return
     }
 
-    const picker = createPage(document.createElement('div'), 'bz-refund-picker')
+    const picker = createPage(createDiv(), 'bz-refund-picker')
     const host = anchor.parentElement ?? anchor
     host.appendChild(picker)
 
@@ -1795,4 +1800,3 @@ export class ReviewPane extends Pane {
     })
   }
 }
-

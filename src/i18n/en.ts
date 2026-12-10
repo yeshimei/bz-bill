@@ -1579,6 +1579,8 @@ export const EN: Record<MsgKey, string> = {
   'exp.md.lineIncome': '- Total income: {amount}',
   'exp.md.lineRefund': '- Total refunds: {amount}',
   'exp.md.lineNet': '- Net spending: {amount}',
+  'exp.amountUnconverted': '{amount} (not converted)',
+  'exp.foreignNote': 'Entries in a foreign currency without an exchange rate are listed in their original currency and excluded from the totals.',
   'exp.md.refundTag': '{category} (refund)',
   'exp.md.transferTag': '{source} (transfer)',
   'exp.report.title': 'Bill report — {month}',
@@ -1878,4 +1880,3 @@ export const EN: Record<MsgKey, string> = {
   'picker.search.placeholder': 'Search categories',
   'picker.empty': 'No matching category',
 }
-

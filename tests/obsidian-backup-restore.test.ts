@@ -167,6 +167,75 @@ describe('BackupStore.inspect', () => {
   })
 })
 
+// ============================================================
+// 备份身份与账本 manifest 分家（P1）
+//
+// 旧实现把备份身份写在 `manifest.json`：create 时覆盖掉账本自己的 manifest.json，
+// restore 时又把它当身份跳过，并把根目录旧 manifest.json 删掉。结果是恢复后
+// 账本 schema 标记消失、降级恢复不提示、reset() 的「盘上账本比我新」形同虚设。
+// 身份改用独立文件名 `bz-backup.json`，账本 manifest.json 正常进出备份。
+// ============================================================
+
+describe('备份身份与账本 manifest 分家', () => {
+  const LEDGER_MANIFEST = '{"app":"bz-bill","schema":7,"updatedAt":123}\n'
+
+  function decode(bytes: Uint8Array | undefined): string {
+    return bytes === undefined ? '' : new TextDecoder().decode(bytes)
+  }
+
+  it('create：账本 manifest.json 原样进备份，身份另存 bz-backup.json', async () => {
+    const { adapter, store } = makeStore()
+    putBinary(adapter, `${STORE_DIR}/manifest.json`, LEDGER_MANIFEST)
+    putBinary(adapter, `${STORE_DIR}/txns/2026-11.jsonl`, LEDGER)
+
+    const created = await store.create(STORE_DIR, `${DATA_ROOT}/backup`)
+    const entries = unzipSync(adapter.binaries.get(created.path) as Uint8Array)
+
+    // 账本 manifest 不能被备份身份顶掉
+    expect(decode(entries['manifest.json'] as Uint8Array | undefined)).toBe(LEDGER_MANIFEST)
+    // 身份有自己的名字，app / version 仍要能认包
+    const identity = JSON.parse(decode(entries['bz-backup.json'] as Uint8Array | undefined)) as {
+      app?: unknown
+      version?: unknown
+    }
+    expect(identity.app).toBe('bz-bill')
+    expect(identity.version).toBe(1)
+    // 账本文件数照旧不含身份文件
+    expect(created.files).toBe(2)
+  })
+
+  it('restore：账本 manifest.json 还在，身份文件不会落进账本', async () => {
+    const { adapter, store } = makeStore()
+    putBinary(adapter, `${STORE_DIR}/manifest.json`, LEDGER_MANIFEST)
+    putBinary(adapter, `${STORE_DIR}/txns/2026-11.jsonl`, LEDGER)
+    const created = await store.create(STORE_DIR, `${DATA_ROOT}/backup`)
+    const zip = adapter.binaries.get(created.path) as Uint8Array
+
+    // 模拟换一台机器 / 另一个账本目录：盘上原来的文件都不在了
+    adapter.binaries.clear()
+    await store.restore(STORE_DIR, zip)
+
+    expect(decode(adapter.binaries.get(`${STORE_DIR}/manifest.json`))).toBe(LEDGER_MANIFEST)
+    expect(adapter.binaries.has(`${STORE_DIR}/bz-backup.json`)).toBe(false)
+  })
+
+  it('旧版备份包（身份仍在 manifest.json）照常能恢复，身份不被当成账本 manifest 写回', async () => {
+    const { adapter, store } = makeStore()
+    const zip = backupZip(
+      { 'txns/2026-11.jsonl': strToU8('{"id":"legacy"}\n') },
+      validManifest(),
+    )
+
+    const result = await store.restore(STORE_DIR, zip)
+
+    expect(result.files).toBe(1)
+    expect(decode(adapter.binaries.get(`${STORE_DIR}/txns/2026-11.jsonl`))).toBe(
+      '{"id":"legacy"}\n',
+    )
+    expect(adapter.binaries.has(`${STORE_DIR}/manifest.json`)).toBe(false)
+  })
+})
+
 describe('BackupStore.restore 自动留底', () => {
   afterEach(() => {
     vi.useRealTimers()

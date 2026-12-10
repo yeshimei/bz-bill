@@ -130,6 +130,36 @@ describe('parseVisionResponse', () => {
     expect(result.warnings[0]).toContain('不是 JSON')
   })
 
+  it('模型把规范列名当自由字段吐回来时，不覆盖已归一化的值', () => {
+    // 模型偶尔会把「金额(元)」「收/支」这类规范列名也当成自定义键带回来；
+    // 这些键必须被认成「已被固定槽位消费」，不能留在 extraFields 里等着覆盖。
+    const content = JSON.stringify({
+      t: [
+        {
+          t: '2026-03-02 12:31',
+          m: '瑞幸',
+          a: '18.00',
+          d: '支出',
+          '金额(元)': '999.00',
+          交易时间: '2025-01-01 00:00',
+          '收/支': '收入',
+          交易对方: '别人',
+        },
+      ],
+    })
+
+    const draft = parseVisionResponse(content, { today: TODAY }).drafts[0]!
+    expect(draft.amountCents).toBe(1800)
+    expect(draft.flowType).toBe('expense')
+    expect(draft.date).toBe('2026-03-02')
+    expect(draft.merchant).toBe('瑞幸')
+    const extra = draft.extraFields ?? {}
+    expect(extra['金额(元)']).toBeUndefined()
+    expect(extra['收/支']).toBeUndefined()
+    expect(extra['交易时间']).toBeUndefined()
+    expect(extra['交易对方']).toBeUndefined()
+  })
+
   it('空列表合法', () => {
     expect(parseVisionResponse('{"t":[]}', { today: TODAY }).drafts).toEqual([])
   })
@@ -194,6 +224,34 @@ describe('draftsToRecords', () => {
     expect(records[0]?.fields['收/支']).toBe('支出')
     expect(records[1]?.fields['收/支']).toBe('收入')
     expect(records[1]?.fields['交易状态']).toBe('已退款')
+  })
+
+  it('extraFields 混进规范列名时，规范值优先，不会被模型原文覆盖', () => {
+    const records = draftsToRecords([
+      {
+        occurredAt: '2026-03-02T12:31:00',
+        date: '2026-03-02',
+        merchant: '瑞幸',
+        merchantKey: '瑞幸',
+        amountCents: 1800,
+        flowType: 'expense',
+        rawText: '{}',
+        extraFields: {
+          '金额(元)': '999.00',
+          '收/支': '收入',
+          交易时间: '2025-01-01 00:00',
+          交易对方: '别人',
+          商户单号: 'MO-1',
+        },
+      },
+    ])
+
+    expect(records[0]?.fields['金额(元)']).toBe('18.00')
+    expect(records[0]?.fields['收/支']).toBe('支出')
+    expect(records[0]?.fields['交易时间']?.startsWith('2026-03-02T12:31')).toBe(true)
+    expect(records[0]?.fields['交易对方']).toBe('瑞幸')
+    // 真正的自由字段照旧保留
+    expect(records[0]?.fields['商户单号']).toBe('MO-1')
   })
 })
 

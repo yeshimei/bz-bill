@@ -266,7 +266,21 @@ function renderTop(top: HTMLElement, ctx: ReviewRenderContext, handlers: ReviewH
   input.placeholder = t('revi.rv.search.placeholder')
   input.value = ctx.query
   input.setAttribute('autocomplete', 'off')
-  input.addEventListener('input', () => handlers.onQuery(input.value))
+  // 中文输入法拼字期间不能重绘：整页重建会把输入框连同输入法状态一起换掉，
+  // 上屏前的候选字被打断。拼字期间先跳过，compositionend 后再统一过滤一次。
+  let composing = false
+  input.addEventListener('compositionstart', () => {
+    composing = true
+  })
+  input.addEventListener('compositionend', () => {
+    composing = false
+    handlers.onQuery(input.value)
+  })
+  input.addEventListener('input', (event) => {
+    // TS 的 HTMLElementEventMap 里 input 事件只标注成 Event，运行时才是 InputEvent
+    if (composing || (event instanceof InputEvent && event.isComposing)) return
+    handlers.onQuery(input.value)
+  })
 
   if (ctx.query !== '') {
     const clear = search.createEl('button', {
@@ -488,7 +502,7 @@ function renderGroupOps(
     confirm.setText(
       group.confirmed
         ? t('revi.rv.card.confirmed', { n: group.count })
-        : t('revi.rv.card.confirm', { n: group.count }),
+        : t('revi.rv.card.confirm', { n: group.pending }),
     )
     if (group.confirmed) confirm.addClass('is-done')
     confirm.addEventListener('click', () => handlers.onConfirmGroup(group.key))
@@ -500,7 +514,8 @@ function renderGroupOps(
     const drop = ops.createEl('button', {
       cls: 'bz-btn',
       type: 'button',
-      text: t('revi.rv.card.dropAll', { n: group.count }),
+      // 只报还没确认的笔数：已确认「留」的行不能被「都删」再盖回去
+      text: t('revi.rv.card.dropAll', { n: group.pending }),
     })
     drop.addEventListener('click', () => handlers.onGroupDrop(group.key))
 
@@ -670,7 +685,7 @@ function renderTransferOps(
   confirm.setText(
     group.confirmed
       ? t('revi.rv.transfer.confirmed', { n: group.count })
-      : t('revi.rv.transfer.confirm', { n: group.count }),
+      : t('revi.rv.transfer.confirm', { n: group.pending }),
   )
   if (group.confirmed) confirm.addClass('is-done')
   if (impact.conflict !== null) confirm.disabled = true

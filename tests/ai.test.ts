@@ -343,7 +343,9 @@ describe('缓存元信息', () => {
 
   it('序列化写入版本号、模型与分类树指纹，回读一致', () => {
     const meta = { model: 'deepseek-chat', tree: categoryTreeFingerprint(cats) }
-    const parsed = parseSuggestionCache(serializeSuggestions([suggestion()], meta))
+    const parsed = parseSuggestionCache(
+      serializeSuggestions([suggestion({ model: meta.model })], meta),
+    )
 
     expect(parsed).toHaveLength(1)
     expect(parsed[0]!.model).toBe('deepseek-chat')
@@ -375,6 +377,29 @@ describe('缓存元信息', () => {
 
     expect(port.calls).toHaveLength(1)
     expect(result.fromCache).toBe(0)
+  })
+
+  it('旧记录合并保存后不被新 meta 重盖章，重新解析仍判不匹配', () => {
+    // 场景：旧缓存是老模型 / 老分类树下问出来的；这一轮换了模型又改了树，
+    // 只产生了部分新结果。落盘时把旧记录原样保留，不能拿当前 meta 给它重新盖章，
+    // 否则下次读取会把它当成新结果命中。
+    const oldCache = parseSuggestionCache(
+      serializeSuggestions([suggestion({ merchantKey: '天豪', model: 'old-model', tree: 'old-tree' })]),
+    )
+    const fresh = suggestion({ merchantKey: 'valve', model: 'new-model' })
+
+    const reloaded = parseSuggestionCache(
+      serializeSuggestions([...oldCache, fresh], { model: 'new-model', tree: 'new-tree' }),
+    )
+
+    const oldEntry = reloaded.find((item) => item.merchantKey === '天豪')!
+    expect(oldEntry.model).toBe('old-model')
+    expect(oldEntry.tree).toBe('old-tree')
+    expect(cacheEntryMatches(oldEntry, { model: 'new-model', tree: 'new-tree' })).toBe(false)
+
+    const freshEntry = reloaded.find((item) => item.merchantKey === 'valve')!
+    expect(freshEntry.model).toBe('new-model')
+    expect(freshEntry.tree).toBe('new-tree')
   })
 
   it('分类树变了（指纹不一致）旧缓存不再命中', async () => {

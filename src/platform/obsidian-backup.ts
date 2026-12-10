@@ -19,7 +19,16 @@ import { t } from '../i18n/strings'
 import { BACKUP_DIR, SUB_BACKUP, SUB_INBOX, backupDirOf } from './data-paths'
 import { ObsidianFilePort } from './obsidian-file-port'
 
-const MANIFEST = 'manifest.json'
+/**
+ * 备份包身份文件。
+ *
+ * 不能叫 `manifest.json`：账本自己就在根目录放一份 `manifest.json` 记 schema
+ * 版本，同名会让 create 用备份身份覆盖它、restore 把它当身份跳过再把根目录
+ * 旧的删掉——恢复后账本 schema 标记消失，「盘上账本比我新」的降级提示也失效。
+ */
+const BACKUP_MANIFEST = 'bz-backup.json'
+/** 旧版备份把身份写在 `manifest.json`；只用于读旧包，新包不再写 */
+const LEGACY_BACKUP_MANIFEST = 'manifest.json'
 /** 备份包身份：只有 app 与 schema 都对得上，才允许覆盖账本 */
 const BACKUP_APP = 'bz-bill'
 export const BACKUP_SCHEMA_VERSION = 1
@@ -40,7 +49,7 @@ export interface BackupInfo {
   app: string
   version: number
   createdAt: string | null
-  /** 备份包里真正的账本文件数（不含 manifest、backup/、inbox/已导入/） */
+  /** 备份包里真正的账本文件数（不含备份身份文件、backup/、inbox/已导入/） */
   files: number
 }
 
@@ -56,6 +65,12 @@ interface BackupManifest {
   createdAt: string | null
 }
 
+interface BackupIdentity {
+  manifest: BackupManifest
+  /** 旧包：身份在 manifest.json 里，这个文件不能当账本 manifest 落回去 */
+  legacy: boolean
+}
+
 function parseManifest(bytes: Uint8Array | undefined): BackupManifest | null {
   if (bytes === undefined) return null
   try {
@@ -69,6 +84,15 @@ function parseManifest(bytes: Uint8Array | undefined): BackupManifest | null {
   } catch {
     return null
   }
+}
+
+/** 认包：新包看 bz-backup.json，旧包退回 manifest.json */
+function readIdentity(unpacked: Record<string, Uint8Array>): BackupIdentity | null {
+  const current = parseManifest(unpacked[BACKUP_MANIFEST])
+  if (current !== null) return { manifest: current, legacy: false }
+  const legacy = parseManifest(unpacked[LEGACY_BACKUP_MANIFEST])
+  if (legacy !== null) return { manifest: legacy, legacy: true }
+  return null
 }
 
 function relativeTo(path: string, root: string): string {
@@ -87,10 +111,15 @@ function excludedDirsOf(root: string, backupDir: string): string[] {
 }
 
 /** zip 里可以落回账本的条目：安全相对路径、非目录、非本机运行状态目录 */
-function incomingEntries(unpacked: Record<string, Uint8Array>): Map<string, Uint8Array> {
+function incomingEntries(
+  unpacked: Record<string, Uint8Array>,
+  legacyIdentity = false,
+): Map<string, Uint8Array> {
   const incoming = new Map<string, Uint8Array>()
   for (const [rel, bytes] of Object.entries(unpacked)) {
-    if (rel === MANIFEST) continue
+    if (rel === BACKUP_MANIFEST) continue
+    // 旧包的身份在 manifest.json：那是包身份，不是账本自己的 manifest，不能落回去
+    if (legacyIdentity && rel === LEGACY_BACKUP_MANIFEST) continue
     if (!isSafeRelative(rel)) continue
     if (rel.endsWith('/')) continue
     if (isExcludedRel(rel)) continue
@@ -163,7 +192,7 @@ export class BackupStore {
     }
 
     const createdAt = new Date().toISOString()
-    entries[MANIFEST] = strToU8(
+    entries[BACKUP_MANIFEST] = strToU8(
       JSON.stringify(
         { app: BACKUP_APP, version: BACKUP_SCHEMA_VERSION, createdAt, files: Object.keys(entries).length },
         null,
@@ -231,21 +260,21 @@ export class BackupStore {
    */
   async restore(root: string, zipBytes: Uint8Array): Promise<RestoreResult> {
     const unpacked = unzipSync(zipBytes)
-    const manifest = parseManifest(unpacked[MANIFEST])
-    if (manifest === null || manifest.app !== BACKUP_APP) {
+    const identity = readIdentity(unpacked)
+    if (identity === null || identity.manifest.app !== BACKUP_APP) {
       throw new Error(t('err.io.notBackup'))
     }
-    if (manifest.version !== BACKUP_SCHEMA_VERSION) {
+    if (identity.manifest.version !== BACKUP_SCHEMA_VERSION) {
       throw new Error(
         t('err.io.backupVersion', {
-          version: manifest.version,
+          version: identity.manifest.version,
           current: BACKUP_SCHEMA_VERSION,
         }),
       )
     }
     const adapter = this.app.vault.adapter
 
-    const incoming = incomingEntries(unpacked)
+    const incoming = incomingEntries(unpacked, identity.legacy)
     if (incoming.size === 0) throw new Error(t('err.io.emptyBackup'))
 
     /* 覆盖前先留底：先写后删的中途失败还能从这份 zip 找回原账本。
@@ -289,9 +318,9 @@ export class BackupStore {
   async inspect(zipBytes: Uint8Array): Promise<BackupInfo | null> {
     try {
       const unpacked = unzipSync(zipBytes)
-      const manifest = parseManifest(unpacked[MANIFEST])
-      if (manifest === null || manifest.app !== BACKUP_APP) return null
-      return { ...manifest, files: incomingEntries(unpacked).size }
+      const identity = readIdentity(unpacked)
+      if (identity === null || identity.manifest.app !== BACKUP_APP) return null
+      return { ...identity.manifest, files: incomingEntries(unpacked, identity.legacy).size }
     } catch {
       return null
     }

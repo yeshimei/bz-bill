@@ -5,10 +5,15 @@
  * 只会让账本显示成错的，所以用精确断言锁住输出。
  */
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import {
   dropReasonText,
+  entryAmountEditPatch,
+  entryAmountPrefix,
+  entryAmountText,
+  entryCurrencyUnitText,
+  entrySignedAmountText,
   formatCents,
   formatDay,
   formatNetExpense,
@@ -16,8 +21,20 @@ import {
   formatSigned,
   sourceName,
 } from '../src/ui/format'
+import { setCurrency } from '../src/core/ledger/currency'
+import { setLocale } from '../src/i18n/strings'
 
 import type { DropReason, SourceId } from '../src/core/model/types'
+import type { AmountFields } from '../src/ui/format'
+
+afterEach(() => {
+  setCurrency('CNY')
+  setLocale('zh')
+})
+
+function amount(overrides: Partial<AmountFields> = {}): AmountFields {
+  return { amountCents: 1234, flowType: 'expense', ...overrides }
+}
 
 // ============================================================
 // 金额
@@ -83,6 +100,67 @@ describe('formatSigned', () => {
 
   it('transfer 不带符号', () => {
     expect(formatSigned(5000, 'transfer')).toBe('50.00')
+  })
+})
+
+describe('账目金额（多币种展示口径）', () => {
+  it('本位币保持符号 + 金额：¥12.34', () => {
+    expect(entryAmountPrefix(amount())).toBe('¥')
+    expect(entryAmountText(amount())).toBe('¥12.34')
+  })
+
+  it('外币用币种代码 + 空格，不拿 ¥ 往美元金额上套', () => {
+    const usd = amount({ amountCents: 5000, currency: 'USD', originalAmountCents: 5000 })
+    expect(entryAmountPrefix(usd)).toBe('USD ')
+    expect(entryAmountText(usd)).toBe('USD 50.00')
+  })
+
+  it('外币优先显示 originalAmountCents（就算 amountCents 已折算成本位币）', () => {
+    const usd = amount({ amountCents: 36000, currency: 'USD', originalAmountCents: 5000 })
+    expect(entryAmountText(usd)).toBe('USD 50.00')
+  })
+
+  it('账本本位币是美元时，没标币种的账仍然按本位币符号显示', () => {
+    setCurrency('USD')
+    expect(entryAmountText(amount())).toBe('$12.34')
+  })
+
+  it('账本本位币是美元、条目是人民币时算外币，写 CNY 而不是 $', () => {
+    setCurrency('USD')
+    const cny = amount({ currency: 'CNY', originalAmountCents: 1234 })
+    expect(entryAmountText(cny)).toBe('CNY 12.34')
+    // 中文界面下人民币的单位文案就是「元」，这里不能跟着账本币种写成 USD
+    expect(entryCurrencyUnitText(cny)).toBe('元')
+  })
+
+  it('带方向符号：支出 -¥，收入/退款 +USD，转账不带符号', () => {
+    expect(entrySignedAmountText(amount({ flowType: 'expense' }))).toBe('-¥12.34')
+    expect(
+      entrySignedAmountText(
+        amount({ flowType: 'income', amountCents: 5000, currency: 'USD', originalAmountCents: 5000 }),
+      ),
+    ).toBe('+USD 50.00')
+    expect(
+      entrySignedAmountText(
+        amount({ flowType: 'transfer', amountCents: 5000, currency: 'USD', originalAmountCents: 5000 }),
+      ),
+    ).toBe('USD 50.00')
+  })
+
+  it('金额字段单位：本位币写「元」，外币写币种代码', () => {
+    expect(entryCurrencyUnitText(amount())).toBe('元')
+    expect(
+      entryCurrencyUnitText(amount({ currency: 'USD', originalAmountCents: 1234 })),
+    ).toBe('USD')
+  })
+
+  it('编辑保存：外币同步 amountCents 与 originalAmountCents，本位币只写 amountCents', () => {
+    const usd = amount({ currency: 'USD', originalAmountCents: 1234 })
+    expect(entryAmountEditPatch(usd, 9900)).toEqual({
+      amountCents: 9900,
+      originalAmountCents: 9900,
+    })
+    expect(entryAmountEditPatch(amount(), 9900)).toEqual({ amountCents: 9900 })
   })
 })
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { detectChanges } from '../src/core/change/detect'
 import { applyChanges } from '../src/core/change/apply'
+import { totalsOf } from '../src/core/ledger/stats'
 import { MemoryRepo } from '../src/core/store/memory-repo'
 import type { ChangeRecord, Entry, Txn } from '../src/core/model/types'
 
@@ -150,7 +151,11 @@ describe('applyChanges', () => {
     expect((await applyChanges(repo, [stored])).applied).toBe(0)
   })
 
-  function refundChange(id: string, amountCents: number): ChangeRecord {
+  function refundChange(
+    id: string,
+    amountCents: number,
+    sourceStatus = '退款成功',
+  ): ChangeRecord {
     return {
       id,
       entryId: 'e1',
@@ -160,7 +165,7 @@ describe('applyChanges', () => {
       after: {
         amountCents,
         flowType: 'refund',
-        sourceStatus: '退款成功',
+        sourceStatus,
         date: '2026-11-01',
         occurredAt: '2026-11-01T12:00:00+08:00',
       },
@@ -214,5 +219,47 @@ describe('applyChanges', () => {
     const refunds = await refundsOf(repo)
     expect(refunds).toHaveLength(1)
     expect(refunds[0]?.amountCents).toBe(3000)
+  })
+
+  it('部分退款变更只冲状态里写明的退款额，不按原单全额冲销', async () => {
+    const repo = new MemoryRepo()
+    await repo.appendEntries([entry()])
+
+    // 微信部分退款：after.amountCents 仍是原单 100.00，状态里写的是已退 30.00
+    await applyChanges(repo, [refundChange('chg_partial', 10000, '已退款(¥30.00)')])
+
+    const refunds = await refundsOf(repo)
+    expect(refunds).toHaveLength(1)
+    expect(refunds[0]?.amountCents).toBe(3000)
+    expect(refunds[0]?.refundOf).toBe('e1')
+    expect(totalsOf(await repo.listEntries()).netExpenseCents).toBe(7000)
+  })
+
+  it('冲销条目归到变更所在批次：撤销该批次时一起删掉，不留孤儿冲销', async () => {
+    const repo = new MemoryRepo()
+    await repo.appendEntries([entry()])
+    await applyChanges(repo, [refundChange('chg_partial', 10000, '已退款(¥30.00)')])
+
+    const refund = (await refundsOf(repo))[0]!
+    expect(refund.batchId).toBe('b2')
+
+    // 撤销这次导入（b2）：冲销是它生成的，应随批次消失；原支出 e1（b1）保留
+    await repo.removeBatch('b2')
+    const left = await repo.listEntries()
+    expect(left.map((item) => item.id)).toEqual(['e1'])
+    expect(totalsOf(left).netExpenseCents).toBe(10000)
+  })
+
+  it('冲销额超过原额 → 写库前被额度复核拦下，不写也不改变更状态', async () => {
+    const repo = new MemoryRepo()
+    await repo.appendEntries([entry()])
+
+    // changes.jsonl 被手改成 120.00 的退款：不能写出比原额还多的冲销
+    const change = refundChange('chg_over', 12000)
+    await repo.putChanges([change])
+    const result = await applyChanges(repo, [change])
+    expect(result).toEqual({ applied: 0, skipped: 1 })
+    expect(await refundsOf(repo)).toEqual([])
+    expect((await repo.listChanges())[0]?.state).toBe('detected')
   })
 })

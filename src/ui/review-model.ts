@@ -18,7 +18,7 @@
 import type { Decision, ReviewAction, ReviewState, Txn } from '../core/model/types'
 import { t } from '../i18n/strings'
 
-import { formatCents, formatShortTime } from './format'
+import { entrySignedAmountText, formatShortTime } from './format'
 
 export interface ReviewLineModel {
   txnId: string
@@ -98,9 +98,9 @@ export function lineModel(input: LineModelInput): ReviewLineModel {
     dateText: formatShortTime(txn.occurredAt),
     title: titleOf(input),
     sub: subOf(txn),
-    // 金额带 ¥：这一行没有表头，光一个「1.21」看不出是钱。
-    // 支出不带负号，靠颜色和位置区分，跟原型一致。
-    amountText: `${income ? '+' : ''}¥${formatCents(txn.amountCents)}`,
+    // 金额带币种：这一行没有表头，光一个「1.21」看不出是钱；
+    // 外币行必须写 USD 而不是 ¥，否则审核时会把美元当人民币确认。
+    amountText: entrySignedAmountText(txn),
     isIncome: income,
     isWarn: isRefundLine(txn),
     action: decision.action,

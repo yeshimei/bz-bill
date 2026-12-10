@@ -35,7 +35,7 @@ import { rowTitle } from '../core/entry/label'
 import { categoryDeviated } from '../core/classify/deviation'
 import { categoryLabelOf, categoryPatch, type PickedCategory } from '../core/classify/category-tree'
 import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
-import { restoreDroppedRecords } from '../core/review/restore'
+import { restoreDroppedRecords } from '../core/pipeline/restore'
 import { renderIgnoredList } from './ignored-list'
 import { captureScrollAnchor, restoreScrollAnchor } from './scroll-anchor'
 import { AutoList } from './autolist'
@@ -56,7 +56,13 @@ import {
 } from './fold'
 import { locale, t, type MsgKey } from '../i18n/strings'
 import { accountDisplayName } from '../i18n/labels'
-import { formatCents, formatShortTime, formatSigned, sourceName } from './format'
+import {
+  entryAmountText,
+  entrySignedAmountText,
+  formatCents,
+  formatShortTime,
+  sourceName,
+} from './format'
 import { button, createPage, emptyState, icon, pageHead } from './kit'
 import type { IconName } from './kit'
 import { Pane, type ShellHost } from './pane'
@@ -393,19 +399,17 @@ export class BillsPane extends Pane {
     }
 
     this.cancelClickAway()
-    // 批量操作栏必须留在最后：新建节点默认追加到末尾会把它顶到列表上面。
-    const batchOps = page.querySelector('.bz-batch-ops')
-    for (const cls of ['bz-cat-strip', 'bz-filter-bar', 'bz-bills-body']) {
+    // 批量操作栏也一起重建：关键词变化时勾选集合已被清空，留着旧节点会显示
+    // 旧的「已选 N 笔」，且「应用」按钮还保持可点（disabled 是建节点时定的）。
+    // 顺序必须与 render() 一致：分类条 → 筛选条 → 列表 → 批量条。
+    for (const cls of ['bz-cat-strip', 'bz-filter-bar', 'bz-bills-body', 'bz-batch-ops']) {
       page.querySelector(`.${cls}`)?.remove()
     }
-    // 顺序必须与 render() 一致，列表要在筛选条之后
     this.renderChips(page, this.periodEntries)
-    if (batchOps !== null) page.insertBefore(page.lastElementChild ?? page, batchOps)
     this.renderFilterBar(page, this.periodEntries)
-    if (batchOps !== null) page.insertBefore(page.lastElementChild ?? page, batchOps)
     const list = page.createDiv({ cls: 'bz-bills-body' })
     this.renderList(list, this.periodEntries)
-    if (batchOps !== null) page.insertBefore(list, batchOps)
+    this.renderBatchOps(page, this.periodEntries)
   }
 
   private renderHead(page: HTMLElement, periodEntries: Entry[] | null, total = 0): void {
@@ -1116,7 +1120,8 @@ export class BillsPane extends Pane {
     const amount = row.createDiv({
       cls: `bz-bill-amount${entry.flowType === 'income' ? ' is-in' : ''}`,
     })
-    amount.appendText(formatSigned(entry.amountCents, entry.flowType))
+    // 逐条按原币写：外币不能只写数字，否则和本位币行看起来同币种
+    amount.appendText(entrySignedAmountText(entry))
     if (refunds.length > 0) {
       amount.createEl('small', {
         cls: 'is-net',
@@ -1180,7 +1185,7 @@ export class BillsPane extends Pane {
     }
 
     const amount = row.createDiv({ cls: 'bz-bill-amount is-in' })
-    amount.appendText(formatSigned(refund.amountCents, 'refund'))
+    amount.appendText(entrySignedAmountText(refund))
     amount.createEl('small', { text: flowLabelOf('refund') })
 
     const actions = row.createDiv({ cls: 'bz-bill-actions' })
@@ -1252,7 +1257,7 @@ export class BillsPane extends Pane {
         item.createSpan({ text: rowTitle(expense) })
         item.createSpan({
           cls: 'bz-refund-picker-meta',
-          text: `${expense.date} · ${formatCents(expense.amountCents)}`,
+          text: `${expense.date} · ${entryAmountText(expense)}`,
         })
         item.addEventListener('click', () => {
           void (async () => {

@@ -9,6 +9,7 @@
  */
 
 import { t } from '../../i18n/strings'
+import { isUnconvertedEntry } from '../ledger/currency'
 import type { Entry } from '../model/types'
 import {
   accountLabel,
@@ -137,6 +138,8 @@ function renderFile(
   lines.push(t('exp.md.lineIncome', { amount: formatCents(totals.income) }))
   lines.push(t('exp.md.lineRefund', { amount: formatCents(totals.refund) }))
   lines.push(t('exp.md.lineNet', { amount: formatNetCents(totals.net) }))
+  // 明细里有外币没汇率时，合计是跳过它的；不写清楚用户会拿明细相加去对合计
+  if (entries.some(isUnconvertedEntry)) lines.push('', `> ${t('exp.foreignNote')}`)
   lines.push('')
 
   return lines.join('\n')

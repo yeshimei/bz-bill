@@ -144,8 +144,12 @@ export class JsonlRepo implements Repo {
   /** dedupKey → id，懒加载自 JSONL */
   private readonly dedupToId = new Map<string, string>()
   private indexPromise: Promise<void> | null = null
+  /** 原子写残留恢复只跑一次；并发读共用同一个 Promise，不会重复扫目录 */
+  private recoveryPromise: Promise<void> | null = null
   /** 被跳过的坏行数：JSON 解析失败的行，读一次清零，供启动时提示 */
   private badLines = 0
+  /** 删不掉、还留在盘上的附属文件（raw / pending / dropped），take 后清零 */
+  private removalFailures: string[] = []
 
   /**
    * 指纹集合。真相源是 entries（txns 分片），`index/fingerprints.txt` 只是缓存：
@@ -242,15 +246,97 @@ export class JsonlRepo implements Repo {
     this.indexPromise = null
     this.allEntriesCache = null
     this.shardEntryCache.clear()
+    // 恢复出来的账本目录是新的，可能带着备份里的 .bak/.tmp；下次碰盘重新扫一遍
+    this.recoveryPromise = null
     // manifest 结论也一起清：恢复后的账本可能是旧版本，不能把恢复前的
     // 「这份账本比我新」标记带过去，否则界面会一直弹升级提示。
     this.newerStore = false
     this.manifestPromise = null
+    this.removalFailures = []
+  }
+
+  // -------- 原子写残留恢复 --------
+
+  /**
+   * 第一次读 / 写前跑一次「原子写残留恢复」。
+   *
+   * writeAtomicText 的换名序列是：写 `.tmp` → 旧片改名 `.bak` → `.tmp` 改名正片
+   * → 删 `.bak`。两步 rename 之间进程被杀（Obsidian 被强关、手机内存回收），
+   * 盘上就只剩 `xxx.jsonl.bak` 而主文件不存在——旧实现只在同一次调用里回退，
+   * 重启后这个月份分片就像凭空消失：整月账目读不出来，下一次写入还会另建
+   * 新片把旧账盖掉。
+   *
+   * 规则（宁缺毋滥，绝不因为 `.bak` 存在就覆盖盘上有内容的主文件）：
+   * - 主文件不存在 && 有 `.bak` → 换回主文件，旧内容回来；
+   * - 主文件存在 && 有 `.bak` → 新内容已落盘，删 `.bak`；
+   * - `.tmp` 一律删：写了一半或已完成但没换名，重写都比拿去用稳。
+   *
+   * 幂等且每个实例只跑一次（Promise 缓存）；单个文件恢复失败只在内部吞掉，
+   * 读路径宁可这次读不到，也不能让整个账本打不开。
+   */
+  private ensureRecovery(): Promise<void> {
+    if (this.recoveryPromise === null) this.recoveryPromise = this.recoverAtomicResidue()
+    return this.recoveryPromise
+  }
+
+  private async recoverAtomicResidue(): Promise<void> {
+    const dirs = [
+      this.root,
+      this.txnsDir(),
+      joinPath(this.root, RAW_DIR),
+      joinPath(this.root, PENDING_DIR),
+      this.droppedDir(),
+      joinPath(this.root, INDEX_DIR),
+    ]
+    for (const dir of dirs) {
+      let names: string[]
+      try {
+        names = await this.port.listDir(dir)
+      } catch {
+        continue
+      }
+      for (const name of names) {
+        const path = joinPath(dir, name)
+        if (name.endsWith('.bak')) await this.restoreBackup(path)
+        else if (name.endsWith('.tmp')) await this.dropTemp(path)
+      }
+    }
+  }
+
+  /** 把孤儿 `.bak` 换回主文件；主文件还在就只删 `.bak`，不拿旧备份盖新内容 */
+  private async restoreBackup(bakPath: string): Promise<void> {
+    const target = bakPath.slice(0, -'.bak'.length)
+    try {
+      if (await this.port.exists(target)) {
+        await this.port.remove(bakPath)
+        return
+      }
+      if (this.port.rename !== undefined) {
+        await this.port.rename(bakPath, target)
+        return
+      }
+      // 适配器没有 rename 时退化成「读出来整份写回」，同样是原子写失败后的兜底
+      const content = await this.port.readText(bakPath)
+      if (content === null) return
+      await this.port.writeText(target, content)
+      await this.port.remove(bakPath)
+    } catch {
+      /* 恢复不了就留着，下次启动再试；当前读路径不能因此崩掉 */
+    }
+  }
+
+  private async dropTemp(path: string): Promise<void> {
+    try {
+      await this.port.remove(path)
+    } catch {
+      /* 残留清理失败不影响读写 */
+    }
   }
 
   // -------- 分片读取 --------
 
   private async listShardNames(): Promise<string[]> {
+    await this.ensureRecovery()
     const names = await this.port.listDir(this.txnsDir())
     return names.filter((name) => SHARD_RE.test(name)).sort()
   }
@@ -275,6 +361,20 @@ export class JsonlRepo implements Repo {
     const count = this.badLines
     this.badLines = 0
     return count
+  }
+
+  /**
+   * 取走并清零「没删掉、还留在盘上」的附属文件清单（raw / pending / dropped）。
+   *
+   * 这些文件是账单原文与待审数据，删不掉必须让调用方知道。适配器可能把
+   * 「文件被占用 / 权限不足」吞成成功，所以只能删完用 exists 复核，不能信
+   * remove 有没有抛错。`clearLedger` 把这里的清单汇总进返回值，界面据此
+   * 提示「没清干净」，而不是照旧报「已清空」。
+   */
+  takeRemovalFailures(): string[] {
+    const failures = this.removalFailures
+    this.removalFailures = []
+    return failures
   }
 
   /**
@@ -373,6 +473,7 @@ export class JsonlRepo implements Repo {
   }
 
   private async readManifest(): Promise<void> {
+    await this.ensureRecovery()
     const path = joinPath(this.root, STORE_MANIFEST_FILE)
     let existing = null
     try {
@@ -504,6 +605,7 @@ export class JsonlRepo implements Repo {
   }
 
   async listBatches(): Promise<ImportBatch[]> {
+    await this.ensureRecovery()
     const byId = new Map<string, ImportBatch>()
     for (const batch of parseJsonLines<ImportBatch>(
       await this.port.readText(this.batchesPath()),
@@ -524,6 +626,7 @@ export class JsonlRepo implements Repo {
    * 也会留一份没人认领的待审数据，审核页下次打开就能看到。
    */
   async removeBatch(batchId: string): Promise<void> {
+    await this.ensureRecovery()
     const all = await this.listEntries()
     const removedIds = new Set(all.filter((entry) => entry.batchId === batchId).map((entry) => entry.id))
     // 级联：冲销条目随原支出一起删。冲销的批次归属可能漂移（重新导入后原支出
@@ -534,9 +637,9 @@ export class JsonlRepo implements Repo {
     const ids = [...removedIds, ...cascadeIds]
     if (ids.length > 0) await this.removeEntries(ids)
 
-    await this.port.remove(this.rawPath(batchId))
-    await this.port.remove(this.pendingPath(batchId))
-    await this.port.remove(this.droppedPath(batchId))
+    await this.removeAncillary(this.rawPath(batchId))
+    await this.removeAncillary(this.pendingPath(batchId))
+    await this.removeAncillary(this.droppedPath(batchId))
 
     await this.rewriteJsonLines(
       this.batchesPath(),
@@ -555,6 +658,29 @@ export class JsonlRepo implements Repo {
       return
     }
     await this.writeAtomicText(path, items.map((item) => toJsonLine(item)).join(''))
+  }
+
+  /**
+   * 删一个附属文件，删完用 exists 复核。
+   *
+   * 不信 remove 的「没抛错」：Obsidian 适配器会把删除失败吞掉，只删 entries
+   * 不删 raw 等于把整份账单原文（金额、商户、单号）留在盘上跟随云同步。
+   * 失败只记清单、不抛错——批次记录与账目的撤销要照常完成，遗漏由上层
+   * 汇总提示，不能因为一个附属文件让整批撤销失败。
+   */
+  private async removeAncillary(path: string): Promise<void> {
+    try {
+      await this.port.remove(path)
+    } catch {
+      /* 统一用下面的 exists 复核判断到底删没删掉 */
+    }
+    let stillThere = true
+    try {
+      stillThere = await this.port.exists(path)
+    } catch {
+      stillThere = true
+    }
+    if (stillThere) this.removalFailures.push(path)
   }
 
   // -------- 原始记录 --------
@@ -578,6 +704,7 @@ export class JsonlRepo implements Repo {
   }
 
   async getRawRecords(batchId: string): Promise<RawRecord[]> {
+    await this.ensureRecovery()
     return parseJsonLines<RawRecord>(await this.port.readText(this.rawPath(batchId)))
   }
 
@@ -616,6 +743,7 @@ export class JsonlRepo implements Repo {
   }
 
   async listDropped(batchId?: string): Promise<DroppedRecord[]> {
+    await this.ensureRecovery()
     if (batchId !== undefined) {
       return parseJsonLines<DroppedRecord>(await this.port.readText(this.droppedPath(batchId)))
     }
@@ -633,6 +761,7 @@ export class JsonlRepo implements Repo {
 
   async removeDropped(ids: string[]): Promise<void> {
     if (ids.length === 0) return
+    await this.ensureRecovery()
     const drop = new Set(ids)
     for (const name of await this.port.listDir(this.droppedDir())) {
       if (!name.endsWith('.jsonl')) continue
@@ -666,6 +795,7 @@ export class JsonlRepo implements Repo {
   }
 
   async listTxns(batchId: string): Promise<Txn[]> {
+    await this.ensureRecovery()
     return parseJsonLines<Txn>(await this.port.readText(this.pendingPath(batchId)))
   }
 
@@ -946,6 +1076,7 @@ export class JsonlRepo implements Repo {
   // -------- 账户 --------
 
   async listAccounts(): Promise<Account[]> {
+    await this.ensureRecovery()
     const byId = new Map<string, Account>()
     for (const account of parseJsonLines<Account>(await this.port.readText(this.accountsPath()))) {
       byId.set(account.id, account)
@@ -975,6 +1106,7 @@ export class JsonlRepo implements Repo {
   }
 
   async listChanges(): Promise<ChangeRecord[]> {
+    await this.ensureRecovery()
     const byId = new Map<string, ChangeRecord>()
     for (const record of parseJsonLines<ChangeRecord>(
       await this.port.readText(this.changesPath()),
@@ -985,6 +1117,7 @@ export class JsonlRepo implements Repo {
   }
 
   async updateChange(id: string, patch: Partial<ChangeRecord>): Promise<void> {
+    await this.ensureRecovery()
     const all = await this.listChanges()
     let found = false
     const next = all.map((record) => {
@@ -1001,6 +1134,7 @@ export class JsonlRepo implements Repo {
   // -------- 预算 --------
 
   async listBudgets(): Promise<Budget[]> {
+    await this.ensureRecovery()
     const byId = new Map<string, Budget>()
     for (const budget of parseJsonLines<Budget>(await this.port.readText(this.budgetsPath()))) {
       byId.set(budget.id, budget)
@@ -1017,6 +1151,7 @@ export class JsonlRepo implements Repo {
   // -------- 配置 --------
 
   async listRules(): Promise<Rule[]> {
+    await this.ensureRecovery()
     const byId = new Map<string, Rule>()
     for (const rule of parseJsonLines<Rule>(await this.port.readText(this.rulesPath()))) {
       byId.set(rule.id, rule)
@@ -1031,12 +1166,14 @@ export class JsonlRepo implements Repo {
   }
 
   async deleteRule(id: string): Promise<void> {
+    await this.ensureRecovery()
     const remaining = (await this.listRules()).filter((rule) => rule.id !== id)
     await this.port.mkdirp(this.root)
     await this.writeAtomicText(this.rulesPath(), remaining.map((rule) => toJsonLine(rule)).join(''))
   }
 
   async listCategories(): Promise<Category[]> {
+    await this.ensureRecovery()
     const byId = new Map<string, Category>()
     for (const category of parseJsonLines<Category>(
       await this.port.readText(this.categoriesPath()),

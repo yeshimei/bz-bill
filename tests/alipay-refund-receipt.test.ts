@@ -11,8 +11,11 @@ import { describe, expect, it } from 'vitest'
 import { AlipayParser } from '../src/core/ingest/alipay'
 import { totalsOf } from '../src/core/ledger/stats'
 import { importBytes } from '../src/core/pipeline/index'
+import { commitDecisions } from '../src/core/pipeline/commit'
 import { rawToTxn } from '../src/core/pipeline/to-txn'
 import { entryFromTxn } from '../src/core/entry/from-txn'
+import { pairRefunds } from '../src/core/refund/pair'
+import { applyRefundPairs } from '../src/core/refund/apply'
 import { MemoryRepo } from '../src/core/store'
 
 const HEADER_2026 =
@@ -177,5 +180,51 @@ describe('支付宝 2026 退款回执', () => {
     expect(result.decisions).toHaveLength(1)
     expect(result.decisions[0]?.action).toBe('drop')
     expect(result.decisions[0]?.dropReason).toBe('refunded')
+  })
+
+  it('增量重导：父行已入库判 duplicate，新出现的退款回执照常入账并在写库后挂回原支出', async () => {
+    const repo = new MemoryRepo()
+    const opts = { parsers: [new AlipayParser()], now: () => '2026-11-28T00:00:00.000Z' }
+
+    // 第一次导入：只有消费行，确认入库
+    const first = await importBytes(
+      { fileName: '支付宝交易明细.csv', bytes: bytes([HEADER_2026, SPEND].join('\n')) },
+      repo,
+      opts,
+    )
+    await commitDecisions(
+      first.txns,
+      first.decisions.map((decision) => ({ ...decision, state: 'confirmed' as const })),
+      repo,
+    )
+    const parent = (await repo.listEntries())[0]!
+    expect(parent.flowType).toBe('expense')
+
+    // 平台后来补了一笔退款回执（沿用原单号加后缀）：整份账单重导，
+    // 父行这一轮必然判 duplicate，回执不能跟着被 drop，否则永久丢失。
+    const refundWithOrder = REFUND.replace(',T2,', ',T1_9_9,')
+    const second = await importBytes(
+      {
+        fileName: '支付宝交易明细-重导.csv',
+        bytes: bytes([HEADER_2026, SPEND, refundWithOrder].join('\n')),
+      },
+      repo,
+      opts,
+    )
+    expect(second.decisions[0]?.dropReason).toBe('duplicate')
+    expect(second.decisions[1]?.action).toBe('accept')
+
+    // 审核页提交后跑一次自动配对（main.pairRefundsNow 同一条路径）
+    await commitDecisions(
+      second.txns,
+      second.decisions.map((decision) => ({ ...decision, state: 'confirmed' as const })),
+      repo,
+    )
+    await applyRefundPairs(repo, pairRefunds(await repo.listEntries()))
+
+    const entries = await repo.listEntries()
+    const receipt = entries.find((item) => item.flowType === 'refund')!
+    expect(receipt.refundOf).toBe(parent.id)
+    expect(totalsOf(entries).netExpenseCents).toBe(0)
   })
 })

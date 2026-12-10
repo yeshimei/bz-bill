@@ -25,8 +25,25 @@ export interface ClearLedgerResult {
   entries: number
   /** 清掉的导入批次条数 */
   batches: number
+  /**
+   * 删除失败、仍留在盘上的附属文件（raw / pending / dropped）；全清干净时不给这个字段。
+   *
+   * 有值时说明「账本条数清零了，但账单原文 / 待审数据还有残留」，
+   * 上层不能只报「已清空」，要如实提示再清一次。
+   */
+  failedFiles?: string[]
   /** 附属数据逐项清理结果；未接清理端口时为 undefined */
   aux?: AuxReport
+}
+
+/** 仓库可选实现：取走并清零「删除失败」清单 */
+interface RemovalFailureSource {
+  takeRemovalFailures(): string[]
+}
+
+function takeRemovalFailures(repo: Repo): string[] {
+  const source = repo as Repo & Partial<RemovalFailureSource>
+  return typeof source.takeRemovalFailures === 'function' ? source.takeRemovalFailures() : []
 }
 
 /**
@@ -55,9 +72,12 @@ export async function clearLedger(
 ): Promise<ClearLedgerResult> {
   const entries = await repo.listEntries()
   const batches = await repo.listBatches()
+  // 删不掉的文件路径汇总：批次撤销、已忽略清理各收一次
+  const failedFiles: string[] = []
 
   for (const batch of batches) {
     await repo.removeBatch(batch.id)
+    failedFiles.push(...takeRemovalFailures(repo))
   }
 
   // 手动录入、截图识别这类没有批次的条目：整批删完还剩多少就删多少
@@ -71,6 +91,7 @@ export async function clearLedger(
   if (dropped.length > 0) {
     await repo.removeDropped(dropped.map((record) => record.id))
   }
+  failedFiles.push(...takeRemovalFailures(repo))
 
   // 批次早就不在、却还挂着的变更记录：没有删除接口，标成已忽略，
   // 否则下次导入时审核页会把它们当新的「待处理变更」再列出来
@@ -93,6 +114,7 @@ export async function clearLedger(
   return {
     entries: entries.length,
     batches: batches.length,
+    ...(failedFiles.length === 0 ? {} : { failedFiles }),
     ...(auxReport === undefined ? {} : { aux: auxReport }),
   }
 }

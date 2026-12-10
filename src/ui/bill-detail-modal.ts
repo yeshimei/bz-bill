@@ -14,15 +14,23 @@ import { Modal, Notice, type App } from 'obsidian'
 import { isImageAttachment } from '../core/attachments/paths'
 import { buildEntryPatch, parseTagText } from '../core/entry/edit'
 import type { EntryEditDraft } from '../core/entry/edit'
+import { displayCentsOf } from '../core/ledger/currency'
 import { centsToYuan } from '../core/normalize/money'
 import type { Account, Entry, FlowType } from '../core/model/types'
 import { categoryLabelOf, categoryPatch, type PickedCategory } from '../core/classify/category-tree'
 import type BzBillPlugin from '../main'
 import { t, type MsgKey } from '../i18n/strings'
 import { accountLabelOf } from '../i18n/labels'
-import { currencySymbol, currencyUnit } from '../core/ledger/currency'
 import { confirmAction } from './confirm-modal'
-import { flowName, formatCents, sourceName } from './format'
+import {
+  entryAmountEditPatch,
+  entryAmountPrefix,
+  entryAmountText,
+  entryCurrencyUnitText,
+  flowName,
+  formatCents,
+  sourceName,
+} from './format'
 import { button } from './kit'
 import { CategoryPickerModal } from './category-picker'
 import { notifySaved } from './saved-notify'
@@ -65,7 +73,8 @@ export class BillDetailModal extends Modal {
     const entry = this.entry
     const head = root.createDiv({ cls: 'bz-detail-head' })
     const amount = head.createDiv({ cls: 'bz-detail-amount' })
-    amount.appendText(`${currencySymbol()}${formatCents(entry.amountCents)}`)
+    // 外币按原币 + 币种代码显示，不能把 ¥ 印在美元金额前面
+    amount.appendText(entryAmountText(entry))
     const flow = head.createSpan({
       cls: `bz-detail-flow is-${entry.flowType}`,
       text: flowName(entry.flowType),
@@ -77,22 +86,19 @@ export class BillDetailModal extends Modal {
 
     const field = (label: string, hint?: string, full = false): HTMLElement => {
       const wrap = form.createDiv({ cls: 'bz-field' })
-      // 直接写 style：`setCssProps` 在这里落不到 grid-column 上（属性名不是自定义
-      // 变量），整行字段会退回半宽——「这一笔算」四段塞进 157px 就会压到备注上。
-      if (full) {
-        wrap.addClass('bz-field-full')
-        wrap.style.gridColumn = '1 / -1'
-      }
+      // 整行字段靠 .bz-field-full 横跨全列（setCssProps 落不到 grid-column 上）
+      if (full) wrap.addClass('bz-field-full')
       const headEl = wrap.createDiv({ cls: 'bz-field-head' })
       headEl.createSpan({ cls: 'bz-field-label', text: label })
       if (hint !== undefined) headEl.createSpan({ cls: 'bz-field-hint', text: hint })
       return wrap
     }
 
-    const amountInput = field(t('detail.field.amount', { cur: currencyUnit() })).createEl('input', {
+    const amountInput = field(t('detail.field.amount', { cur: entryCurrencyUnitText(entry) })).createEl('input', {
       cls: 'bz-input',
       type: 'text',
-      value: centsToYuan(entry.amountCents),
+      // 输入框按原币金额编辑；保存时 amountCents 与 originalAmountCents 一起写
+      value: centsToYuan(displayCentsOf(entry)),
     })
     amountInput.inputMode = 'decimal'
 
@@ -261,11 +267,18 @@ export class BillDetailModal extends Modal {
           return
         }
 
+        // 外币：输入的是原币金额，两个金额字段必须同步，否则展示与折算口径漂移
+        const patch = result.patch ?? {}
+        Object.assign(
+          patch,
+          entryAmountEditPatch(entry, patch.amountCents ?? displayCentsOf(entry)),
+        )
+
         save.disabled = true
         save.setText(t('detail.btn.saving'))
         void (async () => {
           try {
-            await this.plugin.repo.updateEntry(entry.id, result.patch ?? {})
+            await this.plugin.repo.updateEntry(entry.id, patch)
             new Notice(t('detail.notice.saved'))
             this.close()
             this.notify()
@@ -357,8 +370,8 @@ export class BillDetailModal extends Modal {
       title: t('confirm.delete.title'),
       body: t('detail.deleteConfirm', {
         merchant: this.entry.merchant || t('detail.noMerchantPlain'),
-        amount: formatCents(this.entry.amountCents),
-        cur: currencySymbol(),
+        amount: formatCents(displayCentsOf(this.entry)),
+        cur: entryAmountPrefix(this.entry),
       }),
       confirmLabel: t('common.delete'),
       danger: true,

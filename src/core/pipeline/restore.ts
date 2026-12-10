@@ -1,4 +1,4 @@
-import { commitDecisions } from '../pipeline/commit'
+import { commitDecisions } from './commit'
 import { entryFromTxn } from '../entry/from-txn'
 import type { Decision, DroppedRecord, Repo } from '../model/types'
 
@@ -24,7 +24,10 @@ function entryIdOf(txnId: string): string {
 }
 
 /**
- * 把已忽略的账恢复进账本（纯编排，无 IO 依赖，可测）。
+ * 把已忽略的账恢复进账本。
+ *
+ * 从 `core/review/` 搬到 `core/pipeline/`：这里通过 repo 读写账本，是 IO 编排，
+ * 而 AGENTS 硬约束 7 规定 review/ 不许有 IO。逻辑本身不变。
  *
  * 正常路径三步：预筛库里已有的 → 批量写库 → 按**实际入库的 entry id** 精确删
  * 已忽略。最后一步不能用「查得到 dedupKey 就算恢复」：批量恢复里两条同单号时，

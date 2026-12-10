@@ -8,11 +8,13 @@
 import { Modal } from 'obsidian'
 
 import { buildTxnPatch } from '../core/entry/edit'
+import { displayCentsOf } from '../core/ledger/currency'
 import type { Txn } from '../core/model/types'
 import { t } from '../i18n/strings'
-import { currencyUnit } from '../core/ledger/currency'
+import { centsToYuan } from '../core/normalize/money'
 import type BzBillPlugin from '../main'
 import { button } from './kit'
+import { entryAmountEditPatch, entryCurrencyUnitText } from './format'
 
 export class TxnEditModal extends Modal {
   private readonly plugin: BzBillPlugin
@@ -50,10 +52,11 @@ export class TxnEditModal extends Modal {
       return wrap
     }
 
-    const amountInput = field(t('detail.field.amount', { cur: currencyUnit() })).createEl('input', {
+    const amountInput = field(t('detail.field.amount', { cur: entryCurrencyUnitText(this.txn) })).createEl('input', {
       cls: 'bz-input',
       type: 'text',
-      value: (this.txn.amountCents / 100).toFixed(2),
+      // 审核阶段的交易同样可能是外币：按原币单位显示与编辑
+      value: centsToYuan(displayCentsOf(this.txn)),
     })
     amountInput.inputMode = 'decimal'
 
@@ -99,7 +102,14 @@ export class TxnEditModal extends Modal {
           return
         }
 
-        Object.assign(this.txn, result.patch)
+        // 外币录入的是原币金额：amountCents 与 originalAmountCents 同步写，
+        // 否则审核页显示的和最终入库/折算的会不是一个数
+        const patch = result.patch ?? {}
+        Object.assign(
+          patch,
+          entryAmountEditPatch(this.txn, patch.amountCents ?? displayCentsOf(this.txn)),
+        )
+        Object.assign(this.txn, patch)
         save.disabled = true
         this.close()
         this.onSaved()

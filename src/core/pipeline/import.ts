@@ -411,7 +411,11 @@ function keepPartialRefundExpenses(txns: Txn[], decisions: Decision[]): void {
  *
  * 0 元回执（先用后付 0 元单）不动钱，直接忽略，避免列表里出现 +0.00 的孤儿行。
  */
-function reconcileRefundReceipts(txns: Txn[], decisions: Decision[]): void {
+function reconcileRefundReceipts(
+  txns: Txn[],
+  decisions: Decision[],
+  matchedParents: ReadonlyMap<string, Entry>,
+): void {
   const expensesByAmount = new Map<number, number[]>()
   const expensesByOrder = new Map<string, number[]>()
   for (let index = 0; index < txns.length; index += 1) {
@@ -519,6 +523,15 @@ function reconcileRefundReceipts(txns: Txn[], decisions: Decision[]): void {
         auto: true,
       }
       continue
+    }
+
+    // 父行只是「库里已有」（增量重导时每轮都判 duplicate）：钱确实花过、
+    // 账也还在，回执不能跟着丢——丢了就再也找不回来，净支出永久虚高。
+    // 回执照常入账，提交写库后由 refund/pair 按订单号 / 金额挂回那笔支出。
+    if (expenseDecision.dropReason === 'duplicate') {
+      const parentTxn = txns[best]
+      const stored = parentTxn === undefined ? undefined : matchedParents.get(parentTxn.id)
+      if (stored !== undefined && stored.flowType === 'expense') continue
     }
 
     decisions[index] = {
@@ -871,8 +884,9 @@ export async function importRecords(
   keepPartialRefundExpenses(txns, decisions)
   // 成对退款在同一批里出现时，支出行不能删（见 reconcilePairedRefunds 注释）
   reconcilePairedRefunds(txns, decisions)
-  // 原支出在本批被删时，退款回执一并删除（同生共死，P1-5）
-  reconcileRefundReceipts(txns, decisions)
+  // 原支出在本批被删时，退款回执一并删除（同生共死，P1-5）；
+  // 父行只是「库里已有」时回执保留（增量重导 P0）
+  reconcileRefundReceipts(txns, decisions, matched)
 
   // 高可信往来直接定：账户划转 / 长尾 / 平台噪音 / 收款码 / 单边小额个人。
   //

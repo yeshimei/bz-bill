@@ -7,7 +7,7 @@
 
 import { customSourceName } from '../ingest/source-names'
 import { t, type MsgKey } from '../../i18n/strings'
-import { baseCentsOf } from '../ledger/currency'
+import { baseCentsOf, displayCentsOf, isForeignEntry, isUnconvertedEntry } from '../ledger/currency'
 import type { BuiltinSourceId, Entry, FlowType, SourceId } from '../model/types'
 
 const SOURCE_KEYS: Record<BuiltinSourceId, MsgKey> = {
@@ -47,23 +47,36 @@ export function formatNetCents(cents: number): string {
 }
 
 /**
- * Markdown 里的金额：支出带 `-`，收入/退款带 `+`，转账不带符号。
- * 金额为 0 时不加符号（避免 `-0.00`）。
+ * Markdown / CSV 里的明细金额。
+ *
+ * 本位币：支出带 `-`，收入/退款带 `+`，转账不带符号（金额为 0 时不加符号，
+ * 避免 `-0.00`）。外币：按**原币**金额写并带币种代码（`-50.00 USD`），
+ * 未填汇率、不进合计的再标「未折算」——否则明细按本位币符号读、合计又跳过它，
+ * 两个数字对不上。
  */
 export function entryAmount(entry: Entry): string {
+  if (isForeignEntry(entry)) {
+    const amount = formatCents(displayCentsOf(entry))
+    const signed = amount === '0.00' ? amount : `${signOf(entry)}${amount}`
+    const text = `${signed} ${entry.currency}`
+    return isUnconvertedEntry(entry) ? t('exp.amountUnconverted', { amount: text }) : text
+  }
+
   const amount = formatCents(entry.amountCents)
   if (entry.amountCents === 0) return amount
+  return `${signOf(entry)}${amount}`
+}
 
+/** 收支方向符号：支出 `-`、收入/退款 `+`、转账不带符号 */
+function signOf(entry: Entry): string {
   switch (entry.flowType) {
     case 'expense':
-      return `-${amount}`
+      return '-'
     case 'income':
     case 'refund':
-      return `+${amount}`
-    case 'transfer':
-      return amount
+      return '+'
     default:
-      return amount
+      return ''
   }
 }
 

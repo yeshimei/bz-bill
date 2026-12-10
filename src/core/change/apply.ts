@@ -1,4 +1,6 @@
 import { isRefundedStatus } from '../normalize/flow'
+import { fitsRefundQuota } from '../refund/attach'
+import { refundedAmountOfStatus } from '../refund/pair'
 
 import type { ChangeRecord, Entry, Repo } from '../model/types'
 
@@ -69,7 +71,11 @@ export async function applyChanges(
       const siblings = await repo.listEntries()
       const existingRefunds = siblings.filter((item) => item.refundOf === entry.id)
       const reversedCents = existingRefunds.reduce((sum, item) => sum + item.amountCents, 0)
-      const targetCents = afterAmount ?? entry.amountCents
+      // 部分退款要把「退了多少」算准：微信把退款额写在原单状态里
+      // （已退款(¥2.00)），after.amountCents 仍是原单全额，直接拿来冲销
+      // 会把只退 2.00 的单按 18.97 全额冲掉。状态里写了金额就以它为准。
+      const declaredRefund = refundedAmountOfStatus(afterStatus ?? '')
+      const targetCents = declaredRefund ?? afterAmount ?? entry.amountCents
       const gapCents = targetCents - reversedCents
 
       if (gapCents <= 0) {
@@ -78,9 +84,19 @@ export async function applyChanges(
         continue
       }
 
+      // 写库前复核额度：changes.jsonl 是磁盘明文，可能被改坏，
+      // 冲销合计超过原额会算出负的净支出。超了就不写，留给用户/下一版处理。
+      if (!fitsRefundQuota(entry, reversedCents, gapCents)) {
+        skipped += 1
+        continue
+      }
+
       const refund: Entry = {
         ...entry,
         id: `e_refund_${change.id}_${existingRefunds.length + 1}`,
+        // 冲销是这次变更造出来的账，归到变更所在的批次：
+        // 沿用原支出的 batchId 时，撤销这次的导入批次删不到它（P1）。
+        batchId: change.batchId,
         date: afterDate ?? entry.date,
         occurredAt: afterOccurredAt ?? entry.occurredAt,
         amountCents: gapCents,

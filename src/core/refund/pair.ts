@@ -31,8 +31,11 @@
 import type { Entry } from '../model/types'
 import { fitsRefundQuota } from './attach'
 
-/** 配对通道：order = 单号一致，status = 状态金额一致，fuzzy = 商户 / 金额 / 时间推断 */
-export type RefundChannel = 'order' | 'status' | 'fuzzy'
+/**
+ * 配对通道：order = 单号一致，status = 状态金额一致，fuzzy = 商户 / 金额 / 时间推断，
+ * orphan = refundOf 指向的支出已经不存在（不是可写库的配对，只用于待挂载判定）。
+ */
+export type RefundChannel = 'order' | 'status' | 'fuzzy' | 'orphan'
 
 export interface RefundPair {
   refundId: string
@@ -41,6 +44,14 @@ export interface RefundPair {
   /** 1 表示金额完全相等，越小越不像 */
   score: number
   via: RefundChannel
+  /**
+   * `via === 'orphan'` 时为 true：`refundOf` 指向的支出已被删除。
+   *
+   * 这不是一条能写库的配对（applyRefundPairs 会跳过），只是把「父行没了」
+   * 这件事带给下游：账单页据此把退款并入「待挂载」，否则它既不给挂接入口
+   * （refundOf 非空被当成手动挂接），又被列表过滤掉，等于不可见。
+   */
+  orphan?: boolean
 }
 
 export interface RefundPairOptions {
@@ -166,11 +177,31 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
 
   const pairedRefundIds = new Set<string>()
 
+  // 父行已被删除（或指向的不是支出）：报一条 orphan 记录供 UI 并入待挂载。
+  // 这类退款不能按商户 / 金额重新猜一笔支出挂上去——那不是它冲的账。
+  for (const entry of entries) {
+    if (entry.flowType !== 'refund') continue
+    const target = entry.refundOf ?? ''
+    if (target === '' || expenseById.has(target)) continue
+    pairs.push({
+      refundId: entry.id,
+      expenseId: target,
+      amountCents: entry.amountCents,
+      score: 0,
+      via: 'orphan',
+      orphan: true,
+    })
+  }
+
   /** 给一笔退款找原支出并落位；`exactOnly` 时只收整额（或单号认定） */
   const attach = (refund: Entry, exactOnly: boolean): void => {
     if (refund.flowType !== 'refund') return
     if (pairedRefundIds.has(refund.id)) return
     if (skipLinked && refund.refundOf !== undefined && refund.refundOf !== '') return
+    // 孤儿退款不参与自动配对：父行已删，按商户 / 金额猜出来的「原账」是错的
+    if (refund.refundOf !== undefined && refund.refundOf !== '' && !expenseById.has(refund.refundOf)) {
+      return
+    }
     // 手工录入不自动挂：交给用户在弹窗里手动选原账单
     if (refund.sourceRef.source === 'manual') return
 

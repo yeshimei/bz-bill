@@ -431,7 +431,10 @@ export default class BzBillPlugin extends Plugin {
       afterPersist: async () => {
         await flattenStoreDir(this.app.vault.adapter, next)
         this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
-        this.categoryCache = null
+        // 待审队列与自定义分类都还留在旧容器的内存里：不重载的话，审核页会把
+        // 旧容器的待审交易写进新账本，分类下拉也还是旧的自定义分类。
+        this.pendingImports = await this.restoreImports()
+        await this.loadCustomCategories()
       },
     })
     if (!result.ok) {
@@ -683,7 +686,13 @@ export default class BzBillPlugin extends Plugin {
       chatSessions: this.chatSessionsPath(),
       attachments: this.attachmentDir(),
     })
-    return clearLedger(this.repo, cleaner)
+    const result = await clearLedger(this.repo, cleaner)
+    // 账单原文 / 待审数据 / 已忽略记录没删掉时不能只报「已清空」：
+    // 这些文件里有金额、商户、单号，留在盘上会跟着云同步。
+    if (result.failedFiles !== undefined && result.failedFiles.length > 0) {
+      new Notice(t('detail.notice.deleteFail', { reason: result.failedFiles.join(', ') }), 12000)
+    }
+    return result
   }
 
   /** 读回待审核批次；兼容旧版单对象格式 */

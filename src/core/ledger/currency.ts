@@ -93,7 +93,60 @@ export function baseCentsOf(entry: {
 }): number | null {
   if (entry.currency === undefined || entry.currency === '') return entry.amountCents
   if (entry.currency === current) return entry.amountCents
-  const rate = entry.fxRate
+  const ppm = rateToPpm(entry.fxRate)
+  if (ppm === null) return null
+  // 金额一律整数分（硬约束 3）：汇率先转成 ppm 整数，再做整数乘除与 half-up。
+  // 直接 `amountCents * rate` 会踩浮点误差，100 分 × 1.005 会被算成 100.4999…
+  // 而不是 100.5。真实账单的金额远小于 2^53 / 1e6，整数乘积不会丢精度。
+  return divHalfUp(entry.amountCents * ppm, RATE_PPM)
+}
+
+/** 汇率换算精度：1 ppm = 百万分之一。把汇率转成整数后，折算全程整数乘除 */
+const RATE_PPM = 1_000_000
+
+/** 汇率 → 正整数 ppm；0 / 负数 / 非有限值返回 null（调用方按「没汇率」处理） */
+function rateToPpm(rate: number | undefined): number | null {
   if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) return null
-  return Math.round(entry.amountCents * rate)
+  const ppm = Math.round(rate * RATE_PPM)
+  return ppm > 0 ? ppm : null
+}
+
+/**
+ * 这笔账是不是「原币」账：标了币种且与当前本位币不同。
+ *
+ * 逐条展示（详情、账单列表、导出明细）要按原币写，不能拿本位币符号
+ * 往原币金额上套；汇总才走 `baseCentsOf`。
+ */
+export function isForeignEntry(entry: { currency?: string }): boolean {
+  return entry.currency !== undefined && entry.currency !== '' && entry.currency !== current
+}
+
+/** 外币且没有可用汇率：汇总会跳过它，明细里必须标「未折算」，否则明细相加对不上合计 */
+export function isUnconvertedEntry(entry: { currency?: string; fxRate?: number }): boolean {
+  return isForeignEntry(entry) && rateToPpm(entry.fxRate) === null
+}
+
+/**
+ * 单条账目「按原币展示 / 编辑」时该用的金额（分）。
+ *
+ * 外币取 `originalAmountCents`；老数据或没存原币的取 `amountCents`
+ * （导入时外币就是原样写在 amountCents 里的，见 `to-txn`）。
+ * 只用于逐条展示与编辑回写，聚合一律走 `baseCentsOf`。
+ */
+export function displayCentsOf(entry: {
+  amountCents: number
+  currency?: string
+  originalAmountCents?: number
+}): number {
+  if (!isForeignEntry(entry)) return entry.amountCents
+  return entry.originalAmountCents ?? entry.amountCents
+}
+
+/** 整数除法，余数过半就进位（half-up）；负数按绝对值进位后补符号 */
+function divHalfUp(numerator: number, denominator: number): number {
+  const negative = numerator < 0
+  const abs = negative ? -numerator : numerator
+  let quotient = Math.floor(abs / denominator)
+  if ((abs % denominator) * 2 >= denominator) quotient += 1
+  return negative ? -quotient : quotient
 }

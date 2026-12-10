@@ -208,4 +208,14 @@ describe('lineModel · 日期与金额', () => {
     const line = lineModel({ ...base, txn: txn(), decision: decision() })
     expect(line.amountText.startsWith('+')).toBe(false)
   })
+
+  it('外币行按原币 + 币种代码显示，不冒充人民币', () => {
+    const line = lineModel({
+      ...base,
+      txn: txn({ amountCents: 5000, currency: 'USD', originalAmountCents: 5000 }),
+      decision: decision(),
+    })
+
+    expect(line.amountText).toBe('-USD 50.00')
+  })
 })

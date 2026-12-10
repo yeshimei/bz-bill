@@ -9,11 +9,11 @@
  */
 
 import { t } from '../../i18n/strings'
-import { currencyUnit } from '../ledger/currency'
+import { currencyUnit, isForeignEntry, isUnconvertedEntry } from '../ledger/currency'
 import { netExpenseOf, summarizeEntries } from '../insight'
 import { centsToYuan } from '../normalize/money'
 
-import { escapeMarkdownCell } from './format'
+import { entryAmount, escapeMarkdownCell } from './format'
 import type { Entry } from '../model/types'
 
 export interface MonthlyReportOptions {
@@ -141,15 +141,20 @@ export function toMonthlyReport(
     for (const entry of inMonth.slice(0, detailLimit)) {
       const name = categoryName(entry.subCategoryId ?? entry.categoryId)
       const sign = entry.flowType === 'income' || entry.flowType === 'refund' ? '+' : '-'
+      // 外币逐条按原币 + 币种代码写；本位币保持原来的「12.34 元」口径
+      const amount = isForeignEntry(entry)
+        ? entryAmount(entry)
+        : `${sign}${amountText(entry.amountCents)}`
       lines.push(
         `| ${entry.date} | ${escapeMarkdownCell(party(entry.merchant))} | ${escapeMarkdownCell(
           name,
-        )} | ${sign}${amountText(entry.amountCents)} |`,
+        )} | ${amount} |`,
       )
     }
     if (inMonth.length > detailLimit) {
       lines.push('', `> ${t('exp.report.detailLimit', { n: detailLimit, total: inMonth.length })}`)
     }
+    if (inMonth.some(isUnconvertedEntry)) lines.push('', `> ${t('exp.foreignNote')}`)
     lines.push('')
   }
 

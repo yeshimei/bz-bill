@@ -59,6 +59,20 @@ describe('baseCentsOf', () => {
     expect(baseCentsOf({ amountCents: 1234, currency: 'USD', fxRate: 7.2 })).toBe(8885)
   })
 
+  it('整数分口径：汇率转 ppm 后整数乘除 + half-up，不被浮点误差带偏', () => {
+    // 1.005 × 100 分 = 100.5 → half-up = 101 分。
+    // 直接算 100 * 1.005 得 100.49999999999999，Math.round 会错成 100。
+    expect(baseCentsOf({ amountCents: 100, currency: 'USD', fxRate: 1.005 })).toBe(101)
+    // 边界：2.5 分也按 half-up 进到 3 分（不许银行家舍入）
+    expect(baseCentsOf({ amountCents: 5, currency: 'USD', fxRate: 0.5 })).toBe(3)
+  })
+
+  it('汇率不合法（0 / 负 / 非有限）一律 null', () => {
+    for (const fxRate of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(baseCentsOf({ amountCents: 1234, currency: 'USD', fxRate })).toBeNull()
+    }
+  })
+
   it('切了本位币后，原来的外币变成可汇总', () => {
     setCurrency('USD')
     expect(baseCentsOf({ amountCents: 1234, currency: 'USD' })).toBe(1234)

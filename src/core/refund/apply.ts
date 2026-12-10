@@ -52,6 +52,8 @@ export async function applyRefundPairsWithReport(
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
 
   for (const pair of pairs) {
+    // orphan 不是可写库的配对：只用于账单页的待挂载判定
+    if (pair.orphan === true) continue
     const current = await repo.getEntry(pair.refundId)
     if (current === null) {
       rejected.push({

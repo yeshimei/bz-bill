@@ -48,9 +48,13 @@ function regexOf(pattern: string): RegExp | null {
 
 function scopeMatches(scope: RuleScope, txn: Txn, text: string): boolean {
   switch (scope.type) {
-    // merchantKey 已归一化为小写，规则值同样小写后比较
-    case 'merchant':
-      return txn.merchantKey.toLowerCase().includes(scope.value.toLowerCase())
+    // merchantKey 已归一化为小写，规则值同样小写后比较。
+    // 这里必须精确相等：用 includes 做子串匹配时，「张三」规则会把「张三丰」
+    // 也一起命中，同优先级的规则又按 sha1 id 排序，命中结果不可预期。
+    case 'merchant': {
+      const value = scope.value.toLowerCase()
+      return value !== '' && txn.merchantKey.toLowerCase() === value
+    }
 
     case 'keyword':
       return text.includes(scope.value)

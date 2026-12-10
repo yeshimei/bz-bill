@@ -91,4 +91,50 @@ describe('toMonthlyReport', () => {
     expect(md).toContain('退回来 30.00')
     expect(md).not.toContain('| 净支出 | 30.00')
   })
+
+  it('外币明细按原币 + 币种代码写，未折算的标出来且不进合计', () => {
+    const md = toMonthlyReport(
+      [
+        entry({ id: 'e1' }),
+        entry({
+          id: 'u1',
+          amountCents: 5_000,
+          currency: 'USD',
+          originalAmountCents: 5_000,
+          merchant: 'Blue Bottle',
+        }),
+      ],
+      '2026-11',
+    )
+
+    // 本位币明细仍是「元」
+    expect(md).toContain('-18.00 元')
+    // 外币没有汇率：原币 + 代码，并注明未折算
+    expect(md).toContain('-50.00 USD（未折算）')
+    expect(md).toContain('外币未折算')
+    // 合计只算本位币
+    expect(md).toContain('18.00 元')
+  })
+
+  it('有汇率的外币明细按原币写，合计按折算后的本位币', () => {
+    const md = toMonthlyReport(
+      [
+        entry({ id: 'e1' }),
+        entry({
+          id: 'u1',
+          amountCents: 5_000,
+          currency: 'USD',
+          originalAmountCents: 5_000,
+          fxRate: 7.2,
+          merchant: 'Blue Bottle',
+        }),
+      ],
+      '2026-11',
+    )
+
+    expect(md).toContain('-50.00 USD')
+    expect(md).not.toContain('-50.00 USD（未折算）')
+    // 18 + 50 × 7.2 = 378
+    expect(md).toContain('378.00 元')
+  })
 })

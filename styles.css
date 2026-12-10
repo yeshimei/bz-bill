@@ -2321,6 +2321,10 @@ button.bz-btn:active {
   min-width: 0;
 }
 
+.bz-field-full {
+  grid-column: 1 / -1;
+}
+
 .bz-field-head {
   display: flex;
   align-items: baseline;

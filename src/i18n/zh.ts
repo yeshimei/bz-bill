@@ -1574,6 +1574,8 @@ export const ZH = {
   'exp.md.lineIncome': '- 收入合计：{amount}',
   'exp.md.lineRefund': '- 退款合计：{amount}',
   'exp.md.lineNet': '- 净支出：{amount}',
+  'exp.amountUnconverted': '{amount}（未折算）',
+  'exp.foreignNote': '外币未折算的账目按原币列在明细里，不计入合计。',
   'exp.md.refundTag': '{category}（退款）',
   'exp.md.transferTag': '{source}（转账）',
   'exp.report.title': '{month} 账单报告',
@@ -1876,4 +1878,3 @@ export const ZH = {
 
 /** 全部可用文案 key。英文包必须逐条覆盖，漏一条 `tsc` 报错。 */
 export type MsgKey = keyof typeof ZH
-

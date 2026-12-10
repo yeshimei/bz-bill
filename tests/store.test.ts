@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -14,6 +14,7 @@ import type {
   Txn,
 } from '../src/core/model/types'
 import { JsonlRepo, MemoryRepo } from '../src/core/store/index'
+import { clearLedger } from '../src/core/store/clear-ledger'
 import { NodeFilePort } from './helpers/node-file-port'
 
 // ============================================================
@@ -824,6 +825,99 @@ describe('JsonlRepo 原子写 .bak 兜底', () => {
 })
 
 // ============================================================
+// 跨进程原子写残留恢复（P0）
+//
+// `.bak` 只在 writeAtomicText 这次调用里有用：两个 rename 之间进程被杀
+// （Obsidian 被强关、手机被系统回收），主分片就只剩一份 `.bak`。旧实现
+// 重启后不会去读它——整月账目读不出来，下次写入还会另建新片把旧账盖掉。
+// 这里断言的是「重启后」（新 JsonlRepo 实例）的行为，不是调用内回退。
+// ============================================================
+
+describe('JsonlRepo 重启后恢复原子写残留', () => {
+  async function exists(path: string): Promise<boolean> {
+    try {
+      await access(path)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  it('两个 rename 之间被杀：主分片只剩 .bak，重启后账目读得回来并继续可写', async () => {
+    const { root, repo } = await makeJsonlRepoAt()
+    const entry = makeEntry({ date: '2026-03-15', note: '被杀前那一笔' })
+    await repo.appendEntries([entry])
+
+    const shard = join(root, 'txns', '2026-03.jsonl')
+    // 模拟：正片已挪成 .bak，.tmp 还没来得及换名
+    await rename(shard, `${shard}.bak`)
+    expect(await exists(shard)).toBe(false)
+
+    const reopened = new JsonlRepo(root, new NodeFilePort())
+
+    expect(ids(await reopened.listEntries())).toEqual([entry.id])
+    expect(await exists(`${shard}.bak`)).toBe(false)
+
+    // 恢复后继续写：新账追加在恢复出来的分片上，不能另建新片挤掉旧账
+    const next = makeEntry({ date: '2026-03-16' })
+    await reopened.appendEntries([next])
+    expect(ids(await reopened.listEntries())).toEqual([entry.id, next.id])
+  })
+
+  it('主分片还在：孤儿 .bak 与 .tmp 重启后清掉，不能拿旧备份盖掉新内容', async () => {
+    const { root, repo } = await makeJsonlRepoAt()
+    const entry = makeEntry({ date: '2026-03-15' })
+    await repo.appendEntries([entry])
+
+    const shard = join(root, 'txns', '2026-03.jsonl')
+    await writeFile(`${shard}.bak`, '旧备份不该赢\n', 'utf8')
+    await writeFile(`${shard}.tmp`, '半截新片\n', 'utf8')
+
+    const reopened = new JsonlRepo(root, new NodeFilePort())
+
+    expect(ids(await reopened.listEntries())).toEqual([entry.id])
+    expect(await exists(`${shard}.bak`)).toBe(false)
+    expect(await exists(`${shard}.tmp`)).toBe(false)
+    const text = await readFile(shard, 'utf8')
+    expect(text).toContain(entry.id)
+    expect(text).not.toContain('旧备份不该赢')
+  })
+
+  it('批次文件的 .bak 同样换回主文件（不只 txns 分片）', async () => {
+    const { root, repo } = await makeJsonlRepoAt()
+    const batch = makeBatch({ id: 'batch-crash' })
+    await repo.putBatch(batch)
+
+    const path = join(root, 'batches.jsonl')
+    await rename(path, `${path}.bak`)
+
+    const reopened = new JsonlRepo(root, new NodeFilePort())
+
+    expect(await reopened.listBatches()).toEqual([batch])
+    expect(await exists(`${path}.bak`)).toBe(false)
+  })
+
+  it('恢复动作自己失败时读路径不崩：返回能读到的部分，.bak 留着下次再试', async () => {
+    class FailingRenamePort extends NodeFilePort {
+      override async rename(): Promise<void> {
+        throw new Error('rename 失败')
+      }
+    }
+
+    const { root, repo } = await makeJsonlRepoAt()
+    const entry = makeEntry({ date: '2026-03-15' })
+    await repo.appendEntries([entry])
+    const shard = join(root, 'txns', '2026-03.jsonl')
+    await rename(shard, `${shard}.bak`)
+
+    const reopened = new JsonlRepo(root, new FailingRenamePort())
+
+    await expect(reopened.listEntries()).resolves.toEqual([])
+    expect(await exists(`${shard}.bak`)).toBe(true)
+  })
+})
+
+// ============================================================
 // 逐笔查库不重读整月分片（P2-30）
 // ============================================================
 
@@ -863,5 +957,81 @@ describe('JsonlRepo 分片条目缓存', () => {
       .filter(([p]) => p.endsWith('2026-03.jsonl'))
       .reduce((sum, [, n]) => sum + n, 0)
     expect(shardReads).toBe(1)
+  })
+})
+
+// ============================================================
+// 删除失败不能报成成功（P1）
+//
+// 「清空全部账单」「撤销本批」都要删 raw / pending / dropped 里的账单原文与
+// 待审数据。适配器删除失败（文件被占用、权限不足）时旧实现吞成成功，界面报
+// 「已撤销 / 已清空」，含金额、商户、单号的原文却还留在盘上。现在删除后用
+// exists 复核，失败带进 clearLedger 的返回值，由上层如实提示。
+// ============================================================
+
+describe('撤销 / 清空时删除失败不谎报成功', () => {
+  class SilentSkipPort extends NodeFilePort {
+    readonly stuck = new Set<string>()
+
+    /** 模拟适配器把删除失败吞掉：不删、也不抛错 */
+    override async remove(path: string): Promise<void> {
+      if ([...this.stuck].some((suffix) => path.endsWith(suffix))) return
+      await super.remove(path)
+    }
+  }
+
+  async function setupBatch(): Promise<{
+    root: string
+    repo: JsonlRepo
+    port: SilentSkipPort
+  }> {
+    const base = await getTmpBase()
+    tmpCase += 1
+    const root = join(base, `removal-${tmpCase}`)
+    await mkdir(root, { recursive: true })
+    const port = new SilentSkipPort()
+    const repo = new JsonlRepo(root, port)
+    await repo.putBatch(makeBatch({ id: 'batch-stuck' }))
+    await repo.putRawRecords([makeRaw('batch-stuck', 1)])
+    await repo.putTxns([makeTxn({ batchId: 'batch-stuck' })])
+    return { root, repo, port }
+  }
+
+  it('raw 文件删不掉时记入失败清单，文件确实还在，批次本身照常撤销', async () => {
+    const { root, repo, port } = await setupBatch()
+    port.stuck.add('raw/batch-stuck.jsonl')
+
+    await repo.removeBatch('batch-stuck')
+
+    expect(await repo.getRawRecords('batch-stuck')).toHaveLength(1)
+    await expect(access(join(root, 'raw', 'batch-stuck.jsonl'))).resolves.toBeUndefined()
+    const failures = repo.takeRemovalFailures()
+    expect(failures.some((path) => path.endsWith('raw/batch-stuck.jsonl'))).toBe(true)
+    // take 之后清零，不会把上一次的失败重复报给下一次操作
+    expect(repo.takeRemovalFailures()).toEqual([])
+    // 账目与批次记录照常删干净，撤销不能因为附属文件删不掉就整批回滚
+    expect(await repo.listEntries()).toEqual([])
+    expect(await repo.listBatches()).toEqual([])
+  })
+
+  it('clearLedger：真清干净时结果里没有 failedFiles 字段', async () => {
+    const { repo } = await setupBatch()
+    const result = await clearLedger(repo)
+    expect(result.failedFiles).toBeUndefined()
+    expect(result.entries).toBe(0)
+    expect(result.batches).toBe(1)
+  })
+
+  it('clearLedger：附属文件删不掉时把失败路径汇总进结果，不谎报已清空', async () => {
+    const { repo, port } = await setupBatch()
+    port.stuck.add('raw/batch-stuck.jsonl')
+    port.stuck.add('pending/batch-stuck.jsonl')
+
+    const result = await clearLedger(repo)
+
+    expect(result.failedFiles).toBeDefined()
+    const failed = result.failedFiles ?? []
+    expect(failed.some((path) => path.endsWith('raw/batch-stuck.jsonl'))).toBe(true)
+    expect(failed.some((path) => path.endsWith('pending/batch-stuck.jsonl'))).toBe(true)
   })
 })

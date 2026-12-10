@@ -105,9 +105,28 @@ describe('matchRule', () => {
     expect(matchRule(txn(), [a, b])).toBe(a)
   })
 
-  it('merchant：merchantKey 包含 value（小写比较）', () => {
+  it('merchant：与 merchantKey 精确相等（小写比较），不做子串匹配', () => {
     const r = rule({ type: 'merchant', value: 'STARBUCKS' })
-    expect(matchRule(txn({ merchant: '星巴克咖啡', merchantKey: 'starbucks coffee' }), [r])).toBe(r)
+    expect(matchRule(txn({ merchant: '星巴克咖啡', merchantKey: 'starbucks' }), [r])).toBe(r)
+    // 「张三」规则不能命中「张三丰」：子串匹配会把同前缀的商户全部误伤
+    expect(
+      matchRule(txn({ merchant: '星巴克咖啡', merchantKey: 'starbucks coffee' }), [r]),
+    ).toBeNull()
+  })
+
+  it('商户规则精确匹配：「张三」不误命中「张三丰」，同优先级命中确定', () => {
+    const zhang = rule({ type: 'merchant', value: '张三' }, { id: 'rule_zhang' })
+    const zhangfeng = rule(
+      { type: 'merchant', value: '张三丰' },
+      { id: 'rule_zhangfeng', categoryId: 'cat_social' },
+    )
+    const t = txn({ merchant: '张三丰', merchantKey: '张三丰' })
+
+    // 只挂了「张三」时，「张三丰」不能被顺手带走
+    expect(matchRule(t, [zhang])).toBeNull()
+    // 两条都在时只命中完全相等的那条，与数组顺序 / sha1 id 排序无关
+    expect(matchRule(t, [zhang, zhangfeng])).toBe(zhangfeng)
+    expect(matchRule(t, [zhangfeng, zhang])).toBe(zhangfeng)
   })
 
   it('merchant：只看 merchantKey，不看 merchant 原文', () => {

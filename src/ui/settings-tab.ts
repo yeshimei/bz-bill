@@ -145,7 +145,7 @@ function toggleFoldHead(head: HTMLElement): void {
 
 /** 组内可数的设置行 */
 function countGroupRows(pad: HTMLElement): number {
-  return pad.querySelectorAll('.setting-item').length
+  return pad.findAll('.setting-item').length
 }
 
 /** 组头摘要（收起时也看得见的当前值） */
@@ -159,7 +159,7 @@ function setGroupSummary(page: HTMLElement, id: string, text: string): void {
 
 /** 回填每组项数（异步渲染完的组也能数准；固定计数的组跳过） */
 function refreshGroupCounts(page: HTMLElement): void {
-  page.querySelectorAll<HTMLElement>('.bzs-setgrp[data-group-id]').forEach((grp) => {
+  page.findAll('.bzs-setgrp[data-group-id]').forEach((grp) => {
     if (grp.hasAttribute('data-fixed-count')) return
     const pad = grp.querySelector<HTMLElement>('.bzs-foldpad')
     const num = grp.querySelector<HTMLElement>('.bzs-foldnum')
@@ -343,7 +343,7 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
     .setName(t('settings.keepRaw.name'))
     .setDesc(t('settings.keepRaw.desc'))
   const keepRawNote = keepRawSetting.settingEl.createDiv({ cls: 'bz-set-note' })
-  keepRawNote.style.display = 'none'
+  keepRawNote.addClass('bz-hidden')
   keepRawSetting.addText((text) => {
     text.inputEl.type = 'number'
     text.inputEl.min = '0'
@@ -355,13 +355,13 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         const parsed = resolveKeepRawDays(value, plugin.settings.keepRawDays)
         if (!parsed.ok) {
           keepRawNote.setText(t('settings.keepRaw.invalid'))
-          keepRawNote.style.display = ''
+          keepRawNote.removeClass('bz-hidden')
           // 非法输入回退到当前已存值，不把坏值静默改写成默认 90
           text.inputEl.value = String(plugin.settings.keepRawDays)
           return
         }
         keepRawNote.setText('')
-        keepRawNote.style.display = 'none'
+        keepRawNote.addClass('bz-hidden')
         plugin.settings.keepRawDays = parsed.value
         await plugin.saveSettings()
       })
@@ -644,7 +644,7 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
   })
   rules.createDiv({ cls: 'bz-set-note', text: t('settings.rules.note') })
   void renderRules(rules, container, plugin).then(() => {
-    const n = rules.querySelectorAll('.setting-item').length
+    const n = rules.findAll('.setting-item').length
     setGroupSummary(page, 'rules', t('settings.fold.sum.items', { n: String(n) }))
     const num = page.querySelector<HTMLElement>('#bz-set-rules .bzs-foldnum')
     if (num) num.textContent = String(n)

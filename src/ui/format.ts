@@ -1,5 +1,6 @@
 import { customSourceName } from '../core/ingest/source-names'
 import { netExpenseOf, type NetExpense } from '../core/insight'
+import { currencySymbol, currencyUnit, displayCentsOf, isForeignEntry } from '../core/ledger/currency'
 import type { BuiltinSourceId, DropReason, FlowType, SourceId } from '../core/model/types'
 import { localeTag, t, type MsgKey } from '../i18n/strings'
 
@@ -11,6 +12,62 @@ export function formatCents(cents: number, negative = false): string {
     maximumFractionDigits: 2,
   })
   return negative ? `-${text}` : text
+}
+
+/** 逐条账目展示 / 编辑金额只需要这几个字段：Entry 与 Txn 都能传 */
+export interface AmountFields {
+  amountCents: number
+  flowType: FlowType
+  currency?: string
+  originalAmountCents?: number
+}
+
+/**
+ * 单条账目的金额前缀。
+ *
+ * 本位币沿用符号（`¥`、`$`…）；外币用「币种代码 + 空格」（`USD `），
+ * 因为 `$` 同时对应好几种货币，只写符号会让人以为账本是美元。
+ * 展示与「删除确认」这类拼字符串的地方共用，保证同一口径。
+ */
+export function entryAmountPrefix(entry: AmountFields): string {
+  return isForeignEntry(entry) ? `${entry.currency} ` : currencySymbol()
+}
+
+/** 单条账目金额文本（不带方向符号）：`¥12.34` / `USD 12.34` */
+export function entryAmountText(entry: AmountFields): string {
+  return `${entryAmountPrefix(entry)}${formatCents(displayCentsOf(entry))}`
+}
+
+/** 单条账目金额文本（收支方向符号 + 币种）：`-¥12.34` / `+USD 12.34` */
+export function entrySignedAmountText(entry: AmountFields): string {
+  const sign =
+    entry.flowType === 'expense'
+      ? '-'
+      : entry.flowType === 'income' || entry.flowType === 'refund'
+        ? '+'
+        : ''
+  return `${sign}${entryAmountText(entry)}`
+}
+
+/** 金额输入框旁边那行「金额（{单位}）」的单位：外币写它的币种，本位币走账本币种 */
+export function entryCurrencyUnitText(entry: AmountFields): string {
+  return isForeignEntry(entry) ? currencyUnit(entry.currency) : currencyUnit()
+}
+
+/**
+ * 编辑金额保存时的补丁。
+ *
+ * 外币条目的输入框按原币单位显示，保存时 `amountCents` 与 `originalAmountCents`
+ * 必须同步成同一个原币分，否则显示按 originalAmountCents 走、汇总按 amountCents
+ * 走，改一次金额账就漂了。本位币条目只写 amountCents。
+ */
+export function entryAmountEditPatch(
+  entry: AmountFields,
+  amountCents: number,
+): { amountCents: number; originalAmountCents?: number } {
+  return isForeignEntry(entry)
+    ? { amountCents, originalAmountCents: amountCents }
+    : { amountCents }
 }
 
 /** 带符号的金额，用于列表展示 */

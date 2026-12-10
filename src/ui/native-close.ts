@@ -26,7 +26,7 @@ function strip(host: HTMLElement): void {
   for (const sel of CLOSE_SELECTORS) {
     for (const scope of [host, container, document.body]) {
       if (!scope) continue
-      scope.querySelectorAll(sel).forEach((el) => {
+      scope.findAll(sel).forEach((el) => {
         /* 自绘按钮带插件自己的 class，不能误删 */
         if (el.classList.contains('bz-rw-close') || el.classList.contains('bz-chgn-close')) return
         /* 只清 bill 弹窗所在容器里的，不动别的插件弹窗 */

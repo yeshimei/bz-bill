@@ -105,6 +105,23 @@ describe('pairRefunds', () => {
     expect(pairs).toEqual([])
   })
 
+  it('refundOf 指向的支出已删除 → 报 orphan 记录，且不按金额猜配到别的支出', () => {
+    const pairs = pairRefunds([
+      // 另一笔同额同商户的支出：没有 orphan 标记时会被「金额最接近」猜配
+      entry('e9', { amountCents: 10000 }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        amountCents: 10000,
+        refundOf: 'ghost',
+      }),
+    ])
+
+    expect(pairs).toEqual([
+      { refundId: 'r1', expenseId: 'ghost', amountCents: 10000, score: 0, via: 'orphan', orphan: true },
+    ])
+  })
+
   it('skipLinked:false 时，已挂上且规则仍配到同一笔的退款保留在结果里（供自动 / 手动反推）', () => {
     const pairs = pairRefunds(
       [entry('e1'), entry('r1', { flowType: 'refund', direction: 'in', refundOf: 'e1' })],

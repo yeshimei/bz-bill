@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { restoreDroppedRecords } from '../src/core/review/restore'
+import { restoreDroppedRecords } from '../src/core/pipeline/restore'
 import { MemoryRepo } from '../src/core/store/index'
 import type { Decision, DroppedRecord, Txn } from '../src/core/model/types'
 

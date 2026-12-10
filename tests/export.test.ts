@@ -484,4 +484,42 @@ describe('多币种合计', () => {
     expect(subtotalOf(content, '退款合计')).toBe('92.00')
     expect(subtotalOf(content, '净支出')).toBe('396.00')
   })
+
+  it('明细按原币 + 币种代码输出，未折算的标出来，不和合计混口径', () => {
+    const content = fileAt(
+      toMarkdown([marchExpense, usdExpense], { monthFiles: false, categoryNameMap, accountNameMap }),
+      '账单.md',
+    )
+    const rows = rowsOf(content)
+
+    // 本位币明细保持原样
+    expect(rows[0]?.[1]).toBe('-128.00')
+    // 外币没汇率：写原币金额 + 币种代码，并标明「未折算」
+    expect(rows[1]?.[1]).toBe('-50.00 USD（未折算）')
+    // 合计只含本位币：外币未折算不入合计，且正文说清楚
+    expect(subtotalOf(content, '支出合计')).toBe('128.00')
+    expect(content).toContain('外币未折算')
+  })
+
+  it('有汇率的外币明细仍按原币输出，但按折算值进合计', () => {
+    const content = fileAt(
+      toMarkdown([marchExpense, { ...usdExpense, fxRate: 7.2 }], {
+        monthFiles: false,
+        categoryNameMap,
+        accountNameMap,
+      }),
+      '账单.md',
+    )
+    const rows = rowsOf(content)
+
+    expect(rows[1]?.[1]).toBe('-50.00 USD')
+    expect(subtotalOf(content, '支出合计')).toBe('488.00')
+  })
+
+  it('CSV 金额列同样带原币代码，不把美元当人民币混进数字列', () => {
+    const csv = toCsv([usdExpense], { categoryNameMap, accountNameMap })
+    const cells = csv.slice(1).split('\n')[1]?.split(',') ?? []
+    // 以 - 开头又不是纯数字的单元格会被防公式注入守卫加前导单引号，Excel 里照常显示文本
+    expect(cells[1]).toBe("'-50.00 USD（未折算）")
+  })
 })

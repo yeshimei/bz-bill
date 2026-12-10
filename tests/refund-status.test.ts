@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { pendingRefunds, refundLinkStatus } from '../src/core/refund/status'
-import type { RefundPair } from '../src/core/refund/pair'
+import { pairRefunds, type RefundPair } from '../src/core/refund/pair'
 import type { Entry } from '../src/core/model/types'
 
 function entry(id: string, overrides: Partial<Entry> = {}): Entry {
@@ -61,5 +61,13 @@ describe('pendingRefunds', () => {
       [...pairs, { refundId: 'r-fuzzy', expenseId: 'e2', amountCents: 5000, score: 0.5, via: 'order' }],
     )
     expect(list.map((item) => item.id)).toEqual(['r-pending'])
+  })
+
+  it('refundOf 指向已删支出的孤儿退款并入待挂载，不再「不可见但仍计净支出」', () => {
+    const orphan = refund('r-orphan', { refundOf: 'ghost' })
+    const pairs = pairRefunds([orphan])
+    expect(pendingRefunds([orphan], pairs).map((item) => item.id)).toEqual(['r-orphan'])
+    // 挂接状态判成待挂载（不是「手动挂接」），账单页才会给挂接按钮
+    expect(refundLinkStatus(orphan, pairs)).toBe('pending')
   })
 })

@@ -185,7 +185,7 @@ export function groupPane(input: GroupPaneInput): PaneGroup[] {
   const transferDecisions: Decision[] = []
 
   for (const decision of decisions) {
-    if (tierOfRow(decision) !== (pane as ReviewTier)) continue
+    if (tierOfRow(decision) !== pane) continue
 
     const txn = txnById.get(decision.txnId)
     if (txn === undefined) continue
@@ -325,7 +325,7 @@ export function pendingOf(
 ): number {
   let count = 0
   for (const decision of decisions) {
-    if (tierOfRow(decision) !== (pane as ReviewTier)) continue
+    if (tierOfRow(decision) !== pane) continue
     if (decision.state !== 'confirmed') count += 1
   }
   return count
@@ -339,7 +339,7 @@ export function totalOf(
 ): number {
   let count = 0
   for (const decision of decisions) {
-    if (tierOfRow(decision) === (pane as ReviewTier)) count += 1
+    if (tierOfRow(decision) === pane) count += 1
   }
   return count
 }

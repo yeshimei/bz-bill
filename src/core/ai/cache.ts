@@ -91,12 +91,16 @@ export function serializeSuggestions(
   return suggestions
     .filter((item) => item.categoryId !== null)
     .map((item) => {
+      // 记录自己的模型与分类树指纹优先，meta 只给「还没有值」的记录补。
+      // 合并旧缓存落盘时（main.ts 的 saveAiCache）如果拿当前 meta 给每条重新
+      // 盖章，旧模型 / 旧树下的结论就会被读成新结果，换模型和改树形同虚设。
+      const model = item.model !== '' ? item.model : (meta?.model ?? item.model)
+      const tree = item.tree !== undefined && item.tree !== '' ? item.tree : (meta?.tree ?? '')
       const payload: Record<string, unknown> = {
         ...item,
         v: CACHE_VERSION,
-        model: meta?.model ?? item.model,
+        model,
       }
-      const tree = meta?.tree ?? item.tree ?? ''
       if (tree !== '') payload.tree = tree
       return JSON.stringify(payload)
     })
