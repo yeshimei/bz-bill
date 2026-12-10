@@ -115,6 +115,8 @@ describe('首次导入 fixture', () => {
     expect(res.decisions).toHaveLength(3)
     expect(res.failedRows).toEqual([8])
     expect(res.batch.source).toBe('alipay')
+    // 单文件也把来源收进 sources：审核页抬头统一从这里读
+    expect(res.batch.sources).toEqual(['alipay'])
     expect(res.batch.fileName).toBe('alipay_record_20260101_20260331.csv')
     expect(res.batch.periodFrom).toBe('2026-03-02')
     expect(res.batch.periodTo).toBe('2026-03-04')
@@ -147,12 +149,12 @@ describe('首次导入 fixture', () => {
     expect(res.decisions.every((d) => d.candidates === undefined)).toBe(true)
   })
 
-  it('分档：2 green + 1 yellow（京东/美团精确命中，张三收入兜底置信不足）', async () => {
+  it('分档：3 green（京东/美团精确命中，张三收入兜底 0.9 也直接入库）', async () => {
     const res = await importFixture(new MemoryRepo())
 
-    // 2026-12 接入 2865 条商户词典后，「京东商城」「美团」都是精确命中 0.95，
-    // 从黄区升到绿区；张三（收入）仍是收入兜底 0.8，留在黄区。
-    expect(res.stats.tier).toEqual({ green: 2, orange: 0, yellow: 1, red: 0 })
+    // 2026-12 接入 2865 条商户词典后，「京东商城」「美团」都是精确命中 0.95；
+    // 张三（收入）走收入兜底 0.9，按「能自动判就自动判」一并不再占待审数量。
+    expect(res.stats.tier).toEqual({ green: 3, orange: 0, yellow: 0, red: 0 })
   })
 
   it('只写 batch / raw / txn，不写 entries', async () => {
@@ -207,11 +209,10 @@ describe('首次导入 fixture', () => {
     const unknownDecision = res.decisions.find((d) => d.txnId === unknown.id)!
 
     // 张三那笔是**收入**（商品「退款收入」），收入只进收入分类：
-    // 认不出具体收入类型时是 cat_income_other（0.8），不再落到支出兜底 cat_other（0.3）。
-    // 这属于分类分流带来的规则变更，见 classify.ts 的说明。
+    // 认不出具体收入类型时兜底 cat_income_other，置信 0.9 → 直接进绿区。
     expect(unknown.flowType).toBe('income')
     expect(unknown.categoryId).toBe('cat_income_other')
-    expect(unknownDecision.confidence).toBe(0.8)
+    expect(unknownDecision.confidence).toBe(0.9)
     expect(unknownDecision.issueGroup).toBeUndefined()
   })
 
@@ -313,13 +314,16 @@ describe('transfer 记录', () => {
     expect(res.decisions[0]!.dropReason).toBe('transfer')
   })
 
-  it('transfer 优先于状态 dropReason', async () => {
-    // 同时是「不计收支」和「交易关闭」：按规则顺序 transfer 先命中
+  it('状态判死先于转账细分：还款失败 / 交易关闭不能被归进账户划转', async () => {
+    // 同时是「不计收支」和「交易关闭」：先看平台状态。
+    // 旧顺序会先命中「还款」→ card_repay，把没成功的还款算进账户卡、金额虚增。
     const row =
       '2026031010000021,CC021,2026-03-10 09:50:00,2026-03-10 09:50:05,信用卡还款,还款,500.00,不计收支,交易关闭,余额,'
     const res = await importBytes(alipayInput([row]), new MemoryRepo(), { parsers: PARSERS })
 
-    expect(res.decisions[0]!.dropReason).toBe('card_repay')
+    expect(res.decisions[0]!.dropReason).toBe('closed')
+    // 状态写在平台字段里，没有二义：直接自动判，不占橙档
+    expect(res.decisions[0]!.auto).toBe(true)
   })
 
   it('「不计收支」+ 退款成功 → 退款入账 refund，不再删除（2026 版退款回执）', async () => {
@@ -441,9 +445,10 @@ describe('微信个人转账', () => {
     expect(txn.direction).toBe('out')
   })
 
-  it('鸩精确复现：转账 + 零钱通支付 + 商户单号有值 → drop + transfer，不是 wealth', async () => {
+  it('鸩精确复现：转账 + 零钱通支付 + 商户单号有值 → 不判 wealth，单边小额直接按支出', async () => {
     // 真实样本的关键组合：交易类型是「转账」，但支付方式恰好是「零钱通」。
     // 不能用支付方式（零钱通）推断理财申赎，否则个人转账会被判成 wealth。
+    // 单边、无本金、小额的个人往来由自动判定层按方向定成支出，不再逐笔问。
     const csv = [
       '微信支付账单明细',
       '交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注',
@@ -461,15 +466,15 @@ describe('微信个人转账', () => {
 
     expect(res.txns).toHaveLength(1)
     const txn = res.txns[0]!
-    expect(txn.flowType).toBe('transfer')
+    expect(txn.flowType).toBe('expense')
     expect(txn.payMethod).toBe('零钱通')
     expect(txn.externalId).not.toBeNull()
     expect(txn.dedupKey).not.toBe('')
 
     const decision = res.decisions[0]!
-    expect(decision.action).toBe('drop')
-    expect(decision.dropReason).toBe('transfer')
+    expect(decision.action).toBe('accept')
     expect(decision.dropReason).not.toBe('wealth')
+    expect(decision.auto).toBe(true)
   })
 
   it('个人收付款的 5 种交易类型都判 transfer', () => {
@@ -549,7 +554,7 @@ describe('交易关闭', () => {
   const CLOSED_ROW =
     '2026031011000010,CC010,2026-03-10 10:00:00,2026-03-10 10:00:05,京东商城,鼠标,128.00,支出,交易关闭,余额,'
 
-  it('drop + closed，置信度 0.9，reasonText「交易关闭」', async () => {
+  it('drop + closed，置信度 0.95，自动判，不进橙档', async () => {
     const res = await importBytes(alipayInput([CLOSED_ROW]), new MemoryRepo(), {
       parsers: PARSERS,
       now: () => NOW,
@@ -562,9 +567,12 @@ describe('交易关闭', () => {
     const decision = res.decisions[0]!
     expect(decision.action).toBe('drop')
     expect(decision.dropReason).toBe('closed')
-    expect(decision.confidence).toBe(0.9)
+    expect(decision.confidence).toBe(0.95)
     expect(decision.reasonText).toBe('交易关闭')
-    expect(res.stats.tier.orange).toBe(1)
+    // 交易关闭写在平台状态里，没有二义：自动判定，不再让用户为「没花出去的钱」点确认
+    expect(decision.auto).toBe(true)
+    expect(res.stats.tier.green).toBe(1)
+    expect(res.stats.tier.orange).toBe(0)
   })
 
   it('已全额退款 → refunded', async () => {
@@ -679,8 +687,10 @@ describe('支付宝「成功退款（元）」列', () => {
     expect(txn.flowType).toBe('expense')
     expect(res.decisions[0]!.action).toBe('drop')
     expect(res.decisions[0]!.dropReason).toBe('refunded')
-    // 全额退款不该进绿色区
-    expect(res.stats.tier.green).toBe(0)
+    // 全额退款且本批没有退款回执：净额就是 0，直接自动判，
+    // 但同一批里存在回执时仍会被 reconcileRefundReceipts 救回（见成对退款用例）
+    expect(res.decisions[0]!.auto).toBe(true)
+    expect(res.stats.tier.green).toBe(1)
   })
 
   it('退款金额 > 金额也算全额退款', async () => {

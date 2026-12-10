@@ -15,7 +15,7 @@ import { isImageAttachment } from '../core/attachments/paths'
 import { buildEntryPatch, parseTagText } from '../core/entry/edit'
 import type { EntryEditDraft } from '../core/entry/edit'
 import { centsToYuan } from '../core/normalize/money'
-import type { Account, Entry } from '../core/model/types'
+import type { Account, Entry, FlowType } from '../core/model/types'
 import { categoryLabelOf, categoryPatch, type PickedCategory } from '../core/classify/category-tree'
 import type BzBillPlugin from '../main'
 import { t, type MsgKey } from '../i18n/strings'
@@ -77,7 +77,12 @@ export class BillDetailModal extends Modal {
 
     const field = (label: string, hint?: string, full = false): HTMLElement => {
       const wrap = form.createDiv({ cls: 'bz-field' })
-      if (full) wrap.setCssProps({ gridColumn: '1 / -1' })
+      // 直接写 style：`setCssProps` 在这里落不到 grid-column 上（属性名不是自定义
+      // 变量），整行字段会退回半宽——「这一笔算」四段塞进 157px 就会压到备注上。
+      if (full) {
+        wrap.addClass('bz-field-full')
+        wrap.style.gridColumn = '1 / -1'
+      }
       const headEl = wrap.createDiv({ cls: 'bz-field-head' })
       headEl.createSpan({ cls: 'bz-field-label', text: label })
       if (hint !== undefined) headEl.createSpan({ cls: 'bz-field-hint', text: hint })
@@ -132,7 +137,7 @@ export class BillDetailModal extends Modal {
     }
     paintCategory()
     categoryTrigger.addEventListener('click', () => {
-      const kind = entry.flowType === 'income' ? 'income' : 'expense'
+      const kind = flowValue === 'income' ? 'income' : 'expense'
       new CategoryPickerModal(this.app, {
         categories: this.plugin.allCategories().filter((category) => !category.hidden && category.kind === kind),
         value: pickedCategory.categoryId === '' ? undefined : pickedCategory,
@@ -144,8 +149,34 @@ export class BillDetailModal extends Modal {
       }).open()
     })
 
-    const noteInput = field(t('detail.field.note'), t('detail.field.noteHint'), true).createEl('textarea', {
-      cls: 'bz-input bz-textarea',
+    // 这一笔算：账户划转卡 / 个人往来卡按组定口径，个别行定错了要能单改。
+    // 只在四种流向里选，方向由流向推导，不单独暴露 direction。
+    let flowValue: FlowType = entry.flowType
+    const flowField = field(t('detail.field.flow'), undefined, true)
+    const flowSeg = flowField.createDiv({ cls: 'bz-seg bz-flow-seg' })
+    const flowButtons: HTMLButtonElement[] = []
+    const flowOptions: FlowType[] = ['expense', 'income', 'refund', 'transfer']
+    for (const option of flowOptions) {
+      const segButton = flowSeg.createEl('button', {
+        cls: option === flowValue ? 'is-active' : '',
+        text: flowName(option),
+      })
+      segButton.type = 'button'
+      segButton.addEventListener('click', () => {
+        flowValue = option
+        // 分类跟着流向走：支出分类与收入分类不通用，切过去先清空，让用户重选
+        if (option !== entry.flowType) {
+          pickedCategory = { categoryId: '' }
+          paintCategory()
+        }
+        for (const item of flowButtons) {
+          item.classList.toggle('is-active', item === segButton)
+        }
+      })
+      flowButtons.push(segButton)
+    }
+
+    const noteInput = field(t('detail.field.note'), t('detail.field.noteHint'), true).createEl('textarea', {      cls: 'bz-input bz-textarea',
     })
     noteInput.rows = 2
     noteInput.value = entry.note ?? ''
@@ -213,6 +244,7 @@ export class BillDetailModal extends Modal {
           note: noteInput.value,
           tags: parseTagText(tagsInput.value),
           reimbursement,
+          flow: flowValue,
         }
 
         const pickedPatch = categoryPatch(pickedCategory)

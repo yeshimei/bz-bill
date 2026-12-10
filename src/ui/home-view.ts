@@ -64,14 +64,29 @@ export class HomePane extends Pane {
     const page = createPage(this.contentEl, 'bz-home-page')
 
     const now = new Date()
-    const month = monthKey(now)
-    const monthly = entries.filter((entry) => entry.date.startsWith(month))
+    let month = monthKey(now)
+    let monthly = entries.filter((entry) => entry.date.startsWith(month))
+    // 当月一笔都没有、账本里却有数据：回退到最近有记账的那个月。
+    // 12 月刚导入 8–11 月的账单时，首页不能显示「这个月花了 0.00」，
+    // 而账单页明明有 158 笔、11 月净支出 1,115.67。
+    if (monthly.length === 0 && entries.length > 0) {
+      let latest = entries[0]!.date
+      for (const entry of entries) {
+        if (entry.date > latest) latest = entry.date
+      }
+      month = latest.slice(0, 7)
+      monthly = entries.filter((entry) => entry.date.startsWith(month))
+    }
+    const current = month === monthKey(now)
+    const period = current
+      ? t('home.period.current')
+      : t('home.period.month', { month: Number(month.slice(5, 7)) })
     // 和账单页用同一个 totalsOf：原来首页自己数「有记录的天数」，
     // 只收红包的那天也被算进日均支出，导致首页 46.60、账单页 58.25。
     const totals = totalsOf(monthly)
     const hidden = this.plugin.settings.homeHidden
 
-    this.renderHead(page, totals, entries.length)
+    this.renderHead(page, totals, entries.length, period, current)
 
     if (entries.length === 0) {
       this.renderActions(page, hidden)
@@ -91,21 +106,30 @@ export class HomePane extends Pane {
     }
 
     this.renderActions(page, hidden)
-    this.renderKpis(page, totals, hidden)
+    this.renderKpis(page, totals, hidden, period)
     this.renderRecent(page, entries)
   }
 
-  private renderHead(page: HTMLElement, totals: Totals, total: number): void {
+  private renderHead(
+    page: HTMLElement,
+    totals: Totals,
+    total: number,
+    period: string,
+    current: boolean,
+  ): void {
     // 净退款月标题强调「退回来」，与分析页 / 月报 / AI 摘要同一口径
     const net = formatNetExpense(totals.netExpenseCents)
     pageHead(page, {
       eyebrow: t('home.eyebrow', { n: total }),
-      title: `${t('home.title')} `,
+      title: current
+        ? `${t('home.title')} `
+        : `${t('home.titleMonth', { period })} `,
       accent: `${net.text}${t('common.period')}`,
-      lede: t('home.lede', {
+      lede: t(current ? 'home.lede' : 'home.ledeMonth', {
         income: formatCents(totals.incomeCents),
         count: totals.count,
         cur: currencyUnit(),
+        period,
       }),
       actions: (host) => {
         button(host, {
@@ -185,6 +209,7 @@ export class HomePane extends Pane {
     page: HTMLElement,
     totals: Totals,
     hidden: readonly HomeModuleId[],
+    period: string,
   ): void {
     // 只收钱的日子不该摊进「日均支出」：否则同一个月里，
     // 首页和账单页会给出两个日均（46.60 vs 58.25），谁都不信自己算的。
@@ -204,20 +229,20 @@ export class HomePane extends Pane {
     }[] = [
       {
         module: undefined,
-        label: t('home.kpi.expense'),
+        label: t('home.kpi.expense', { period }),
         value: net.text,
         hint: t('home.kpi.expenseHint', { count: totals.count, days }),
         hero: true,
       },
       {
         module: 'income',
-        label: t('home.kpi.income'),
+        label: t('home.kpi.income', { period }),
         value: formatCents(totals.incomeCents),
         hint: t('home.kpi.incomeHint'),
       },
       {
         module: 'balance',
-        label: t('home.kpi.balance'),
+        label: t('home.kpi.balance', { period }),
         value:
           totals.balanceCents < 0
             ? `-${formatCents(totals.balanceCents)}`
@@ -226,7 +251,7 @@ export class HomePane extends Pane {
       },
       {
         module: 'avg',
-        label: t('home.kpi.avg'),
+        label: t('home.kpi.avg', { period }),
         value: avg.text,
         hint: t('home.kpi.avgHint'),
       },

@@ -131,12 +131,15 @@ describe('P2-24 账户 ID 稳定', () => {
 })
 
 describe('P2-25 微信红包（单发）', () => {
-  it('判成转账，不参与收支统计', async () => {
+  it('源判定是 transfer；自动判定层按「发出=支出」直接定下来，不再逐笔问', async () => {
     const repo = new MemoryRepo()
     const record = raw(1, '2026-03-02 12:00:00', '88.00', 'wx-red')
     record.fields['交易类型'] = '微信红包（单发）'
     const result = await importRaw(repo, [record])
-    expect(result.txns[0]?.flowType).toBe('transfer')
+    // 红包发出是人情支出：单边红包是「没有二义」的一类，自动进绿区
+    expect(result.txns[0]?.flowType).toBe('expense')
+    expect(result.decisions[0]?.auto).toBe(true)
+    expect(result.decisions[0]?.action).toBe('accept')
   })
 })
 

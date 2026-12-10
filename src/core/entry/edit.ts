@@ -14,7 +14,7 @@ import { normalizeMerchant } from '../normalize/merchant'
 import { parseAmountToCents } from '../normalize/money'
 import { t } from '../../i18n/strings'
 
-import type { Entry, Txn } from '../model/types'
+import type { Entry, FlowType, Txn } from '../model/types'
 
 export interface EntryEditDraft {
   /** 元字符串，允许 `18.5` / `1,234.56` */
@@ -31,6 +31,14 @@ export interface EntryEditDraft {
   note: string
   tags: string[]
   reimbursement: 'none' | 'pending' | 'done'
+  /**
+   * 这一笔算支出 / 收入 / 往来。
+   *
+   * 账户划转卡、个人往来卡按组定口径，个别行定错了得能单改；
+   * 改流向同时改 direction（支出=出、收入=入、往来保留原方向），
+   * 指纹一起重算。
+   */
+  flow?: FlowType
 }
 
 export interface EntryEditResult {
@@ -90,6 +98,13 @@ export function buildEntryPatch(entry: Entry, draft: EntryEditDraft): EntryEditR
   const merchantKey = normalizeMerchant(merchant)
   const tags = dedupeTags(draft.tags)
 
+  // 流向：定错了要能单笔改回来。支出=出、收入/退款=入，往来保留原方向——
+  // 转账的方向本来就是真实资金方向，改成「往来」不需要反转它。
+  const nextFlow = draft.flow
+  const flowChanged = nextFlow !== undefined && nextFlow !== entry.flowType
+  const direction: 'in' | 'out' =
+    nextFlow === 'expense' ? 'out' : nextFlow === 'income' || nextFlow === 'refund' ? 'in' : entry.direction
+
   const patch: Partial<Entry> = {
     amountCents: amountCents as number,
     date,
@@ -97,6 +112,7 @@ export function buildEntryPatch(entry: Entry, draft: EntryEditDraft): EntryEditR
     merchant,
     merchantKey,
     tags,
+    ...(flowChanged ? { flowType: nextFlow, direction } : {}),
     // 分类：二级带父级；一级直接落；空则两个都清掉
     categoryId: categoryId === '' ? undefined : categoryId,
     subCategoryId: subCategoryId === '' ? undefined : subCategoryId,
@@ -110,7 +126,7 @@ export function buildEntryPatch(entry: Entry, draft: EntryEditDraft): EntryEditR
       accountId: 'external',
       occurredAt,
       amountCents: amountCents as number,
-      direction: entry.direction,
+      direction,
       merchantKey,
     }),
   }

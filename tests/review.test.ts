@@ -56,6 +56,22 @@ describe('tierOf', () => {
     })
   })
 
+  describe('auto：系统已定死的行直接进 green', () => {
+    it('drop + auto → green（自动判的账户划转不该占橙档）', () => {
+      expect(tierOf(decision({ action: 'drop', confidence: 0.95, auto: true }))).toBe('green')
+    })
+
+    it('accept + auto + 低置信 → green', () => {
+      expect(tierOf(decision({ action: 'accept', confidence: 0.2, auto: true }))).toBe('green')
+    })
+
+    it('conflict 仍然压过 auto → red', () => {
+      expect(tierOf(decision({ action: 'drop', confidence: 0.95, auto: true, conflict: true }))).toBe(
+        'red',
+      )
+    })
+  })
+
   describe('orange：merge / drop 无论置信多高都不是 green', () => {
     it('drop + confidence 0.99 → orange（绝不能是 green）', () => {
       const tier = tierOf(decision({ action: 'drop', confidence: 0.99, dropReason: 'refunded' }))

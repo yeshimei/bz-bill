@@ -61,6 +61,25 @@ export function sourceName(id: SourceId): string {
 }
 
 /**
+ * 一批账单的来源抬头。
+ *
+ * 微信 + 支付宝一起拖进来会合成一个批次（跨文件去重需要），
+ * 抬头必须把两边的名字都列出来：只写第一个来源，用户会以为支付宝那半没导进来。
+ */
+export function batchSources(
+  sources: readonly SourceId[] | undefined,
+  fallback: SourceId,
+): string {
+  const list = sources !== undefined && sources.length > 0 ? sources : [fallback]
+  const names: string[] = []
+  for (const id of list) {
+    const name = sourceName(id)
+    if (!names.includes(name)) names.push(name)
+  }
+  return names.join(' + ')
+}
+
+/**
  * 删除理由的一句话文案，必须短。
  *
  * 中文上限 8 个字：审核页橙色区那一列只有 130px，再长就被截成

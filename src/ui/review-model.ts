@@ -5,10 +5,12 @@
  * `XP22251222161003467270280…` 这样的订单号。现在按这个优先级取：
  *
  *   1. 平台状态里有「退款」→ 直接把状态写出来（这类账最容易看漏）
- *   2. 商户名跟卡头不一样 → 写商户名（一张卡里混了别家，得让人看见）
- *   3. 有订单号 → 只取末四位（够定位，又不占满一行）
+ *   2. 自己写的备注 → 「房租」「押金」比任何字段都准
+ *   3. 商户名跟卡头不一样 → 写商户名（一张卡里混了别家，得让人看见）
  *   4. 状态里有「到账」→ 写状态
- *   5. 都不行 → 分类名
+ *   5. 有分类 → 写分类名（支付宝那一列分类，比订单尾号有用）
+ *   6. 有订单号 → 只取末四位（够定位，又不占满一行）
+ *   7. 都不行 → 破折号
  *
  * 纯函数，只依赖传入的 txn / decision / 卡名 / 分类名。
  */
@@ -55,19 +57,22 @@ function titleOf(input: LineModelInput): string {
 
   if (isRefundLine(txn)) return state
 
+  // 自己写的备注比任何字段都准：转账卡里「房租」「押金」全靠它区分
+  const note = (txn.note ?? '').trim()
+  if (note !== '') return note
+
   const who = txn.merchant.trim()
   if (who !== '' && who !== ownerName) return who
 
-  // 自己写的备注比订单号末四位有用得多：转账卡里「房租」「押金」全靠它区分
-  const note = (txn.note ?? '').trim()
-  if (note !== '') return note
+  if (/到账/.test(state)) return state
+
+  // 分类名先于订单尾号：支付宝的「餐饮美食」一眼能懂，「订单 9102」谁也认不出
+  if (categoryLabel !== '') return categoryLabel
 
   const order = typeof txn.externalId === 'string' ? txn.externalId.trim() : ''
   if (order !== '') return t('revi.line.orderTail', { tail: order.slice(-4) })
 
-  if (/到账/.test(state)) return state
-
-  return categoryLabel !== '' ? categoryLabel : '—'
+  return '—'
 }
 
 function subOf(txn: Txn): string {

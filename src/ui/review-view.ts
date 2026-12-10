@@ -53,7 +53,7 @@ import { isPaid } from '../license/entitlement'
 import type BzBillPlugin from '../main'
 import { confirmAction } from './confirm-modal'
 import { FailureListModal } from './failure-list-modal'
-import { sourceName, formatCents } from './format'
+import { sourceName, formatCents, batchSources } from './format'
 import { button, createPage, emptyState } from './kit'
 import { Pane, type ShellHost } from './pane'
 import { captureScrollAnchor, restoreScrollAnchor } from './scroll-anchor'
@@ -540,7 +540,7 @@ export class ReviewPane extends Pane {
 
     return {
       sub: t('revi.rv.sub', {
-        source: sourceName(result.batch.source),
+        source: batchSources(result.batch.sources, result.batch.source),
         period,
         n: this.decisions.length,
       }),
@@ -682,13 +682,7 @@ export class ReviewPane extends Pane {
       onConfirmTransfer: (key) => this.confirmTransfer(key),
       onConflictResolve: (txnId, choice) => this.resolveConflict(txnId, choice),
       onCandidateChoice: (txnId, choice) => this.resolveCandidate(txnId, choice),
-      onBulkYellow: () => {
-        for (const decision of this.decisions) {
-          if (this.tierOfRow(decision) === 'yellow') decision.state = 'confirmed'
-        }
-        this.persistDecisions()
-        this.render()
-      },
+      onBulkYellow: () => void this.bulkConfirmYellow(),
       onBulkDropAll: () => {
         for (const decision of this.decisions) {
           if (this.tierOfRow(decision) !== 'orange') continue
@@ -1570,6 +1564,82 @@ export class ReviewPane extends Pane {
   // 提交
   // ============================================================
 
+  /** 提交前给用户看的账：写几笔、三类金额、多少笔不写 */
+  private submitPreview(): {
+    count: number
+    out: number
+    income: number
+    refund: number
+    drop: number
+  } {
+    let count = 0
+    let out = 0
+    let income = 0
+    let refund = 0
+    let drop = 0
+    for (const decision of this.decisions) {
+      const tier = this.tierOfRow(decision)
+      const writes =
+        decision.action === 'accept' && (tier === 'green' || decision.state === 'confirmed')
+      if (!writes) {
+        if (decision.action === 'drop') drop += 1
+        continue
+      }
+      const txn = this.txns.get(decision.txnId)
+      if (txn === undefined) continue
+      count += 1
+      if (txn.flowType === 'expense') out += txn.amountCents
+      else if (txn.flowType === 'income') income += txn.amountCents
+      else if (txn.flowType === 'refund') refund += txn.amountCents
+    }
+    return { count, out, income, refund, drop }
+  }
+
+  /**
+   * 判断档「一键确认」。
+   *
+   * 直接落库太粗暴：这一档里既有已经分好类的餐饮，也有落回「其他」的杂项。
+   * 先按当前分类报一份分布，用户看到「其他 37 笔」就知道该不该先改分类。
+   */
+  private async bulkConfirmYellow(): Promise<void> {
+    const pending = this.decisions.filter(
+      (decision) => this.tierOfRow(decision) === 'yellow' && decision.state !== 'confirmed',
+    )
+    if (pending.length === 0) return
+
+    const byCategory = new Map<string, number>()
+    for (const decision of pending) {
+      const txn = this.txns.get(decision.txnId)
+      const label =
+        txn === undefined
+          ? t('revi.rv.edit.category')
+          : this.categoryLabelOf(txn.categoryId) || t('revi.rv.edit.category')
+      byCategory.set(label, (byCategory.get(label) ?? 0) + 1)
+    }
+    const listed = [...byCategory.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([label, n]) => t('revi.submit.catItem', { label, n }))
+      .join(t('common.listSep'))
+
+    const out = pending.filter((decision) => {
+      const txn = this.txns.get(decision.txnId)
+      return txn !== undefined && txn.flowType === 'expense'
+    }).length
+    const income = pending.length - out
+
+    const ok = await confirmAction(this.app, {
+      title: t('revi.submit.yellowTitle', { n: pending.length }),
+      body: t('revi.submit.yellowBody', { cat: listed, out, in: income }),
+      confirmLabel: t('revi.rv.bulk.yellow.confirm', { n: pending.length }),
+    })
+    if (!ok) return
+
+    for (const decision of pending) decision.state = 'confirmed'
+    this.persistDecisions()
+    this.render()
+  }
+
   private async submit(): Promise<void> {
     // 必须用「当前正在看的那一批」：用户可以切到前面批次再提交，
     // 用 lastImport（最后导入的一批）会把没审的那批移出队列、当前批却不写入。
@@ -1581,10 +1651,38 @@ export class ReviewPane extends Pane {
       state: decision.state,
     }))
     if (!canSubmit(items)) {
-      new Notice(t('revi.notice.unconfirmed'))
-      this.render()
+      let yellow = 0
+      let orange = 0
+      let red = 0
+      for (const decision of this.decisions) {
+        const tier = this.tierOfRow(decision)
+        if (decision.state === 'confirmed' || tier === 'green') continue
+        if (tier === 'yellow') yellow += 1
+        else if (tier === 'orange') orange += 1
+        else if (tier === 'red') red += 1
+      }
+      // 只报真正挡路的档：清完的那一档挂个「留意 0 笔」只会让人以为自己漏看
+      // 了什么，三段全塞进一条 toast 还会在 390 宽下顶到状态栏。
+      const parts: string[] = []
+      if (yellow > 0) parts.push(t('revi.notice.unconfirmedYellow', { n: yellow }))
+      if (orange > 0) parts.push(t('revi.notice.unconfirmedOrange', { n: orange }))
+      if (red > 0) parts.push(t('revi.notice.unconfirmedRed', { n: red }))
+      new Notice(t('revi.notice.unconfirmedDetail', { parts: parts.join(t('common.listSep')) }))
       return
     }
+
+    const preview = this.submitPreview()
+    const ok = await confirmAction(this.app, {
+      title: t('revi.submit.confirmTitle', { n: preview.count }),
+      body: t('revi.submit.confirmBody', {
+        out: formatCents(preview.out),
+        in: formatCents(preview.income),
+        refund: formatCents(preview.refund),
+        drop: preview.drop,
+      }),
+      confirmLabel: t('revi.rv.submit'),
+    })
+    if (!ok) return
 
     // 绿区不需要人工确认：提交时补成 confirmed，否则 commitDecisions 只写 confirmed
     // 的条目，全绿批次会「提交成功、写入 0 笔」。

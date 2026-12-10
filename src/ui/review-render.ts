@@ -630,10 +630,14 @@ function renderTransferOps(
     // 一句就能说完的组合不拆成两行：整组按往来时主行和跳过行说的是同一件事
     if (parts.length === 0 && impact.skipCents > 0) {
       impactEl.setText(
-        t('revi.rv.transfer.impact.onlySkip', {
-          n: impact.skipCount,
-          amount: money(impact.skipCents),
-        }),
+        // 整组都按往来：卡上方的「转出 33 笔 ¥14,728.56」已经报过同一组数字，
+        // 再写一遍金额只是噪音；只报「不写账本」这个结论。
+        plan.flow === 'transfer'
+          ? t('revi.rv.transfer.impact.onlySkipAll')
+          : t('revi.rv.transfer.impact.onlySkip', {
+              n: impact.skipCount,
+              amount: money(impact.skipCents),
+            }),
       )
     } else if (parts.length === 0) {
       impactEl.setText(t('revi.rv.transfer.impact.none'))
@@ -899,13 +903,20 @@ function renderPaneBody(
     n: cleared ? 0 : totalNow,
   })
   titleRow.createSpan({
-    text: cleared ? `${headText} ${t('revi.rv.pane.allConfirmed')}` : headText,
+    // 清零后不再带「0 笔」：`需要留意 0 笔 · 已全部确认` 在 390 宽的手机上
+    // 会折成两行，标题条的留白全被吃掉。空档只报结论。
+    text: cleared ? t('revi.rv.pane.headClear', { title: t(titleKey) }) : headText,
   })
   // 来源和月份原本在标题行里，标题行整条去掉之后挂到档内抬头右边，
-  // 不再单独占一行高度。
-  if (ctx.sub !== '') titleRow.createSpan({ cls: 'bz-rv-pane-meta', text: ctx.sub })
+  // 不再单独占一行高度。清零后不挂：`需要留意 · 已全部确认` 本身就要占满
+  // 整行，右边再塞一段来源月份，390 宽下必折行。
+  if (ctx.sub !== '' && !cleared) titleRow.createSpan({ cls: 'bz-rv-pane-meta', text: ctx.sub })
 
-  head.createDiv({ cls: 'bz-rv-pane-sub', text: t(PANE_SUB[ctx.pane] ?? 'revi.rv.pane.yellow.sub') })
+  // 清零后整档只剩空白和一句「这一档没有要处理的」，再用「系统把它们判成了
+  // 不进收支」描述口径反而像还有活儿没干，直接不写。
+  if (!cleared) {
+    head.createDiv({ cls: 'bz-rv-pane-sub', text: t(PANE_SUB[ctx.pane] ?? 'revi.rv.pane.yellow.sub') })
+  }
 
   renderAiBar(head, ctx, handlers)
   renderBulk(head, ctx, handlers)
@@ -969,7 +980,12 @@ function renderBottom(
     type: 'button',
     text: t('revi.rv.submit'),
   })
-  submit.disabled = !ctx.ready
+  // 未确认完也保持可点：点了要告诉用户还差哪一档、多少笔。
+  // 灰着不响应，用户只会以为按钮坏了，然后去翻三个 tab 猜。
+  if (!ctx.ready) {
+    submit.addClass('is-locked')
+    submit.setAttribute('aria-disabled', 'true')
+  }
   submit.addEventListener('click', () => handlers.onSubmit())
 }
 

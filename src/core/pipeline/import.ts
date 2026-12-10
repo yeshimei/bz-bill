@@ -25,6 +25,7 @@ import {
   refundedAmountOfStatus,
 } from '../refund/pair'
 import { applyUserRules } from '../review/apply-rules'
+import { autoTransferOutcomes } from '../review/auto'
 import { tierOf } from '../review'
 import { externalIdOf, rawToTxn, txnFailureOf } from './to-txn'
 import type { TxnFailure } from './to-txn'
@@ -208,7 +209,28 @@ function decideFor(
     }
   }
 
-  // 2. 不计收支：还款 / 理财 / 提现，不参与收支统计
+  // 2. 平台状态判死：交易关闭 / 支付失败 / 还款失败
+  //
+  //    放在「不计收支」之前：「还款失败」的交易类型里带「还款」，
+  //    先走转账分支就会被归进账户划转卡，金额和笔数都虚增；
+  //    失败就是失败，跟它长什么样无关。状态写在平台字段里，没有二义，直接自动判。
+  //
+  //    「已退款 / 已全额退款」不在这里抢：退款入账（refund）要留下冲减原支出；
+  //    转账-退款这类行交给下面的转账分支，由 inferTransferDropReason 兜底，
+  //    结果同样是 refunded，但「不计收支」这个前提先成立。
+  const statusReason = txn.flowType === 'refund' ? undefined : statusDropReason(txn)
+  if (statusReason !== undefined && statusReason !== 'refunded') {
+    return {
+      ...base,
+      action: 'drop',
+      dropReason: statusReason,
+      confidence: 0.95,
+      reasonText: dropReasonText(statusReason),
+      auto: true,
+    }
+  }
+
+  // 3. 不计收支：还款 / 理财 / 提现，不参与收支统计
   if (txn.flowType === 'transfer') {
     const dropReason = inferTransferDropReason(txn)
     return {
@@ -220,34 +242,36 @@ function decideFor(
     }
   }
 
-  // 3. 平台状态判死：交易关闭 / 已退款 / 支付失败
-  //
-  //    退款方向（flowType === 'refund'）不参与判死：那条是「退款入账」，
-  //    删掉它、却保留下游那笔支出，净支出会虚高。normalize 层已经把
-  //    「收入 + 退款状态」判成 refund，这里必须尊重它。
-  if (txn.flowType !== 'refund') {
-    const statusReason = statusDropReason(txn)
-    if (statusReason !== undefined) {
-      return {
-        ...base,
-        action: 'drop',
-        dropReason: statusReason,
-        confidence: 0.9,
-        reasonText: dropReasonText(statusReason),
-      }
+  // 3.5 支出侧的状态判死：已全额退款 / 已退款
+  if (statusReason !== undefined) {
+    return {
+      ...base,
+      action: 'drop',
+      dropReason: statusReason,
+      confidence: 0.95,
+      reasonText: dropReasonText(statusReason),
+      auto: true,
     }
   }
 
   // 4. 0 元占位行：拼多多「先用后付」下单、「医保支付(不含自费)」这类行
   //    一分钱都不动，留在账本里只会多出 ¥0.00 的支出行，把笔数与分类占比摊薄。
-  //    0 元退款回执不归这里管——它在 reconcileRefundReceipts 里单独处理。
-  if (txn.amountCents === 0 && txn.flowType !== 'refund') {
+  //
+  //    0 元退款回执同样在这里收掉：它冲减不了任何金额（0 抵 0），
+  //    留在橙档只会给一句「整笔删掉会让净支出少算」的错误警告——
+  //    真实样本里那 3 笔 ¥0.00 退款回执就是这么占着待审核的。
+  if (txn.amountCents === 0) {
+    // 退款回执保留「已退款」的理由：已忽略列表里一眼能看出它是什么，
+    // 0 元只是它不值得进收支，不是「无效行」
+    const zeroReason: DropReason = txn.flowType === 'refund' ? 'refunded' : 'invalid'
     return {
       ...base,
       action: 'drop',
-      dropReason: 'invalid',
-      confidence: 0.9,
-      reasonText: t('reason.zeroAmount'),
+      dropReason: zeroReason,
+      confidence: 0.95,
+      reasonText:
+        zeroReason === 'refunded' ? dropReasonText('refunded') : t('reason.zeroAmount'),
+      auto: true,
     }
   }
 
@@ -848,6 +872,43 @@ export async function importRecords(
   // 原支出在本批被删时，退款回执一并删除（同生共死，P1-5）
   reconcileRefundReceipts(txns, decisions)
 
+  // 高可信往来直接定：账户划转 / 长尾 / 平台噪音 / 收款码 / 单边小额个人。
+  //
+  // 放在退款配对之后：成对退款会把「已退款」的支出改回录入，那些行不是往来，
+  // 不该被这里再判一次；也放在用户规则之前——用户明确设过的规则永远优先。
+  const auto = autoTransferOutcomes(txns, decisions)
+  if (auto.size > 0) {
+    for (let index = 0; index < decisions.length; index += 1) {
+      const decision = decisions[index]
+      const txn = txns[index]
+      if (decision === undefined || txn === undefined) continue
+      const outcome = auto.get(decision.txnId)
+      if (outcome === undefined) continue
+
+      if (outcome.action === 'drop') {
+        decision.auto = true
+        decision.confidence = Math.max(decision.confidence, 0.95)
+        continue
+      }
+
+      txn.flowType = outcome.flow ?? txn.flowType
+      const reclassified = classifyTransaction(txn, rules)
+      txn.categoryId = reclassified.categoryId
+      if (reclassified.subCategoryId !== undefined) txn.subCategoryId = reclassified.subCategoryId
+      const next: Decision = {
+        txnId: decision.txnId,
+        action: 'accept',
+        confidence: 1,
+        origin: decision.origin,
+        locked: false,
+        state: decision.state,
+        auto: true,
+      }
+      if (decision.conflict === true) next.conflict = true
+      decisions[index] = next
+    }
+  }
+
   // 用户上次在审核页亲手定过的，这一批直接照办。
   //
   // 放在所有系统推断之后：退款配对会把「已退款」的支出改回录入，
@@ -883,6 +944,7 @@ export async function importRecords(
   const batch: ImportBatch = {
     id: batchId,
     source: firstSource,
+    sources: [...new Set(sources)],
     fileHash,
     fileName: input.fileName,
     parserVersion: PARSER_VERSION,

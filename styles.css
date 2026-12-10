@@ -13111,6 +13111,28 @@ body.is-mobile .bz-confirm-foot .bz-btn {
   border-radius: 11px;
 }
 
+/* 还有待确认时按钮仍可点（点了要报还差哪一档），只做弱化，不做成灰死 */
+.bz-rv-submit.is-locked {
+  opacity: 0.55;
+  filter: saturate(0.6);
+}
+
+.bz-rv-submit.is-locked:hover {
+  opacity: 0.75;
+}
+
+/* 账单详情里的「这一笔算」：四段等宽，手机上不换行 */
+.bz-flow-seg {
+  display: flex;
+  width: 100%;
+  flex-wrap: nowrap;
+}
+
+.bz-flow-seg button {
+  flex: 1 1 0;
+  white-space: nowrap;
+}
+
 /* ==========================================================================
    弹窗 · 手机上的底部抽屉（bill 所有弹窗共用）
    --------------------------------------------------------------------------

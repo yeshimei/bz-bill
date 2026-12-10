@@ -85,11 +85,22 @@ describe('lineModel · 标题优先级', () => {
     expect(line.title).toBe('天豪便利店')
   })
 
-  it('商户名跟卡头一样、有订单号 → 只写末四位', () => {
+  it('商户名跟卡头一样、有分类 → 写分类名（比订单尾号好认）', () => {
     const line = lineModel({
       ...base,
       txn: txn({ sourceStatus: '交易成功' }),
       decision: decision(),
+    })
+
+    expect(line.title).toBe('购物')
+  })
+
+  it('没有分类、有订单号 → 退回末四位', () => {
+    const line = lineModel({
+      ...base,
+      txn: txn({ sourceStatus: '交易成功' }),
+      decision: decision(),
+      categoryLabel: '',
     })
 
     expect(line.title).toBe('订单 0280')

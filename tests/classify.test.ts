@@ -403,12 +403,12 @@ describe('按 flowType 分流', () => {
     }
   })
 
-  it('收入什么都认不出 → 其他收入，置信 0.8', () => {
+  it('收入什么都认不出 → 其他收入，置信 0.9（直接入库，不再逐笔问）', () => {
     const t = incomeTxn({ merchant: '张三', merchantKey: '张三' })
 
     expect(classifyTransaction(t, [])).toEqual({
       categoryId: 'cat_income_other',
-      confidence: 0.8,
+      confidence: 0.9,
       origin: 'dict',
     })
   })

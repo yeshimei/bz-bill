@@ -52,8 +52,14 @@ const INCOME_KEYWORD_RULES: readonly { categoryId: string; keywords: readonly st
 /** 命中收入关键词的置信度 */
 const INCOME_KEYWORD_CONFIDENCE = 0.9
 
-/** 认不出收入类型时的兜底置信度 */
-const INCOME_FALLBACK_CONFIDENCE = 0.8
+/**
+ * 认不出收入类型时的兜底置信度。
+ *
+ * 收入方向本身是确定的（平台结算、工资、退款冲减都走这里），
+ * 只是细分类型不明。兜底到「其他收入」后直接入库，比让用户
+ * 对着一笔笔还款/结算点确认更省事——分类不对在账本里改即可。
+ */
+const INCOME_FALLBACK_CONFIDENCE = 0.9
 
 /** 收入分类的匹配文本：商户 + 商品 + 备注，口径与用户规则的 keyword 一致 */
 function incomeText(txn: Txn): string {
@@ -153,11 +159,12 @@ const PLATFORM_CATEGORY_RULES: readonly {
 /**
  * 平台分类的置信度。
  *
- * 必须明显低于词典的 0.95：平台粒度粗、偶尔标错（烧饼店被标成「教育培训」）。
- * 取 0.55 是让它落在审核页的橙色区——用户扫一眼能看到，但不至于像 0.95
- * 那样直接沉进绿色区永远没人复核。
+ * 只映射语义明确的一级分类（餐饮 / 日用 / 服饰 / 宠物 / 文化 / 教育），
+ * 命中即可直接入库：平台粒度粗、偶尔标错（烧饼店被标成「教育培训」），
+ * 但错的那几笔在账本里改一次分类就行，不值得让用户为四五十笔
+ * 逐个确认。含糊的「充值缴费」「商业服务」仍然不映射、落回其他。
  */
-const PLATFORM_CATEGORY_CONFIDENCE = 0.55
+const PLATFORM_CATEGORY_CONFIDENCE = 0.9
 
 function classifyByPlatformCategory(txn: Txn): ClassifyResult | null {
   // 只有支付宝把这列当分类用。微信的 tradeType 是「转账」这种交易类型，

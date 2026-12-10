@@ -101,6 +101,8 @@ export type Direction = 'out' | 'in'
 export interface ImportBatch {
   id: string
   source: SourceId
+  /** 这一批实际含有的来源：微信 + 支付宝一起拖进来时是两笔，抬头要按它显示 */
+  sources?: SourceId[]
   /** 原始文件 sha256，同文件重复导入可秒判 */
   fileHash: string
   fileName: string
@@ -306,6 +308,14 @@ export interface Decision {
   conflict?: boolean
   /** 候选对象（供 UI 展开） */
   candidates?: string[]
+  /**
+   * 系统已按高可信规则自动判定，用户不必再审。
+   *
+   * 只给「口径写在平台字段里、没有二义」的行：账户划转、长尾小额、
+   * 平台噪音、收款码入账、单边小额个人往来。带上它直接进绿区，
+   * 不再占据橙 / 黄两档的待审数量。
+   */
+  auto?: boolean
 }
 
 // ============================================================
