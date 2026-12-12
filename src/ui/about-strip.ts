@@ -14,7 +14,7 @@
 import { Notice } from 'obsidian'
 
 import { currentQqGroupNumber } from '../data/changelog'
-import { REPO_URL, openExternalUrl } from '../data/links'
+import { REPO_URL, openExternalUrl, videoTutorialUrl } from '../data/links'
 import { isChineseUI, t } from '../i18n/strings'
 import { isPaid, licenseTierText } from '../license/entitlement'
 import type BzBillPlugin from '../main'
@@ -69,13 +69,13 @@ export function renderAboutBar(page: HTMLElement, plugin: BzBillPlugin): void {
 
   const links: AboutLink[] = [
     { label: 'GitHub', icon: BRAND_ICONS.github, onClick: () => openExternalUrl(REPO_URL) },
-    /* 视频教程还没录；QQ 群是中文生态。两者只在简体中文界面出现 */
+    /* 视频教程是中文片子，QQ 群是中文生态。两者只在简体中文界面出现 */
     ...(isChineseUI()
       ? [
           {
             label: t('about.video'),
             icon: BRAND_ICONS.bili,
-            onClick: () => new Notice(t('tutorial.soon'), 6000),
+            onClick: () => openExternalUrl(videoTutorialUrl()),
           },
           {
             label: t('about.qq'),

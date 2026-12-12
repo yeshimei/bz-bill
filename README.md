@@ -19,7 +19,7 @@
     <a href="https://github.com/yeshimei/bz-home"><img src="https://img.shields.io/badge/BZ%20HOME-%E8%B6%85%E7%BA%A7%E9%A6%96%E9%A1%B5-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Home：超级首页"></a>
   </p>
 
-  <p><sub>QQ 群 1130883117 · <a href="#support">支持作者</a></sub></p>
+  <p><sub><a href="https://www.bilibili.com/video/BV1kuyNzmESf">视频教程</a> · QQ 群 1130883117 · <a href="#support">支持作者</a></sub></p>
 
   <p><sub><b>简体中文</b> · <a href="#english">English</a></sub></p>
 </div>

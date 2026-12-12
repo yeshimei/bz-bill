@@ -1702,9 +1702,6 @@ export const EN: Record<MsgKey, string> = {
   'about.qqCopied': 'Group {num} copied — search it in QQ to join',
   'about.qqNumber': 'QQ group: {num}',
 
-  // ── Video tutorial ──────────────────────────────────────
-  'tutorial.soon': 'The video tutorial is not out yet. See the GitHub repository for setup notes.',
-
   // ── Changelog dialog ────────────────────────────────────
   'changelog.kicker': 'Changelog',
   'changelog.title': 'Changelog',

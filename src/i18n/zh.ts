@@ -1696,9 +1696,6 @@ export const ZH = {
   'about.qqCopied': '群号 {num} 已复制 · 到 QQ 里搜群号加入',
   'about.qqNumber': 'QQ 群号：{num}',
 
-  // ── 视频教程 ───────────────────────────────────────────
-  'tutorial.soon': '视频教程还没上线，可以先看 GitHub 仓库的说明',
-
   // ── 更新日志弹窗 ───────────────────────────────────────
   'changelog.kicker': '更新日志',
   'changelog.title': '更新日志',

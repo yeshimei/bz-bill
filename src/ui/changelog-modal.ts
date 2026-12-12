@@ -10,7 +10,7 @@
  * 能在 Node 下测（语言切换、QQ 入口在英文界面隐藏这两条都有断言）。
  */
 
-import { Modal, Notice, type App } from 'obsidian'
+import { Modal, type App } from 'obsidian'
 
 import {
   changelogStatus,
@@ -21,7 +21,7 @@ import {
   type ChangelogRelease,
 } from '../data/changelog'
 import { currentQqGroupNumber } from '../data/changelog'
-import { REPO_URL, openExternalUrl, purchaseUrl } from '../data/links'
+import { REPO_URL, openExternalUrl, purchaseUrl, videoTutorialUrl } from '../data/links'
 import { currentPatrons } from '../data/patrons'
 import { feedbackItems, roadmapThemes, sharedStats } from '../data/roadmap-filter'
 import { currentRoadmapDoc, onRoadmapChange, refreshRoadmap } from '../data/roadmap'
@@ -147,7 +147,7 @@ export class ChangelogModal extends Modal {
       /* 英文界面不渲染这两个钮（见 changelog-html 的页脚）；这里再拦一道，
          挡住旧 DOM 或脚本直接点。 */
       if (act === 'qq' && isChineseUI()) void navigator.clipboard?.writeText(currentQqGroupNumber())
-      if (act === 'video' && isChineseUI()) new Notice(t('tutorial.soon'), 6000)
+      if (act === 'video' && isChineseUI()) openExternalUrl(videoTutorialUrl())
       if (act === 'donate') new SupportModal(this.app).open()
     })
 

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { PURCHASE_URL_INTL, SPONSOR_URL, purchaseUrl } from '../src/data/links'
+import {
+  PURCHASE_URL_INTL,
+  SPONSOR_URL,
+  purchaseUrl,
+  videoTutorialUrl,
+} from '../src/data/links'
 import { setLocale } from '../src/i18n/strings'
 
 /* ============================================================
@@ -26,5 +31,18 @@ describe('purchaseUrl', () => {
     expect(SPONSOR_URL).not.toBe('')
     expect(PURCHASE_URL_INTL).not.toBe('')
     expect(PURCHASE_URL_INTL).not.toBe(SPONSOR_URL)
+  })
+})
+
+describe('videoTutorialUrl', () => {
+  it('简体中文给已发布的 B 站教程', () => {
+    setLocale('zh')
+    expect(videoTutorialUrl()).toBe('https://www.bilibili.com/video/BV1kuyNzmESf')
+  })
+
+  it('英文界面没有中文教程，返回空串', () => {
+    setLocale('en')
+    expect(videoTutorialUrl()).toBe('')
+    setLocale('zh')
   })
 })

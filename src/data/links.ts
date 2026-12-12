@@ -42,6 +42,18 @@ export const RELEASE_URL = 'https://github.com/yeshimei/bz-bill/releases/latest'
 /** 插件在社区插件市场的搜索词（点「去市场」时填进搜索框） */
 export const MARKET_QUERY = 'bz bill'
 
+/**
+ * 视频教程：2026-12-12 发布的那期。
+ *
+ * 片子是中文的，只在简体中文界面给入口；英文界面拿空串，调用方据此隐藏。
+ */
+export const VIDEO_TUTORIAL_URL = 'https://www.bilibili.com/video/BV1kuyNzmESf'
+
+/** 按界面语言取教程地址；英文界面没有可看的教程，返回空串 */
+export function videoTutorialUrl(): string {
+  return isChineseUI() ? VIDEO_TUTORIAL_URL : ''
+}
+
 /** 交给系统浏览器打开；拿不到 electron 就退回 window.open */
 export function openExternalUrl(url: string): void {
   if (!url) return
