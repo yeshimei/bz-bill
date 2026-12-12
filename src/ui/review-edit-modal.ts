@@ -19,6 +19,7 @@ import type BzBillPlugin from '../main'
 
 import { CategoryPickerModal } from './category-picker'
 import { flowName } from './format'
+import { hideNativeClose } from './native-close'
 
 export interface ReviewEditResult {
   /** 改动前的值，交给调用方判断「变了什么」再决定记哪条规则 */
@@ -54,6 +55,8 @@ export class ReviewEditModal extends Modal {
   private readonly options: ReviewEditOptions
   /** 本弹窗本地的分类选中值；保存时随结果带出 */
   private picked: PickedCategory
+  /** 原生关闭叉的清理器；卡片里只留自己画的那颗 */
+  private unhideNativeClose: () => void = () => undefined
 
   constructor(app: BzBillPlugin['app'], options: ReviewEditOptions) {
     super(app)
@@ -79,8 +82,15 @@ export class ReviewEditModal extends Modal {
 
   override onOpen(): void {
     this.modalEl.addClass('bz-rv-sheet', 'bz-sheet')
+    this.unhideNativeClose = hideNativeClose(this.modalEl)
     this.contentEl.addClass('bz-rv-modal-card')
     this.render()
+  }
+
+  override onClose(): void {
+    this.unhideNativeClose()
+    this.unhideNativeClose = () => undefined
+    this.contentEl.empty()
   }
 
   private metaRow(host: HTMLElement, key: string, value: string): void {

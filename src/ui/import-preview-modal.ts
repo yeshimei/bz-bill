@@ -29,6 +29,7 @@ import {
   type PreviewInfo,
 } from './import-preview-data'
 import { trackModal } from './modal-registry'
+import { hideNativeClose } from './native-close'
 import { AutoList } from './autolist'
 import { PREVIEW_BATCH } from './list-window'
 import {
@@ -84,6 +85,8 @@ export class ImportPreviewModal extends Modal {
 
   /** 卸载登记（见 ui/modal-registry）：插件禁用 / 重载时统一关掉 */
   private untrack: () => void = () => undefined
+  /** 原生关闭叉的清理器；预览窗只留标题右侧那一颗 */
+  private unhideNativeClose: () => void = () => undefined
   /** 预览是异步的：关闭后再 resolve，不能把内容写回已关闭的弹层 */
   private closed = false
   /** 表格自动加载实例；关闭/重绘前统一销毁 */
@@ -92,6 +95,7 @@ export class ImportPreviewModal extends Modal {
   override async onOpen(): Promise<void> {
     this.untrack = trackModal(this)
     this.modalEl.addClass('bz-preview-modal', 'bz-sheet')
+    this.unhideNativeClose = hideNativeClose(this.modalEl)
     this.contentEl.addClass('bz-entry', 'bz-preview')
     this.renderLoading()
 
@@ -109,6 +113,8 @@ export class ImportPreviewModal extends Modal {
     this.autos = []
     this.untrack()
     this.untrack = () => undefined
+    this.unhideNativeClose()
+    this.unhideNativeClose = () => undefined
     this.contentEl.empty()
   }
 

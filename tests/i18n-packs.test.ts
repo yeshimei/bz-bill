@@ -80,3 +80,18 @@ describe('语言包', () => {
     }
   })
 })
+
+describe('设置页模块名', () => {
+  /* 设置页拿这几个 key 当开关标题：标题不经过 t() 的占位符替换，
+     文案里只要带 {period} 就会原样露出代码。 */
+  it('收入 / 结余 / 日均支出 不带占位符', () => {
+    for (const key of [
+      'settings.home.module.income',
+      'settings.home.module.balance',
+      'settings.home.module.avg',
+    ] as const) {
+      expect(ZH[key]).not.toContain('{')
+      expect(EN[key]).not.toContain('{')
+    }
+  })
+})

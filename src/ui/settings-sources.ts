@@ -31,9 +31,6 @@ export function renderSourceList(
   plugin: BzBillPlugin,
   rerender: () => void,
 ): void {
-  const hint = container.createDiv({ cls: 'bz-preview-note' })
-  hint.createSpan({ cls: 'bz-preview-note-text', text: t('src.listHint') })
-
   const list = plugin.settings.customSources
   if (list.length === 0) {
     const empty = container.createDiv({ cls: 'bz-preview-note' })
@@ -114,10 +111,6 @@ function renderPresets(
     cls: 'bz-presets-summary',
     text: `${t('src.preset.title')} · ${SOURCE_PRESETS.length}`,
   })
-  const note = details.createDiv({ cls: 'bz-preview-note' })
-  note.createSpan({ cls: 'bz-preview-note-text', text: t('src.preset.desc') })
-
-
 
   const addRegion = (region: 'cn' | 'intl'): void => {
     const presets = SOURCE_PRESETS.filter((preset) => preset.region === region)

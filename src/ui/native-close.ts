@@ -29,6 +29,9 @@ function strip(host: HTMLElement): void {
       scope.findAll(sel).forEach((el) => {
         /* 自绘按钮带插件自己的 class，不能误删 */
         if (el.classList.contains('bz-rw-close') || el.classList.contains('bz-chgn-close')) return
+        /* 内容区里的按钮全是插件自己画的：预览窗、审核编辑、只读面板的叉
+           也带 aria-label「关闭」，靠 class 白名单迟早漏一个。 */
+        if (el.closest('.modal-content') !== null) return
         /* 只清 bill 弹窗所在容器里的，不动别的插件弹窗 */
         const inOurModal = host.contains(el) || container?.contains(el)
         if (!inOurModal && el.closest('.modal-container') !== container) return

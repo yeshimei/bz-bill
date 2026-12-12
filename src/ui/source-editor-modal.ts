@@ -107,9 +107,6 @@ export class SourceEditorModal extends Modal {
     this.modalEl.addClass('bz-source-editor-modal', 'bz-sheet')
     this.titleEl.setText(this.draft.name === '' ? t('src.title.new') : t('src.title.edit'))
 
-    const desc = this.contentEl.createDiv({ cls: 'bz-preview-note' })
-    desc.createSpan({ cls: 'bz-preview-note-text', text: t('src.desc') })
-
     new Setting(this.contentEl)
       .setName(t('src.name'))
       .setDesc(t('src.nameHint'))

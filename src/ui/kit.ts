@@ -40,6 +40,8 @@ export type IconName =
   | 'send'
   | 'sparkles'
   | 'chevron-down'
+  | 'chevron-left'
+  | 'chevron-right'
   | 'clock'
   | 'more'
   | 'star'
@@ -69,6 +71,8 @@ const ICONS: Record<IconName, string> = {
   send: '<path d="M4 12l16-8-6 16-3-6z"/>',
   sparkles: '<path d="M12 4l1.6 4.4L18 10l-4.4 1.6L12 16l-1.6-4.4L6 10l4.4-1.6z"/>',
   'chevron-down': '<path d="M6 9l6 6 6-6"/>',
+  'chevron-left': '<path d="M15 6l-6 6 6 6"/>',
+  'chevron-right': '<path d="m9 6 6 6-6 6"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   // 三个点用极短线段画：fill 是 none，实心圆点会看不见
   more: '<path d="M5.5 12h.01M12 12h.01M18.5 12h.01"/>',

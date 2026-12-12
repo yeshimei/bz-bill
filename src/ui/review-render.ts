@@ -377,7 +377,8 @@ function renderLine(
 
   const amountCls = line.isIncome ? 'bz-rv-line-amount is-in' : 'bz-rv-line-amount'
   button.createSpan({ cls: amountCls, text: line.amountText })
-  button.createSpan({ cls: 'bz-rv-line-chev', text: '›' })
+  const chev = button.createSpan({ cls: 'bz-rv-line-chev' })
+  icon(chev, 'chevron-right')
 
   button.addEventListener('click', () => handlers.onEdit(line.txnId, ownerName))
 
@@ -496,6 +497,7 @@ function renderGroupOps(
       categoryName(ctx.categories, group.categoryId, group.subCategoryId) ??
         t('revi.rv.edit.category'),
     )
+    icon(trigger, 'chevron-down')
     trigger.addEventListener('click', () => {
       handlers.onPickGroupCategory(group.key)
     })
@@ -680,6 +682,7 @@ function renderTransferOps(
       categoryName(ctx.categories, group.categoryId, group.subCategoryId) ??
         t('revi.rv.edit.category'),
     )
+    icon(trigger, 'chevron-down')
     trigger.addEventListener('click', () => handlers.onPickGroupCategory(group.key))
   }
 
@@ -786,9 +789,13 @@ function renderCard(
 
   if (!searching) {
     const expand = card.createEl('button', { cls: 'bz-rv-expand', type: 'button' })
-    expand.setText(
-      shown > 0 ? t('revi.rv.card.collapse') : t('revi.rv.card.expand', { n: group.count }),
-    )
+    expand.toggleClass('is-open', shown > 0)
+    expand.createSpan({
+      cls: 'bz-rv-expand-label',
+      text: shown > 0 ? t('revi.rv.card.collapse') : t('revi.rv.card.expand', { n: group.count }),
+    })
+    const chev = expand.createSpan({ cls: 'bz-rv-expand-chev' })
+    icon(chev, 'chevron-down')
     expand.addEventListener('click', () => handlers.onExpand(group.key))
   }
 

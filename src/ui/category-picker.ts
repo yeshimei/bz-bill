@@ -115,8 +115,10 @@ export class CategoryPickerModal extends Modal {
       row.addClass('is-current')
     }
 
+    const expanded = searching || !this.collapsed.has(node.category.id)
     if (node.children.length > 0) {
-      const toggle = row.createSpan({ cls: 'bz-cat-row-caret', text: '›' })
+      const toggle = row.createSpan({ cls: 'bz-cat-row-caret' })
+      obsidianIcon(toggle, expanded ? 'chevron-down' : 'chevron-right')
       toggle.addEventListener('click', (event) => {
         event.stopPropagation()
         if (this.collapsed.has(node.category.id)) this.collapsed.delete(node.category.id)
@@ -126,7 +128,6 @@ export class CategoryPickerModal extends Modal {
     }
     row.addEventListener('click', () => this.pick(node.category.id))
 
-    const expanded = searching || !this.collapsed.has(node.category.id)
     if (!expanded) return
 
     for (const child of node.children) {

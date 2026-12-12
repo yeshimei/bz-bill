@@ -228,6 +228,7 @@ export class BillDetailModal extends Modal {
     button(btns, {
       label: t('detail.btn.delete'),
       icon: 'trash',
+      cls: 'bz-btn-danger-quiet',
       onClick: () => void this.remove(),
     })
 

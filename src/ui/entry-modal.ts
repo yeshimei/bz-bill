@@ -283,7 +283,7 @@ export class EntryModal extends Modal {
 
     const field = (label: string, hint?: string, full = false): HTMLElement => {
       const wrap = form.createDiv({ cls: 'bz-field' })
-      if (full) wrap.setCssProps({ gridColumn: '1 / -1' })
+      if (full) wrap.addClass('bz-field-full')
       const head = wrap.createDiv({ cls: 'bz-field-head' })
       head.createSpan({ cls: 'bz-field-label', text: label })
       if (hint !== undefined) head.createSpan({ cls: 'bz-field-hint', text: hint })

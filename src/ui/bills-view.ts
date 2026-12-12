@@ -491,9 +491,10 @@ export class BillsPane extends Pane {
 
     const nav = side.createDiv({ cls: 'bz-period-nav' })
 
-    const prev = nav.createEl('button', { cls: 'bz-period-arrow', text: '‹' })
+    const prev = nav.createEl('button', { cls: 'bz-period-arrow' })
     prev.type = 'button'
     prev.setAttribute('aria-label', t('bills.dim.prev'))
+    icon(prev, 'chevron-left')
     prev.addEventListener('click', () => this.step(-1))
 
     const label = nav.createEl('button', {
@@ -503,9 +504,10 @@ export class BillsPane extends Pane {
     label.type = 'button'
     label.addEventListener('click', () => this.openPeriodPop(nav, entries))
 
-    const next = nav.createEl('button', { cls: 'bz-period-arrow', text: '›' })
+    const next = nav.createEl('button', { cls: 'bz-period-arrow' })
     next.type = 'button'
     next.setAttribute('aria-label', t('bills.dim.next'))
+    icon(next, 'chevron-right')
     next.addEventListener('click', () => this.step(1))
 
     this.renderPeriodActions(bar)

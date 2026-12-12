@@ -663,7 +663,7 @@ export class InsightPane extends Pane {
 
   private renderMerchantDepth(page: HTMLElement, deep: DeepInsight): void {
     const items = deep.merchantDepth.slice(0, 6)
-    const body = this.proCard(page, t('insight.mdeep.title'), t('insight.mdeep.hint'))
+    const body = this.proCard(page, t('insight.mdeep.title'), '')
     // 通栏卡：标题栏在 proCard 里，这里把卡片撑满一行
     body.parentElement?.addClass('is-wide')
 
@@ -674,10 +674,10 @@ export class InsightPane extends Pane {
 
     const table = body.createDiv({ cls: 'bz-pro-mtable' })
     const head = table.createDiv({ cls: 'bz-pro-mrow is-head' })
-    head.createDiv({ text: '' })
-    head.createDiv({ text: t('insight.mdeep.count', { n: '' }).trim() })
+    head.createDiv({ text: t('insight.mdeep.merchant') })
+    head.createDiv({ text: t('insight.mdeep.amount') })
     head.createDiv({ text: t('insight.structure.mean') })
-    head.createDiv({ text: t('insight.mdeep.hint') })
+    head.createDiv({ text: t('insight.mdeep.trend') })
 
     for (const item of items) {
       const row = table.createDiv({ cls: 'bz-pro-mrow' })

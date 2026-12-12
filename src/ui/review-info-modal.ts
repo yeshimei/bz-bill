@@ -9,6 +9,7 @@ import { Modal } from 'obsidian'
 
 import { t } from '../i18n/strings'
 import type BzBillPlugin from '../main'
+import { hideNativeClose } from './native-close'
 
 export interface ReviewInfoOptions {
   title: string
@@ -19,6 +20,8 @@ export interface ReviewInfoOptions {
 
 export class ReviewInfoModal extends Modal {
   private readonly options: ReviewInfoOptions
+  /** 原生关闭叉的清理器；卡片里只留自己画的那颗 */
+  private unhideNativeClose: () => void = () => undefined
 
   constructor(app: BzBillPlugin['app'], options: ReviewInfoOptions) {
     super(app)
@@ -27,8 +30,15 @@ export class ReviewInfoModal extends Modal {
 
   override onOpen(): void {
     this.modalEl.addClass('bz-rv-sheet', 'bz-sheet')
+    this.unhideNativeClose = hideNativeClose(this.modalEl)
     this.contentEl.addClass('bz-rv-modal-card')
     this.render()
+  }
+
+  override onClose(): void {
+    this.unhideNativeClose()
+    this.unhideNativeClose = () => undefined
+    this.contentEl.empty()
   }
 
   private render(): void {

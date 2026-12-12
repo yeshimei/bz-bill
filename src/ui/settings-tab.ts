@@ -427,9 +427,9 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
   for (const id of HOME_ACTION_MODULE_IDS) addModuleToggle(id, actionLabels[id])
 
   const kpiLabels: Record<(typeof HOME_KPI_MODULE_IDS)[number], string> = {
-    income: t('home.kpi.income'),
-    balance: t('home.kpi.balance'),
-    avg: t('home.kpi.avg'),
+    income: t('settings.home.module.income'),
+    balance: t('settings.home.module.balance'),
+    avg: t('settings.home.module.avg'),
   }
   home.createDiv({ cls: 'bz-set-cap', text: t('settings.home.cap.kpis') })
   for (const id of HOME_KPI_MODULE_IDS) addModuleToggle(id, kpiLabels[id])
@@ -642,7 +642,6 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
   const rules = settingsGroup(folds, 'rules', t('settings.section.rules'), {
     icon: 'filter',
   })
-  rules.createDiv({ cls: 'bz-set-note', text: t('settings.rules.note') })
   void renderRules(rules, container, plugin).then(() => {
     const n = rules.findAll('.setting-item').length
     setGroupSummary(page, 'rules', t('settings.fold.sum.items', { n: String(n) }))
@@ -661,7 +660,6 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
     }),
     count: allCategories.length,
   })
-  categories.createDiv({ cls: 'bz-set-note', text: t('settings.categories.note') })
   void renderCategories(categories, container, plugin).then(() => refreshGroupCounts(page))
 
   // ── 我的来源 ──
@@ -881,6 +879,7 @@ function renderAiSection(host: HTMLElement, plugin: BzBillPlugin): void {
     new Setting(body)
       .setName(t('settings.ai.model.name'))
       .setDesc(t('settings.ai.model.desc'))
+      .setClass('bz-set-model')
       .addText((text) => {
         text
           .setPlaceholder(descriptor.model || t('settings.ai.modelPlaceholder'))
@@ -1163,7 +1162,6 @@ function checkedAtText(ms: number): string {
  */
 function renderLicense(container: HTMLElement, plugin: BzBillPlugin, rerender: HTMLElement): void {
   const card = container.createDiv({ cls: 'bz-set-card' })
-  card.createDiv({ cls: 'bz-set-note', text: t('settings.license.note') })
 
   const state = getLicenseState()
   /* 只有「名单命中」才叫停用；过期 / 试用版本不符都别吓用户（2026-11-28） */
@@ -1391,11 +1389,6 @@ async function renderCategories(
   const all = plugin.allCategories()
   const custom = all.filter((category) => !category.builtin)
   if (!host.isConnected) return
-
-  host.createDiv({
-    cls: 'bz-set-note',
-    text: t('settings.categories.count', { builtin: all.length - custom.length, custom: custom.length }),
-  })
 
   for (const category of custom) {
     if (!host.isConnected) return

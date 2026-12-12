@@ -8,6 +8,7 @@ import {
   normalizeHomeHidden,
   setHomeModuleHidden,
 } from '../src/ui/home-modules'
+import { DEFAULT_SETTINGS } from '../src/ui/settings-schema'
 
 /* ============================================================
  * 概括页模块清单（tests/home-modules.test.ts）
@@ -30,6 +31,13 @@ describe('概括页模块清单', () => {
       'balance',
       'avg',
     ])
+  })
+
+  it('默认全部打开：新装或旧数据归一化后都不藏模块', () => {
+    expect(DEFAULT_SETTINGS.homeHidden).toEqual([])
+    for (const id of HOME_MODULE_IDS) {
+      expect(isHomeModuleHidden(DEFAULT_SETTINGS.homeHidden, id)).toBe(false)
+    }
   })
 })
 
