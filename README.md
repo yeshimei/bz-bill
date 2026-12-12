@@ -239,6 +239,21 @@ node esbuild.config.mjs production
 <sub>Multi-platform transaction feeds: automatic duplicate checks, review and categorisation, merchant recognition, disagreement flags, screenshot capture, multi-dimensional stats and AI advice.</sub></p>
 
 <p align="center">
+  <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.8.7-8a6a3a?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.8.7+"></a>
+  <a href="https://github.com/yeshimei/bz-bill/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-bill?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="Version"></a>
+  <a href="https://github.com/yeshimei/bz-bill/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-bill/total?style=flat-square&label=DOWNLOADS&labelColor=1f1f1e&color=6d8795" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/PLATFORM-DESKTOP%20%2B%20MOBILE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="Desktop + mobile">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-bill?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/yeshimei/bz"><img src="https://img.shields.io/badge/BZ-ALL%20IN%20ONE-7c3aed?style=flat-square&labelColor=1f1f1e" alt="BZ: all in one"></a>
+  <a href="https://github.com/yeshimei/bz-reader"><img src="https://img.shields.io/badge/BZ%20READER-BEAUTIFUL%20READER-8a6a3a?style=flat-square&labelColor=1f1f1e" alt="BZ Reader: a beautiful reader"></a>
+  <a href="https://github.com/yeshimei/bz-review"><img src="https://img.shields.io/badge/BZ%20REVIEW-AI%20FLASHCARDS-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Review: AI flashcards"></a>
+  <a href="https://github.com/yeshimei/bz-home"><img src="https://img.shields.io/badge/BZ%20HOME-SUPER%20HOME%20PAGE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Home: the super home page"></a>
+</p>
+
+<p align="center">
   <img src="docs/images/en/home-desktop-light.webp" alt="Overview: this month's spend, four entry points and recent entries">
 </p>
 
