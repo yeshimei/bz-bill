@@ -3041,7 +3041,9 @@ button.bz-combo-custom:hover {
   height: 34px;
   border-radius: 9px;
   border: 1px solid var(--bz-line);
-  background: var(--bz-surface-soft);
+  /* 只改底色，别用 background 简写：简写会把 Obsidian 自带下拉箭头的
+     尺寸 / 位置 / 平铺方式一起重置，深色主题下箭头会铺满整个控件。 */
+  background-color: var(--bz-surface-soft);
   color: var(--bz-ink);
   font-family: inherit;
   font-size: 12.5px;
