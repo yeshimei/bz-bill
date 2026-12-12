@@ -189,7 +189,6 @@ export const EN: Record<MsgKey, string> = {
   'settings.inbox.scan.fail': 'Scan failed: {reason}',
 
   // ── settings · rules ────────────────────────────────────
-  'settings.rules.note': 'Ticking "Remember this merchant" while reviewing writes a rule. You can retarget, disable or delete it here — one wrong click should not last forever.',
   'settings.rules.empty': 'No rules yet.',
   'settings.rules.action.categorize': 'Categorise',
   'settings.rules.action.drop': 'Drop',

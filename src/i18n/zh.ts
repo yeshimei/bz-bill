@@ -188,7 +188,6 @@ export const ZH = {
   'settings.inbox.scan.fail': '扫描失败：{reason}',
 
   // ── 设置页 · 分类规则 ───────────────────────────────────
-  'settings.rules.note': '审核时勾「记住这个商户」会写一条规则。这里能改分类、停用或删掉——记错一次不该永久错下去。',
   'settings.rules.empty': '还没有规则。',
   'settings.rules.action.categorize': '分类',
   'settings.rules.action.drop': '删除',

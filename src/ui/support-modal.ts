@@ -106,7 +106,7 @@ export class SupportModal extends Modal {
     this.modalEl.addClass('bz-overlay-popup')
     /* 移动端全屏：宿主给弹层内联了 maxWidth，CSS 压不过；在下一帧补一次内联覆盖 */
     if (window.innerWidth <= 768) {
-      window.setTimeout(() => this.modalEl.style.setProperty('max-width', '100vw'), 0)
+      window.setTimeout(() => this.modalEl.setCssProps({ maxWidth: '100vw' }), 0)
     }
     /* 宿主自带的 × 和自绘的 × 并排像关不掉。用 observer 持续清理，
        不管是 onOpen 前就存在、还是之后异步插入的原生按钮都只留一颗。 */
