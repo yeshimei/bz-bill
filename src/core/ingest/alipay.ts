@@ -1,6 +1,13 @@
 /**
  * 支付宝账单解析器。
  *
+ * 支持两种导出：
+ * - **交易明细**：有「交易号 / 交易订单号」，12 列，带交易状态与退款列；
+ * - **记账本**（`cashbook_record_*.csv`）：8/9 列，没有交易号，表头是
+ *   `记录时间,分类,收支类型,金额,备注,账户,来源,标签`。记账本把个人转账
+ *   写成「收入 / 支出」，这里按「转账-XXX / 小荷包」收敛成不计收支，
+ *   与交易明细的口径保持一致。
+ *
  * 输入可能是：
  * - GBK 编码的 CSV（真实导出，前若干行是说明文字）
  * - ZIP（内含一个 .csv，可能是 GBK，也可能是 UTF-8）
@@ -142,7 +149,10 @@ function readInput(input: ParseInput): DecodedInput {
 
 /** 按表头关键词打分，不依赖文件名 */
 function confidenceOfText(text: string): number {
-  if (text === '' || !TXN_ID_PATTERN.test(text)) return 0
+  if (text === '') return 0
+  // 记账本的表头没有交易号，必须放在交易明细的 TXN_ID_PATTERN 之前判断
+  if (findCashbookHeaderIndex(splitLines(text).lines) >= 0) return 0.95
+  if (!TXN_ID_PATTERN.test(text)) return 0
   // 商家订单号 + 商品名称/商品说明：支付宝账单的固定组合，其余 App 不会同时有
   if (
     text.includes('商家订单号') &&
@@ -217,6 +227,60 @@ function findHeaderIndex(lines: string[]): number {
   let bestScore = 0
   for (let i = 0; i < lines.length; i += 1) {
     const score = scoreHeaderLine(lines[i] ?? '')
+    if (score > bestScore) {
+      bestIndex = i
+      bestScore = score
+    }
+  }
+  return bestIndex
+}
+
+// ============================================================
+// 记账本表头
+// ============================================================
+
+/** 记账本表头：没有交易号，靠这组列名识别（8 列与 9 列两种导出都覆盖） */
+const CASHBOOK_HEADER_COLUMNS: readonly string[] = [
+  '记录时间',
+  '分类',
+  '收支类型',
+  '金额',
+  '备注',
+  '账户',
+  '来源',
+  '标签',
+]
+
+/** 三个列名同时出现才认，避免把说明文字里单独提到的「金额」当成表头 */
+const CASHBOOK_REQUIRED_COLUMNS: readonly string[] = ['记录时间', '收支类型', '金额']
+
+/** 一行按逗号/制表符拆开后，是否是记账本表头；是则返回列名 */
+function cashbookHeaderCells(line: string): string[] | null {
+  if (!line.includes(',') && !line.includes('\t')) return null
+  const cells = line.split(/[,\t]/).map((cell) => normalizeHeaderName(cell))
+  for (const name of CASHBOOK_REQUIRED_COLUMNS) {
+    if (!cells.includes(name)) return null
+  }
+  return cells
+}
+
+/** 记账本表头得分：必含三列，再按可选的记账本列名加分 */
+function scoreCashbookHeaderLine(line: string): number {
+  const cells = cashbookHeaderCells(line)
+  if (cells === null) return 0
+  let score = 1
+  for (const name of CASHBOOK_HEADER_COLUMNS) {
+    if (cells.includes(name)) score += 1
+  }
+  return score
+}
+
+/** 找到记账本表头；找不到返回 -1 */
+function findCashbookHeaderIndex(lines: string[]): number {
+  let bestIndex = -1
+  let bestScore = 0
+  for (let i = 0; i < lines.length; i += 1) {
+    const score = scoreCashbookHeaderLine(lines[i] ?? '')
     if (score > bestScore) {
       bestIndex = i
       bestScore = score
@@ -329,6 +393,159 @@ function scanCsv(body: string, headerLineNo: number, delimiter: string): ScanRes
 }
 
 // ============================================================
+// 记账本解析
+// ============================================================
+
+/**
+ * 记账本把个人转账记成「收入 / 支出」，和交易明细的「不计收支」口径不一致。
+ *
+ * 只收敛平台自己写明的个人往来：
+ * - `转账-亲妈` / `转账-冰玉`：备注以「转账-」开头；
+ * - `支付宝小荷包-转入`：自己账户之间搬运。
+ *
+ * 社保费、淘宝提现这类有明确用途的「转账」保持原方向——它们不是往来，
+ * 一刀切成不计收支会把真实支出/收入也删掉。
+ */
+function cashbookFlow(flow: string, category: string, note: string): string {
+  if (category === '转账' && (note.startsWith('转账-') || note.includes('小荷包'))) {
+    return '不计收支'
+  }
+  return flow
+}
+
+/** 记账本：列名固定，直接收敛成交易明细的字段名，归一化层无需改代码 */
+function parseCashbook(
+  text: string,
+  lines: string[],
+  starts: number[],
+  headerIndex: number,
+  batchId: string,
+  confidence: number,
+  warnings: string[],
+): ParseResult {
+  const headerLineNo = headerIndex + 1
+  const headerLine = lines[headerIndex] ?? ''
+  if (headerLineNo > 1) {
+    warnings.push(t('warn.header.skip', { line: headerLineNo, n: headerLineNo - 1 }))
+  }
+
+  const body = text.slice(starts[headerIndex] ?? 0)
+  const { headerCells, rows } = scanCsv(body, headerLineNo, detectDelimiter(headerLine))
+  const headers = headerCells.map(normalizeHeaderName)
+
+  if (headers.length === 0) {
+    warnings.push(t('warn.alipay.emptyHeader'))
+    return { source: SOURCE, confidence, records: [], warnings, failedRows: [] }
+  }
+
+  const keys = headers.map(columnKey)
+  const columnOf = (name: string): number => keys.indexOf(name)
+  const timeCol = columnOf('记录时间')
+  const flowCol = columnOf('收支类型')
+  const amountCol = columnOf('金额')
+  const categoryCol = columnOf('分类')
+  const noteCol = columnOf('备注')
+  const accountCol = columnOf('账户')
+
+  if (timeCol < 0 || flowCol < 0 || amountCol < 0) {
+    warnings.push(t('warn.alipay.noHeader'))
+    return { source: SOURCE, confidence, records: [], warnings, failedRows: [] }
+  }
+
+  // 9 列导出的表头末尾带一个没有名字的空列。列宽按有效列算，
+  // 否则数据行只要没写末尾那个逗号，就会被整行判成「列数不足」丢掉。
+  let width = headers.length
+  while (width > 0 && (headers[width - 1] ?? '') === '') width -= 1
+
+  const records: RawRecord[] = []
+  const failedRows: number[] = []
+  let problems = 0
+  let extraColumns = 0
+
+  const noteProblem = (lineNo: number, message: string): void => {
+    failedRows.push(lineNo)
+    problems += 1
+    if (problems <= MAX_LISTED) warnings.push(message)
+  }
+
+  for (const row of rows) {
+    const cells = row.cells.slice()
+    while (cells.length > width && (cells[cells.length - 1] ?? '') === '') cells.pop()
+
+    if (cells.length < width) {
+      noteProblem(
+        row.lineNo,
+        t('warn.row.tooFewCols', {
+          line: row.lineNo,
+          got: cells.length,
+          want: width,
+        }),
+      )
+      continue
+    }
+    // 有内容的额外列保留数据，只记 warning
+    if (cells.length > width) {
+      extraColumns += 1
+      if (extraColumns <= MAX_LISTED) {
+        warnings.push(
+          t('warn.row.extraCols', {
+            line: row.lineNo,
+            n: cells.length - width,
+          }),
+        )
+      }
+    }
+
+    const cell = (column: number): string =>
+      column < 0 ? '' : (cells[column] ?? '')
+    const amount = cell(amountCol).trim()
+    if (amount === '') {
+      noteProblem(row.lineNo, t('warn.row.emptyAmount', { line: row.lineNo }))
+      continue
+    }
+
+    const amountCents = parseAmountToCents(amount)
+    if (amountCents !== null && amountCents < 0) {
+      noteProblem(
+        row.lineNo,
+        t('warn.row.negativeAmount', { line: row.lineNo, amount }),
+      )
+      continue
+    }
+
+    const category = cell(categoryCol).trim()
+    const note = cell(noteCol).trim()
+    records.push({
+      batchId,
+      rowNo: row.lineNo,
+      fields: {
+        '交易时间': cell(timeCol).trim(),
+        '金额': amount,
+        '收/支': cashbookFlow(cell(flowCol).trim(), category, note),
+        '交易分类': category,
+        '商品说明': note,
+        '收/付款方式': cell(accountCol).trim(),
+      },
+      rawText: row.rawText,
+    })
+  }
+
+  if (problems > MAX_LISTED) {
+    warnings.push(
+      t('warn.alipay.moreProblems', { n: problems - MAX_LISTED, total: problems }),
+    )
+  }
+  if (extraColumns > MAX_LISTED) {
+    warnings.push(t('warn.alipay.moreExtra', { n: extraColumns - MAX_LISTED }))
+  }
+  if (records.length === 0) {
+    warnings.push(t('warn.alipay.noRows'))
+  }
+
+  return { source: SOURCE, confidence, records, warnings, failedRows }
+}
+
+// ============================================================
 // Parser
 // ============================================================
 
@@ -350,6 +567,21 @@ export class AlipayParser implements Parser {
 
     const confidence = confidenceOfText(text)
     const { lines, starts } = splitLines(text)
+
+    // 记账本优先：它没有交易号，走 findHeaderIndex 一定找不到表头
+    const cashbookHeaderIndex = findCashbookHeaderIndex(lines)
+    if (cashbookHeaderIndex >= 0) {
+      return parseCashbook(
+        text,
+        lines,
+        starts,
+        cashbookHeaderIndex,
+        batchId,
+        confidence,
+        warnings,
+      )
+    }
+
     const headerIndex = findHeaderIndex(lines)
 
     // 解析器可以整份解析失败，但不能整批抛错：找不到表头时返回空结果 + warning，

@@ -139,6 +139,10 @@ function classifyByTradeType(txn: Txn): ClassifyResult | null {
  * 真实账单里 89 笔支出只有 27 笔分类得出来。平台自己标的一级分类能全覆盖，
  * 所以拿它做**最后兜底**——词典命中过就轮不到它。
  *
+ * 记账本（cashbook）的一级分类和交易明细叫法不同（餐饮 / 生活日用 / 穿搭美容
+ * / 休闲玩乐 / 学习 / 交通 / 医疗保健 / 运动），这里一并收进来；记账本没有
+ * 「交易对方」列，平台分类是本地小店唯一的分类线索。
+ *
  * 只收语义明确的几个。「充值缴费」把话费和水电燃气混在一起、
  * 「商业服务」「生活服务」太笼统，映射过去等于把错的分类写进账本，
  * 这些一律不映射，让它落回「其他」。
@@ -154,6 +158,16 @@ const PLATFORM_CATEGORY_RULES: readonly {
   { category: '宠物', categoryId: 'cat_pet' },
   { category: '文化休闲', categoryId: 'cat_entertainment' },
   { category: '教育培训', categoryId: 'cat_education' },
+  // 记账本的一级分类
+  { category: '餐饮', categoryId: 'cat_food' },
+  { category: '购物', categoryId: 'cat_shopping' },
+  { category: '生活日用', categoryId: 'cat_shopping', subCategoryId: 'cat_shopping_daily' },
+  { category: '穿搭美容', categoryId: 'cat_shopping', subCategoryId: 'cat_shopping_clothing' },
+  { category: '休闲玩乐', categoryId: 'cat_entertainment' },
+  { category: '学习', categoryId: 'cat_education' },
+  { category: '交通', categoryId: 'cat_transport' },
+  { category: '医疗保健', categoryId: 'cat_medical' },
+  { category: '运动', categoryId: 'cat_entertainment', subCategoryId: 'cat_entertainment_sport' },
 ]
 
 /**

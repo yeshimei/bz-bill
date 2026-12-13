@@ -119,6 +119,24 @@ describe('平台分类只做兜底', () => {
   })
 })
 
+describe('支付宝记账本一级分类兜底', () => {
+  it.each([
+    ['餐饮', 'cat_food', undefined],
+    ['购物', 'cat_shopping', undefined],
+    ['生活日用', 'cat_shopping', 'cat_shopping_daily'],
+    ['穿搭美容', 'cat_shopping', 'cat_shopping_clothing'],
+    ['休闲玩乐', 'cat_entertainment', undefined],
+    ['学习', 'cat_education', undefined],
+    ['交通', 'cat_transport', undefined],
+    ['医疗保健', 'cat_medical', undefined],
+    ['运动', 'cat_entertainment', 'cat_entertainment_sport'],
+  ])('「%s」→ %s', (platformCategory, categoryId, subCategoryId) => {
+    const result = categoryOf(makeTxn({ merchant: '某某', tradeType: platformCategory }))
+    expect(result.categoryId).toBe(categoryId)
+    expect(result.subCategoryId).toBe(subCategoryId)
+  })
+})
+
 describe('不映射的分类保持原样', () => {
   it.each(['充值缴费', '商业服务', '生活服务', '其他', '转账红包', '投资理财', '信用借还'])(
     '「%s」不猜，落回 cat_other',
