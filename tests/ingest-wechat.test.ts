@@ -692,3 +692,122 @@ describe('WechatParser.parse：xlsx 日期序列号与表头容错（红队回�
     expect(result.warnings.join('\n')).toContain('金额为负')
   })
 })
+
+// ============================================================
+// 6. Excel 另存 CSV / 多 sheet / 表头兜底（反馈回归）
+// ============================================================
+
+const FIXTURE_DIR = fileURLToPath(new URL('./fixtures/', import.meta.url))
+
+function fixture(name: string): Uint8Array {
+  return readFileSync(`${FIXTURE_DIR}${name}`)
+}
+
+function multiSheetXlsx(sheets: { name: string; rows: (string | number)[][] }[]): Uint8Array {
+  const workbook =
+    XML_HEAD +
+    '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+    '<sheets>' +
+    sheets
+      .map(
+        (sheet, index) =>
+          `<sheet name="${escapeXml(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`,
+      )
+      .join('') +
+    '</sheets></workbook>'
+
+  const rels =
+    XML_HEAD +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    sheets
+      .map(
+        (_sheet, index) =>
+          `<Relationship Id="rId${index + 1}" ` +
+          'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" ' +
+          `Target="worksheets/sheet${index + 1}.xml"/>`,
+      )
+      .join('') +
+    '</Relationships>'
+
+  const files: Record<string, string> = {
+    '[Content_Types].xml': CONTENT_TYPES,
+    'xl/workbook.xml': workbook,
+    'xl/_rels/workbook.xml.rels': rels,
+  }
+  sheets.forEach((sheet, index) => {
+    files[`xl/worksheets/sheet${index + 1}.xml`] = sheetXmlFromRows(sheet.rows)
+  })
+  return zipOf(files)
+}
+
+describe('WechatParser：Excel 另存 CSV 的编码兼容', () => {
+  it('GBK 编码的 CSV 仍能识别并解析出记录', async () => {
+    const bytes = fixture('wechat-gbk.csv')
+
+    expect(parser.sniff(input(bytes, '微信支付账单.csv'))).toBeGreaterThanOrEqual(0.9)
+
+    const result = await parser.parse(input(bytes, '微信支付账单.csv'), 'batch-gbk')
+
+    expect(result.records).toHaveLength(1)
+    expect(result.records[0]?.fields['交易对方']).toBe('早餐店')
+    expect(result.records[0]?.fields['交易时间']).toBe('2026-01-02 08:15:00')
+  })
+
+  it('UTF-16LE BOM 的 CSV 仍能识别并解析出记录', async () => {
+    const bytes = fixture('wechat-utf16le.csv')
+
+    expect(parser.sniff(input(bytes, '微信支付账单.csv'))).toBeGreaterThanOrEqual(0.9)
+
+    const result = await parser.parse(input(bytes, '微信支付账单.csv'), 'batch-utf16')
+
+    expect(result.records).toHaveLength(1)
+    expect(result.records[0]?.fields['交易对方']).toBe('早餐店')
+    expect(result.records[0]?.fields['交易时间']).toBe('2026-01-02 08:15:00')
+  })
+})
+
+describe('WechatParser：xlsx 多 sheet 选择', () => {
+  const cover = [['微信支付账单说明'], ['本页为导出说明，不是明细表']]
+  const detail = [
+    ['微信支付账单明细'],
+    HEADER_CELLS,
+    ['2026-01-02 08:15:00', '商户消费', '早餐店', '豆浆油条', '支出', '8.00', '零钱', '支付成功', '1', '2', '/'],
+  ]
+
+  it('封面页在前、明细页在后时仍能识别并解析明细', async () => {
+    const bytes = multiSheetXlsx([
+      { name: '说明', rows: cover },
+      { name: '账单明细', rows: detail },
+    ])
+
+    expect(parser.sniff(input(bytes, '微信支付账单.xlsx'))).toBeGreaterThanOrEqual(0.9)
+
+    const result = await parser.parse(input(bytes, '微信支付账单.xlsx'), 'batch-sheets')
+
+    expect(result.records).toHaveLength(1)
+    expect(result.records[0]?.fields['交易对方']).toBe('早餐店')
+  })
+})
+
+describe('WechatParser：无「微信支付账单」标记时的表头兜底', () => {
+  it('时间、交易对方、金额三列齐全时仍按微信账单识别', async () => {
+    const csv = [
+      '交易时间,交易对方,收/支,金额(元)',
+      '2026-01-02 08:15:00,早餐店,支出,8.00',
+    ].join('\n')
+
+    expect(parser.sniff(input(strToU8(csv), '账单.csv'))).toBeGreaterThanOrEqual(0.9)
+
+    const result = await parser.parse(input(strToU8(csv), '账单.csv'), 'batch-header')
+
+    expect(result.records).toHaveLength(1)
+    expect(result.records[0]?.fields['交易对方']).toBe('早餐店')
+  })
+
+  it('没有收/支列时不把银行流水抢成微信账单', () => {
+    const csv = ['交易时间,交易对方,金额(元)', '2026-01-02 08:15:00,某公司,8.00'].join('\n')
+
+    expect(parser.sniff(input(strToU8(csv), '银行流水.csv'))).toBe(0)
+  })
+})

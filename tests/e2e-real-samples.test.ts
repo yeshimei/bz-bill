@@ -283,6 +283,62 @@ describe.skipIf(!HAS_WECHAT_YEAR_SAMPLE)('真实微信整年账单 → 完整管
   })
 })
 
+/**
+ * 公开历史样本：
+ * - 2019 CSV / 旧版 xlsx 来自 double-entry-generator 的 example/wechat；
+ * - FAQ 演示 xlsx 来自 run-liyi/wechatpay 的 sample/demo-bill.xlsx。
+ * 用来防新编码 / 多 sheet 修复把老格式读坏；样本同样只在本地 samples/。
+ */
+const WECHAT_2019_CSV = 'samples/wechat-2019.csv'
+const HAS_WECHAT_2019_CSV = existsSync(WECHAT_2019_CSV)
+const WECHAT_OLD_XLSX = 'samples/wechat-old.xlsx'
+const HAS_WECHAT_OLD_XLSX = existsSync(WECHAT_OLD_XLSX)
+const WECHAT_DEMO_XLSX = 'samples/wechat-demo-runliyi.xlsx'
+const HAS_WECHAT_DEMO_XLSX = existsSync(WECHAT_DEMO_XLSX)
+
+describe.skipIf(!HAS_WECHAT_2019_CSV)('公开 2019 微信 CSV → 完整管线', () => {
+  it('旧版说明行 + CSV 表头能整份解析', async () => {
+    const bytes = new Uint8Array(readFileSync(WECHAT_2019_CSV))
+    const result = await importBytes(
+      { fileName: 'wechat-2019.csv', bytes },
+      new MemoryRepo(),
+      { parsers: createDefaultParsers() },
+    )
+
+    expect(result.failedRows).toEqual([])
+    expect(result.stats.total).toBe(27)
+    expect(result.txns).toHaveLength(27)
+  })
+})
+
+describe.skipIf(!HAS_WECHAT_OLD_XLSX)('公开旧版微信 xlsx → 完整管线', () => {
+  it('单 sheet 旧格式能整份解析', async () => {
+    const bytes = new Uint8Array(readFileSync(WECHAT_OLD_XLSX))
+    const result = await importBytes(
+      { fileName: 'wechat-old.xlsx', bytes },
+      new MemoryRepo(),
+      { parsers: createDefaultParsers() },
+    )
+
+    expect(result.failedRows).toEqual([])
+    expect(result.stats.total).toBe(27)
+  })
+})
+
+describe.skipIf(!HAS_WECHAT_DEMO_XLSX)('公开演示版微信 xlsx → 完整管线', () => {
+  it('2026 演示账单能整份解析', async () => {
+    const bytes = new Uint8Array(readFileSync(WECHAT_DEMO_XLSX))
+    const result = await importBytes(
+      { fileName: 'wechat-demo-runliyi.xlsx', bytes },
+      new MemoryRepo(),
+      { parsers: createDefaultParsers() },
+    )
+
+    expect(result.failedRows).toEqual([])
+    expect(result.stats.total).toBe(20)
+  })
+})
+
 const ALIPAY_YEAR_SAMPLE = 'samples/alipay-2026-year.csv'
 const HAS_ALIPAY_YEAR_SAMPLE = existsSync(ALIPAY_YEAR_SAMPLE)
 

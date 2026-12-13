@@ -24,7 +24,6 @@ import { t } from '../../i18n/strings'
 const WORKBOOK_PATH = 'xl/workbook.xml'
 const WORKBOOK_RELS_PATH = 'xl/_rels/workbook.xml.rels'
 const SHARED_STRINGS_PATH = 'xl/sharedStrings.xml'
-const FALLBACK_SHEET_PATH = 'xl/worksheets/sheet1.xml'
 
 /** Excel 规范上限：1048576 行 × 16384 列（XFD） */
 const MAX_ROW_NUMBER = 1_048_576
@@ -162,45 +161,73 @@ function normalizeZipPath(path: string): string {
   return parts.join('/')
 }
 
-/** 读第一个 sheet 在 zip 里的路径：workbook.xml 的 r:id → workbook.xml.rels 的 Target */
-function resolveSheetPath(files: Record<string, Uint8Array>, workbookXml: string): string {
-  const firstSheet = findElements(workbookXml, 'sheet').next()
-  if (firstSheet.done) {
-    throw new Error(t('warn.xlsx.noSheetNode', { path: WORKBOOK_PATH }))
-  }
+/** 一个工作表：名字保留 workbook.xml 里的原文，rows 与 readXlsxRows 同口径 */
+export interface XlsxSheet {
+  name: string
+  rows: string[][]
+}
 
-  const sheetName = firstSheet.value.attrs['name'] ?? t('warn.xlsx.unnamed')
-  const relId = firstSheet.value.attrs['r:id']
+interface SheetSpec {
+  name: string
+  path: string
+}
 
+/** workbook.xml 的 r:id → rels 里的 Target（相对 xl/ 的路径） */
+function relationshipTargets(files: Record<string, Uint8Array>): Map<string, string> {
+  const targets = new Map<string, string>()
   const relsXml = readXml(files, WORKBOOK_RELS_PATH)
-  if (relsXml !== null && relId !== undefined) {
-    for (const rel of findElements(relsXml, 'Relationship')) {
-      if (rel.attrs['Id'] !== relId) continue
-      const target = rel.attrs['Target']
-      if (target === undefined) break
-      // rels 里的 Target 相对于 xl/，也可能写成以 / 或 xl/ 开头的绝对路径
-      const normalized = normalizeZipPath(target)
-      const candidate = normalized.startsWith('xl/') ? normalized : `xl/${normalized}`
-      if (files[candidate] !== undefined) return candidate
-      break
+  if (relsXml === null) return targets
+
+  for (const rel of findElements(relsXml, 'Relationship')) {
+    const id = rel.attrs['Id']
+    const target = rel.attrs['Target']
+    if (id === undefined || target === undefined) continue
+    const normalized = normalizeZipPath(target)
+    targets.set(id, normalized.startsWith('xl/') ? normalized : `xl/${normalized}`)
+  }
+  return targets
+}
+
+/**
+ * 解析 workbook 里所有 sheet 的路径，顺序与 workbook 一致。
+ *
+ * rels 缺失或单个 Target 对不上时，按同序号 Worksheet 兜底；这样
+ * 老导出（只有 sheet1.xml）和新导出（多 sheet）都能读。
+ */
+function resolveSheetSpecs(files: Record<string, Uint8Array>, workbookXml: string): SheetSpec[] {
+  const targets = relationshipTargets(files)
+  const specs: SheetSpec[] = []
+
+  let ordinal = 1
+  for (const element of findElements(workbookXml, 'sheet')) {
+    const name = element.attrs['name'] ?? t('warn.xlsx.unnamed')
+    const relId = element.attrs['r:id']
+    let path = relId === undefined ? undefined : targets.get(relId)
+    if (path === undefined) {
+      const fallback = `xl/worksheets/sheet${ordinal}.xml`
+      if (files[fallback] !== undefined) path = fallback
     }
+    ordinal += 1
+    if (path === undefined || files[path] === undefined) continue
+    if (!/^xl\/worksheets\/[^/]+\.xml$/i.test(path)) continue
+    if (specs.some((spec) => spec.path === path)) continue
+    specs.push({ name, path })
   }
 
-  if (files[FALLBACK_SHEET_PATH] !== undefined) return FALLBACK_SHEET_PATH
+  if (specs.length > 0) return specs
 
-  // rels 损坏时的兜底：按 sheet 后的数字自然序，不能按字典序——
-  // 字典序会把 sheet10.xml 排在 sheet2.xml 前面，读错整份账单。
+  // workbook 没有 sheet 节点或 rels 全坏时，按文件序号兜底。
   const anySheet = Object.keys(files)
-    .filter((name) => /^xl\/worksheets\/.+\.xml$/i.test(name))
+    .filter((name) => /^xl\/worksheets\/[^/]+\.xml$/i.test(name))
     .sort((a, b) => {
       const na = /sheet(\d+)\.xml$/i.exec(a)?.[1]
       const nb = /sheet(\d+)\.xml$/i.exec(b)?.[1]
       if (na !== undefined && nb !== undefined) return Number(na) - Number(nb)
       return a.localeCompare(b)
     })[0]
-  if (anySheet !== undefined) return anySheet
+  if (anySheet !== undefined) return [{ name: t('warn.xlsx.unnamed'), path: anySheet }]
 
-  throw new Error(t('warn.xlsx.sheetNotFound', { name: sheetName }))
+  throw new Error(t('warn.xlsx.sheetNotFound', { name: t('warn.xlsx.unnamed') }))
 }
 
 // ============================================================
@@ -312,25 +339,12 @@ function parseSheet(sheetXml: string, sharedStrings: string[], warn: WarnFn): st
 // 入口
 // ============================================================
 
-/**
- * 读取 xlsx 里第一个 sheet 的全部行。
- *
- * 返回值的下标 + 1 = Excel 物理行号（缺失行是空数组）；每行长度 = 该行最大列号，
- * 缺失单元格为 ''。越界的共享字符串引用降级为空串，行/列号超过 Excel 上限的
- * 节点直接忽略——这些都写进 `warnings`（不传则不收集）。
- *
- * `meta` 是可选的输出参数：解析到 `workbookPr date1904` 时写回 `date1904 = true`。
- * Mac Excel 导出的 xlsx 用 1904 日期系统，序列号比 1900 系统少 1462 天，
- * 调用方换算日期时必须知道这一点。
- *
- * 结构性错误（不是 zip、缺 workbook.xml、XML 结构坏了）仍抛 Error，由调用方
- * 决定是否整份降级。
- */
-export function readXlsxRows(
+function readXlsxSheetList(
   bytes: Uint8Array,
-  warnings?: string[],
-  meta?: { date1904?: boolean },
-): string[][] {
+  warnings: string[] | undefined,
+  meta: { date1904?: boolean } | undefined,
+  limit: number,
+): XlsxSheet[] {
   let files: Record<string, Uint8Array>
   try {
     files = unzipSync(bytes)
@@ -344,12 +358,7 @@ export function readXlsxRows(
   }
   if (meta !== undefined) meta.date1904 = readDate1904(workbookXml)
 
-  const sheetPath = resolveSheetPath(files, workbookXml)
-  const sheetXml = readXml(files, sheetPath)
-  if (sheetXml === null) {
-    throw new Error(t('warn.xlsx.sheetUnreadable', { path: sheetPath }))
-  }
-
+  const specs = resolveSheetSpecs(files, workbookXml)
   const sink = warnings ?? []
   let pushed = 0
   let suppressed = 0
@@ -363,10 +372,49 @@ export function readXlsxRows(
   }
 
   const sharedStrings = readSharedStrings(readXml(files, SHARED_STRINGS_PATH))
-  const rows = parseSheet(sheetXml, sharedStrings, warn)
+  const sheets: XlsxSheet[] = []
+  for (const spec of specs.slice(0, limit)) {
+    const sheetXml = readXml(files, spec.path)
+    if (sheetXml === null) {
+      warn(`工作表「${spec.name}」在 ${spec.path} 读不出来，已跳过`)
+      continue
+    }
+    sheets.push({ name: spec.name, rows: parseSheet(sheetXml, sharedStrings, warn) })
+  }
 
   if (suppressed > 0) sink.push(`xlsx 另有 ${suppressed} 处畸形单元格或行已忽略`)
-  return rows
+  if (sheets.length === 0) {
+    throw new Error(t('warn.xlsx.sheetUnreadable', { path: specs[0]?.path ?? WORKBOOK_PATH }))
+  }
+  return sheets
+}
+
+/**
+ * 读取 xlsx 里所有 sheet 的全部行，顺序与 workbook 一致。
+ *
+ * 每张表的 rows 口径与 readXlsxRows 相同：下标 + 1 = Excel 物理行号。
+ * 单张表 XML 读不出来时只跳过该表并记 warning，不整份失败；
+ * 一张都读不出来才抛结构性错误。
+ */
+export function readXlsxSheets(
+  bytes: Uint8Array,
+  warnings?: string[],
+  meta?: { date1904?: boolean },
+): XlsxSheet[] {
+  return readXlsxSheetList(bytes, warnings, meta, Number.POSITIVE_INFINITY)
+}
+
+/**
+ * 读取 xlsx 里第一个 sheet 的全部行。
+ *
+ * 兼容旧调用方；需要跨 sheet 找表头时用 readXlsxSheets。
+ */
+export function readXlsxRows(
+  bytes: Uint8Array,
+  warnings?: string[],
+  meta?: { date1904?: boolean },
+): string[][] {
+  return readXlsxSheetList(bytes, warnings, meta, 1)[0]?.rows ?? []
 }
 
 function readSharedStrings(xml: string | null): string[] {

@@ -5081,8 +5081,11 @@ button.bz-year-month-enter {
    文件卡 → 来源行 → 说明 → 全部行表格 → 底栏。
    表格自己滚动、表头吸顶；弹窗体只负责给内容一个固定的高度。 */
 .modal.bz-preview-modal {
+  display: flex;
+  flex-direction: column;
   width: min(740px, 94vw);
   max-width: min(740px, 94vw);
+  height: min(760px, calc(100vh - 40px));
   max-height: min(760px, calc(100vh - 40px));
   padding: 0;
   overflow: hidden;
@@ -5102,8 +5105,10 @@ button.bz-year-month-enter {
 
 .modal.bz-preview-modal .modal-content.bz-preview {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  max-height: min(758px, calc(100vh - 42px));
+  min-height: 0;
+  max-height: none;
   padding: 0;
   overflow: hidden;
   background: var(--bz-surface);
@@ -5705,11 +5710,12 @@ button.bz-year-month-enter {
 /* 原型按弹窗宽度 560px 切紧凑版；弹窗是 94vw，对应视口约 595px */
 @media (max-width: 595px) {
   .modal.bz-preview-modal {
+    height: calc(100dvh - 24px);
     max-height: calc(100dvh - 24px);
   }
 
   .modal.bz-preview-modal .modal-content.bz-preview {
-    max-height: calc(100dvh - 26px);
+    max-height: none;
   }
 
   .bz-preview-head {

@@ -25,8 +25,8 @@ import Papa from 'papaparse'
 import { parseAmountToCents } from '../normalize/money'
 
 import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
-import { readXlsxRows } from './xlsx'
-import { normalizeNewlines } from './rows'
+import { readXlsxSheets, type XlsxSheet } from './xlsx'
+import { decodeText, normalizeNewlines } from './rows'
 import { t, locale } from '../../i18n/strings'
 
 const SOURCE: SourceId = 'wechat'
@@ -75,11 +75,6 @@ interface Extracted {
 
 function stripBom(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
-}
-
-/** 坏字节用替换字符容错，不整批抛错 */
-function decodeUtf8(bytes: Uint8Array): string {
-  return stripBom(new TextDecoder('utf-8', { fatal: false }).decode(bytes))
 }
 
 /** zip 的本地文件头 / 空档案 / 分卷标记 */
@@ -139,7 +134,7 @@ function extract(input: ParseInput): Extracted {
   const warnings: string[] = []
 
   if (!looksLikeZip(input.bytes)) {
-    return { kind: 'csv', rows: parseCsvText(decodeUtf8(input.bytes)), warnings }
+    return { kind: 'csv', rows: parseCsvText(decodeText(input.bytes)), warnings }
   }
 
   let files: Record<string, Uint8Array>
@@ -153,16 +148,17 @@ function extract(input: ParseInput): Extracted {
   if (files['xl/workbook.xml'] !== undefined) {
     try {
       const meta: { date1904?: boolean } = {}
-      const rows = readXlsxRows(input.bytes, warnings, meta)
+      const sheets = readXlsxSheets(input.bytes, warnings, meta)
+      const chosen = pickWechatSheet(sheets)
       return {
         kind: 'xlsx',
-        rows,
+        rows: chosen?.rows ?? [],
         warnings,
         ...(meta.date1904 === true ? { date1904: true } : {}),
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      // 保留 readXlsxRows 已经收集到的 warning，再补一条结构性失败
+      // 保留 readXlsxSheets 已经收集到的 warning，再补一条结构性失败
       return { kind: 'xlsx', rows: [], warnings: [...warnings, `xlsx 读取失败：${message}`] }
     }
   }
@@ -187,7 +183,7 @@ function extract(input: ParseInput): Extracted {
     return { kind: 'csv', rows: [], warnings: [t('warn.zip.unreadable', { name: chosen })] }
   }
 
-  return { kind: 'csv', rows: parseCsvText(decodeUtf8(data)), warnings }
+  return { kind: 'csv', rows: parseCsvText(decodeText(data)), warnings }
 }
 
 // ============================================================
@@ -222,14 +218,41 @@ function confidenceOfRows(rows: string[][]): number {
     }
   }
 
-  // 没有说明行时退回表头特征
+  // 没有说明行时看表头：时间、交易对方、金额三列齐全就够，
+  // 不再强制交易单号/当前状态——新版导出可能删掉这两列。
   const headerIndex = findHeaderRow(rows)
   if (headerIndex < 0) return 0
 
   const header = rows[headerIndex] ?? []
+  const keys = header.map(headerKey)
+  const hasTime = keys.some((key) => key.includes(HEADER_TIME) || key.includes(HEADER_DATE))
+  const hasCounterparty = keys.some((key) => key.includes(HEADER_COUNTERPARTY))
+  const hasAmount = keys.some((key) => AMOUNT_COLUMN_RE.test(key))
+  const hasFlow = header.some((cell) => cell.includes('收/支') || cell.includes('收支'))
   const hasBillNo = header.some((cell) => cell.includes(HEADER_BILL_NO))
   const hasStatus = header.some((cell) => cell.includes(HEADER_STATUS))
-  return hasBillNo && hasStatus ? 0.9 : 0
+  const legacyHeader = hasBillNo && hasStatus
+  return hasTime && hasCounterparty && ((hasAmount && hasFlow) || legacyHeader) ? 0.9 : 0
+}
+
+/**
+ * 新版 xlsx 可能把说明页放在第一个 sheet，明细页在后面。
+ * 按「微信支付账单」标记或完整表头挑分数最高的那张；都不像时退回第一张，
+ * 让 parse 的「未找到表头」warning 仍然指向用户实际看到的页面。
+ */
+function pickWechatSheet(sheets: XlsxSheet[]): XlsxSheet | undefined {
+  let best: XlsxSheet | undefined
+  let bestScore = 0
+  for (const sheet of sheets) {
+    // 说明页也可能带「微信支付账单」标题，只有出现表头才算明细页
+    if (findHeaderRow(sheet.rows) < 0) continue
+    const score = confidenceOfRows(sheet.rows)
+    if (score > bestScore) {
+      best = sheet
+      bestScore = score
+    }
+  }
+  return best ?? sheets[0]
 }
 
 /** 只用于匹配列语义：去空白，全角括号转半角；fields 的键仍用表头原文 */
