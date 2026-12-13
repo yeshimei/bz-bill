@@ -4,7 +4,8 @@
  * 支付宝 2026 版导出多了一列「交易分类」，是平台自己的一级归类。
  * 2026-12 接入 2865 条商户词典后，连锁品牌基本都能命中；但「绿尚鲜」
  * 这种本地小店、打码商户名（`柯喜**n`）仍然认不出。平台自己标的一级分类
- * 能覆盖它们，所以拿它做**最后兜底**：词典命中就绝不用它。
+ * 能覆盖它们：词典完全没命中时做**最后兜底**；词典只是包含命中时，
+ * 两者同属一个一级分类才互相校验，冲突仍以词典为准。
  */
 
 import { describe, expect, it } from 'vitest'
@@ -128,7 +129,14 @@ describe('支付宝记账本一级分类兜底', () => {
     ['休闲玩乐', 'cat_entertainment', undefined],
     ['学习', 'cat_education', undefined],
     ['交通', 'cat_transport', undefined],
+    ['交通出行', 'cat_transport', undefined],
+    ['住房物业', 'cat_housing', undefined],
     ['医疗保健', 'cat_medical', undefined],
+    ['医疗健康', 'cat_medical', undefined],
+    ['酒店旅游', 'cat_travel', undefined],
+    ['美容美发', 'cat_shopping', 'cat_shopping_beauty'],
+    ['数码电器', 'cat_shopping', 'cat_shopping_digital'],
+    ['运动户外', 'cat_shopping', 'cat_shopping_sports'],
     ['运动', 'cat_entertainment', 'cat_entertainment_sport'],
     ['金融保险', 'cat_other', 'cat_other_finance'],
     ['生活服务', 'cat_other', 'cat_other_service'],
@@ -140,14 +148,21 @@ describe('支付宝记账本一级分类兜底', () => {
 })
 
 describe('不映射的分类保持原样', () => {
-  it.each(['充值缴费', '商业服务', '其他', '转账红包', '投资理财', '信用借还'])(
-    '「%s」不猜，落回 cat_other',
-    (platformCategory) => {
-      expect(
-        categoryOf(makeTxn({ merchant: '某某', tradeType: platformCategory })).categoryId,
-      ).toBe('cat_other')
-    },
-  )
+  it.each([
+    '充值缴费',
+    '商业服务',
+    '其他',
+    '转账红包',
+    '投资理财',
+    '信用借还',
+    '家居家装',
+    '爱车养车',
+    '亲子',
+  ])('「%s」不猜，落回 cat_other', (platformCategory) => {
+    expect(
+      categoryOf(makeTxn({ merchant: '某某', tradeType: platformCategory })).categoryId,
+    ).toBe('cat_other')
+  })
 })
 
 describe('不影响其他来源', () => {

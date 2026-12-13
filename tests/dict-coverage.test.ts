@@ -56,6 +56,8 @@ describe.skipIf(!HAS_SAMPLES)('词典覆盖率基线（203 笔真实样本）', 
       else if (entries.some((entry) => key.includes(entry.key))) contained += 1
     }
 
+    // 2026-12 审核自动化没有扩词典；Anomaly 由分类器的已知商户提示识别，
+    // 因此这里仍维持接入时的 53 + 51 基线。
     expect(txns).toHaveLength(203)
     expect({ exact, contained }).toEqual({ exact: 53, contained: 51 })
   })

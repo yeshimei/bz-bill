@@ -11,6 +11,7 @@
 import { MERCHANT_DICT, findExactEntry, findLongestEntry } from './dict'
 import type { MerchantDictEntry } from './dict'
 import { matchRuleOf } from './rules'
+import { getCategoryById } from './builtin-categories'
 
 import type { Rule, Txn } from '../model/types'
 
@@ -30,6 +31,29 @@ function dictResult(entry: MerchantDictEntry, confidence: number): ClassifyResul
         confidence,
         origin: 'dict',
       }
+}
+
+/** 一级分类 ID：二级分类归到它的父级；一级分类返回自身。 */
+function topCategoryIdOf(categoryId: string): string {
+  return getCategoryById(categoryId)?.parentId ?? categoryId
+}
+
+/**
+ * 两个分类是否属于同一个语义家族。
+ *
+ * 普通一级分类按父级比较；`cat_other` 下的税费/软件/金融服务彼此不是
+ * 同一件事，必须连二级一起相同，不能因为都挂在「其他」下就当成一致。
+ */
+function sameCategoryFamily(
+  aId: string,
+  aSubId: string | undefined,
+  bId: string,
+  bSubId: string | undefined,
+): boolean {
+  const topA = topCategoryIdOf(aId)
+  if (topA !== topCategoryIdOf(bId)) return false
+  if (topA !== 'cat_other') return true
+  return aId === bId && aSubId === bSubId
 }
 
 // ============================================================
@@ -129,7 +153,7 @@ function classifyByTradeType(txn: Txn): ClassifyResult | null {
 }
 
 // ============================================================
-// 平台分类兜底（支付宝「交易分类」）
+// 平台分类（支付宝「交易分类」）：词典兜底 + 模糊命中交叉校验
 // ============================================================
 
 /**
@@ -137,13 +161,17 @@ function classifyByTradeType(txn: Txn): ClassifyResult | null {
  *
  * 内置词典认的是商户名，对「米线」「绿尚鲜」「油酥烧饼」这种本地小店没辙：
  * 真实账单里 89 笔支出只有 27 笔分类得出来。平台自己标的一级分类能全覆盖，
- * 所以拿它做**最后兜底**——词典命中过就轮不到它。
+ * 所以拿它做**最后兜底**：词典完全没命中时用它。
+ *
+ * 另外，词典包含命中（0.82）会再和平台分类比一次：两边同属一个一级分类时
+ * 抬到 0.9，冲突时保留词典判断。平台分类会偶尔标错（烧饼店被标成
+ * 「教育培训」），不能反过来覆盖已经认出的商户。
  *
  * 记账本（cashbook）的一级分类和交易明细叫法不同（餐饮 / 生活日用 / 穿搭美容
  * / 休闲玩乐 / 学习 / 交通 / 医疗保健 / 运动），这里一并收进来。记账本的商户
  * 从备注还原，还原不出的本地小店就靠平台分类兜底。
  *
- * 只收语义明确的几个。「充值缴费」把话费和水电燃气混在一起、
+ * 只收语义明确的类目。「充值缴费」把话费和水电燃气混在一起、
  * 「商业服务」太笼统，映射过去等于把错的分类写进账本，这些一律不映射，
  * 让它落回「其他」。「金融保险」「生活服务」本身就和内置的
  * 「金融服务」「生活服务」同名，直接对应。
@@ -167,7 +195,14 @@ const PLATFORM_CATEGORY_RULES: readonly {
   { category: '休闲玩乐', categoryId: 'cat_entertainment' },
   { category: '学习', categoryId: 'cat_education' },
   { category: '交通', categoryId: 'cat_transport' },
+  { category: '交通出行', categoryId: 'cat_transport' },
+  { category: '住房物业', categoryId: 'cat_housing' },
   { category: '医疗保健', categoryId: 'cat_medical' },
+  { category: '医疗健康', categoryId: 'cat_medical' },
+  { category: '酒店旅游', categoryId: 'cat_travel' },
+  { category: '美容美发', categoryId: 'cat_shopping', subCategoryId: 'cat_shopping_beauty' },
+  { category: '数码电器', categoryId: 'cat_shopping', subCategoryId: 'cat_shopping_digital' },
+  { category: '运动户外', categoryId: 'cat_shopping', subCategoryId: 'cat_shopping_sports' },
   { category: '运动', categoryId: 'cat_entertainment', subCategoryId: 'cat_entertainment_sport' },
   { category: '金融保险', categoryId: 'cat_other', subCategoryId: 'cat_other_finance' },
   { category: '生活服务', categoryId: 'cat_other', subCategoryId: 'cat_other_service' },
@@ -176,12 +211,81 @@ const PLATFORM_CATEGORY_RULES: readonly {
 /**
  * 平台分类的置信度。
  *
- * 只映射语义明确的一级分类（餐饮 / 日用 / 服饰 / 宠物 / 文化 / 教育 /
- * 金融保险 / 生活服务），命中即可直接入库：平台粒度粗、偶尔标错（烧饼店
- * 被标成「教育培训」），但错的那几笔在账本里改一次分类就行，不值得让用户
- * 为四五十笔逐个确认。含糊的「充值缴费」「商业服务」仍然不映射、落回其他。
+ * 只映射语义明确的类目（餐饮 / 日用 / 服饰 / 宠物 / 文化 / 教育 / 交通 /
+ * 住房 / 医疗 / 旅游 / 美容 / 数码 / 运动 / 金融保险 / 生活服务），命中即可
+ * 直接入库：平台粒度粗、偶尔标错（烧饼店被标成「教育培训」），所以它只在
+ * 词典没命中时兜底，或与词典模糊命中同父类时做交叉校验。含糊的「充值缴费」
+ * 「商业服务」「家居家装」「爱车养车」「亲子」仍然不映射、落回其他。
  */
 const PLATFORM_CATEGORY_CONFIDENCE = 0.9
+
+/**
+ * 明确的商户业态词：商户名里带这些词，分类通常已经足够确定。
+ *
+ * 只收「业态」不收「品牌」——小米生态链、盒马鲜生这类品牌词仍按 0.82
+ * 留在黄档，避免品牌词把分类带偏。这里提升的是词典包含命中，
+ * 精确命中仍然是 0.95，不受影响。
+ */
+const STRONG_INDUSTRY_KEYS: ReadonlySet<string> = new Set([
+  '超市', '便利店', '百货', '百货店', '商场', '菜市场', '水果店', '粮油店',
+  '餐厅', '饭店', '饭馆', '面馆', '米线', '烧饼', '饸饹', '胡辣汤', '砂锅居',
+  '咖啡', '奶茶', '快餐', '小吃', '火锅', '烧烤', '粥铺', '饺子馆', '包子铺',
+  '早餐店', '蛋糕店', '面包店',
+  '卫生室', '诊所', '医院', '药房', '药店',
+  '书店', '文具', '健身房', '汽配',
+])
+
+/** 其他类里也能确定到二级的完整词条：税费、软件服务 */
+const STRONG_OTHER_KEYS: ReadonlySet<string> = new Set([
+  '国家税务总局',
+  'langbase',
+  '智谱',
+])
+
+/** 词典里没有、但商户全名已足够确定的软件服务商 */
+const STRONG_MERCHANT_HINTS: readonly {
+  match: string
+  categoryId: string
+  subCategoryId: string
+}[] = [
+  {
+    match: 'anomaly innovations',
+    categoryId: 'cat_other',
+    subCategoryId: 'cat_other_software',
+  },
+]
+
+/** 平台聚合标签：名字本身已经说明是哪个平台，不需要再猜 */
+const STRONG_PLATFORM_MERCHANTS: readonly string[] = [
+  '拼多多平台商户',
+  '美团平台商户',
+]
+
+function isStrongDictHit(entry: MerchantDictEntry, merchantKey: string): boolean {
+  if (STRONG_INDUSTRY_KEYS.has(entry.key) && entry.categoryId !== 'cat_other') return true
+  if (
+    STRONG_OTHER_KEYS.has(entry.key) &&
+    (entry.subCategoryId === 'cat_other_tax' || entry.subCategoryId === 'cat_other_software')
+  ) {
+    return true
+  }
+  return STRONG_PLATFORM_MERCHANTS.some((name) => merchantKey.includes(name))
+}
+
+function classifyStrongMerchant(txn: Txn): ClassifyResult | null {
+  const haystack = `${txn.merchantKey} ${txn.merchant}`.toLowerCase()
+  for (const hint of STRONG_MERCHANT_HINTS) {
+    if (haystack.includes(hint.match)) {
+      return {
+        categoryId: hint.categoryId,
+        subCategoryId: hint.subCategoryId,
+        confidence: 0.9,
+        origin: 'dict',
+      }
+    }
+  }
+  return null
+}
 
 function classifyByPlatformCategory(txn: Txn): ClassifyResult | null {
   // 只有支付宝把这列当分类用。微信的 tradeType 是「转账」这种交易类型，
@@ -261,11 +365,30 @@ export function classifyTransaction(
     if (exact !== undefined) return dictResult(exact, 0.95)
 
     const contained = findLongestEntry(dict, merchantKey)
-    // 包含命中不可靠：小米粥铺含「小米」→ 数码、苹果园水果店含「苹果」→ 数码、
-    // 全家福饺子馆含「全家」→ 日用。给 0.95 会直接沉进绿区，用户永远看不到；
-    // 压到 0.82（低于 green 的 0.9）让它进黄区，按商户聚合后复核一次就够。
-    if (contained !== undefined) return dictResult(contained, 0.82)
+    // 包含命中可能是品牌词或泛词，不能直接给 0.95；先压到 0.82
+    // （低于 green 的 0.9）让它进黄区，按商户聚合后复核一次就够。
+    if (contained !== undefined) {
+      // 支付宝另有一列平台分类。两边同属一个一级分类时，说明词典的模糊命中
+      // 没有被品牌词带偏，可以抬到自动档；冲突时仍保留词典判断和黄档。
+      const byPlatform = classifyByPlatformCategory(txn)
+      if (
+        byPlatform !== null &&
+        sameCategoryFamily(
+          contained.categoryId,
+          contained.subCategoryId,
+          byPlatform.categoryId,
+          byPlatform.subCategoryId,
+        )
+      ) {
+        return dictResult(contained, 0.9)
+      }
+      if (isStrongDictHit(contained, merchantKey)) return dictResult(contained, 0.9)
+      return dictResult(contained, 0.82)
+    }
   }
+
+  const strongMerchant = classifyStrongMerchant(txn)
+  if (strongMerchant !== null) return strongMerchant
 
   // 关键词命中：merchantKey 不可用时，退回 merchant 原文
   const merchant = txn.merchant.toLowerCase()

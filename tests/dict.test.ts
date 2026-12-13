@@ -298,21 +298,21 @@ describe('品牌抽样命中（真实数据）', () => {
 // 包含命中与匹配语义
 // ============================================================
 
-describe('包含命中：后缀关键词兜本地小店', () => {
-  it('「张三米线」→ 餐饮 / 堂食，走包含命中置信 0.82', () => {
+describe('包含命中：业态词提升，品牌词保持复核', () => {
+  it('「张三米线」→ 餐饮 / 堂食，明确业态词置信 0.9', () => {
     const merchant = '张三米线'
     const result = classifyTransaction(txn({ merchant, merchantKey: merchant }), [])
     expect(result.categoryId).toBe('cat_food')
     expect(result.subCategoryId).toBe('cat_food_dinein')
-    expect(result.confidence).toBe(0.82)
+    expect(result.confidence).toBe(0.9)
   })
 
-  it('「清岗涧卫生室」→ 医疗 / 药品', () => {
+  it('「清岗涧卫生室」→ 医疗 / 药品，明确业态词置信 0.9', () => {
     const merchant = '清岗涧卫生室'
     const result = classifyTransaction(txn({ merchant, merchantKey: merchant }), [])
     expect(result.categoryId).toBe('cat_medical')
     expect(result.subCategoryId).toBe('cat_medical_medicine')
-    expect(result.confidence).toBe(0.82)
+    expect(result.confidence).toBe(0.9)
   })
 
   it('「XX 大药房」→ 医疗 / 药品', () => {

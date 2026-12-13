@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createDefaultParsers } from '../src/core/ingest/index'
 import { tierOf } from '../src/core/review/index'
+import { groupPane } from '../src/core/review/pane-groups'
 import { importBytes } from '../src/core/pipeline/index'
 import { MemoryRepo } from '../src/core/store/index'
 import { entryFromTxn } from '../src/core/entry/from-txn'
@@ -148,6 +149,14 @@ describe.skipIf(!HAS_SAMPLE)('真实微信账单 → 完整管线', () => {
     // 90_549 是「只算商户消费」时的净支出；自动判定层把鸩的两笔单边转账
     // （161 + 58）按支出定下来后，净支出多 219 元，即 112_449 分。
     expect(spending - refunded).toBe(112_449)
+
+    // 审核自动化：明确业态词/平台标签不再逐张问；只剩 4 个真正未知的商户。
+    const yellowCards = groupPane({ txns: result.txns, decisions: result.decisions, pane: 'yellow' })
+    expect(yellowCards.map((card) => card.name).sort()).toEqual(
+      ['候妮·', '宁夏18637469965', '王紫烟', '链动小铺'].sort(),
+    )
+    const orangeCards = groupPane({ txns: result.txns, decisions: result.decisions, pane: 'orange' })
+    expect(orangeCards).toHaveLength(1)
   })
 })
 
@@ -220,6 +229,11 @@ describe.skipIf(!HAS_ALIPAY_SAMPLE)('真实支付宝 2026 账单 → 完整管�
       (txn) => (txn.extraFields?.['商家订单号'] ?? '') !== '',
     )
     expect(withMerchantOrder).toBe(true)
+
+    // 审核自动化：词典模糊命中 + 平台同父类、业态词、软件服务词条全部自动，
+    // 141 笔里不再有黄档/橙档需要用户逐张确认。
+    expect(result.decisions.filter((decision) => tierOf(decision) === 'yellow')).toHaveLength(0)
+    expect(result.decisions.filter((decision) => tierOf(decision) === 'orange')).toHaveLength(0)
   })
 })
 
