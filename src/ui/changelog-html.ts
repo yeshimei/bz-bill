@@ -12,10 +12,8 @@
 
 import type { ChangelogEntry, ChangelogRelease, L10nText } from '../data/changelog'
 import { currentQqGroupNumber } from '../data/changelog'
-import type { FeedbackItem, RoadmapTheme } from '../data/roadmap-filter'
 import { isChineseUI, locale, t } from '../i18n/strings'
 import { BRAND_ICONS } from './brand-icons'
-import { feedbackListHtml, pluginTag } from './changelog-views'
 
 const SECTIONS = [
   { key: 'added', labelKey: 'chgn.sec.added', cls: 'bz-chgn-g-add' },
@@ -205,29 +203,19 @@ const STAT_SHIELD =
   '<svg class="bzs-chgn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6Z"/><path d="m9 12 2 2 4-4"/></svg>'
-const TOOL_ICON =
-  '<svg class="bzs-chgn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-  'stroke-linecap="round" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/><circle cx="18" cy="19" r="2"/></svg>'
 
 export interface ToolbarData {
   reward: number
   patrons: number
-  roadmapCount: number
-  featureCount: number
-  bugCount: number
 }
 
-/** 顶部工具条：左边三张统计卡，右边三个视图入口 */
+/** 顶部工具条：只保留三张统计卡（路线图 / 功能建议 / 问题反馈已移除） */
 export function toolbarHtml(data: ToolbarData): string {
   const chev = '<i class="bzs-chgn-mini-chev" aria-hidden="true">›</i>'
   const stat = (cls: string, key: string, icon: string, value: number, label: string): string =>
     `<button class="bzs-chgn-mini-stat ${cls}" type="button" data-stat="${key}">${icon}<b>${value}</b><span>${esc(
       label,
     )}</span>${chev}</button>`
-  const tool = (key: string, label: string, count: number): string =>
-    `<button class="bzs-chgn-toolbtn bzs-chgn-rm-${key}" type="button" data-view-btn="${key}">${TOOL_ICON}<b>${esc(
-      label,
-    )}</b><span class="bzs-chgn-tooln">${count}</span></button>`
   return (
     '<div class="bzs-chgn-topbar"><div class="bzs-chgn-toolbar">' +
     '<div class="bzs-chgn-mini" data-stats>' +
@@ -235,76 +223,7 @@ export function toolbarHtml(data: ToolbarData): string {
     stat('sponsor', 'pro', STAT_STAR, data.patrons, t('chgn.stat.pro')) +
     stat('sponsor', 'patrons', STAT_SHIELD, data.patrons, t('chgn.stat.patrons')) +
     '</div>' +
-    '<div class="bzs-chgn-tools" data-tools>' +
-    tool('roadmap', t('chgn.tool.roadmap'), data.roadmapCount) +
-    tool('feature', t('chgn.tool.feature'), data.featureCount) +
-    tool('bug', t('chgn.tool.bug'), data.bugCount) +
-    '</div></div></div>'
-  )
-}
-
-export interface ViewsData {
-  themes: RoadmapTheme[]
-  feature: FeedbackItem[]
-  bug: FeedbackItem[]
-}
-
-/**
- * 三视图：路线图 / 功能建议 / 问题反馈。
- *
- * 三个插件的条目一起显示（数据只有一份，作者也只维护这一份），卡片上标
- * 归属——与 Reader 2026-11-19 的口径一致。
- */
-export function viewsHtml(data: ViewsData): string {
-  const roadmap =
-    data.themes.length > 0
-      ? data.themes
-          .map((theme) => {
-            const rows = theme.items
-              .map((item) => {
-                const state =
-                  item.state === 'done'
-                    ? t('chgn.rm.done')
-                    : item.state === 'doing'
-                      ? t('chgn.rm.doing')
-                      : t('chgn.rm.plan')
-                const dot = `<i class="bzs-chgn-dot ${escAttr(item.state)}"></i>`
-                const tag = pluginTag(item)
-                const meta =
-                  '<div class="bzs-chgn-rmmeta">' +
-                  (tag === '' ? '' : `<span>${esc(tag)}</span>`) +
-                  `<span>${esc(state)}</span></div>`
-                return (
-                  '<div class="bzs-chgn-rmitem"><div class="bzs-chgn-rmhd">' +
-                  dot +
-                  `<div class="bzs-chgn-rmtitle">${esc(item.title)}</div></div>` +
-                  meta +
-                  '</div>'
-                )
-              })
-              .join('')
-            return (
-              '<section class="bzs-chgn-rmtheme">' +
-              `<div class="bzs-chgn-rmthemehd"><i class="bzs-chgn-bar" style="background:${escAttr(
-                theme.color,
-              )}"></i>` +
-              `<b>${esc(theme.theme)}</b></div>` +
-              `<div class="bzs-chgn-rmitems">${rows}</div></section>`
-            )
-          })
-          .join('')
-      : `<div class="bzs-chgn-rmempty">${esc(t('chgn.rm.empty'))}</div>`
-
-  return (
-    '<div class="bzs-chgn-views" data-views>' +
-    `<div class="bzs-chgn-view" data-view-page="roadmap"><div class="bzs-chgn-rmlist">${roadmap}</div></div>` +
-    `<div class="bzs-chgn-view" data-view-page="feature"><div class="bzs-chgn-fblist">${feedbackListHtml(
-      data.feature,
-    )}</div></div>` +
-    `<div class="bzs-chgn-view" data-view-page="bug"><div class="bzs-chgn-fblist">${feedbackListHtml(
-      data.bug,
-    )}</div></div>` +
-    '</div>'
+    '</div></div>'
   )
 }
 

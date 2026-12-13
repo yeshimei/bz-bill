@@ -23,7 +23,7 @@ import {
 import { currentQqGroupNumber } from '../data/changelog'
 import { REPO_URL, openExternalUrl, purchaseUrl, videoTutorialUrl } from '../data/links'
 import { currentPatrons } from '../data/patrons'
-import { feedbackItems, roadmapThemes, sharedStats } from '../data/roadmap-filter'
+import { sharedStats } from '../data/roadmap-filter'
 import { currentRoadmapDoc, onRoadmapChange, refreshRoadmap } from '../data/roadmap'
 import { isChineseUI, locale, t } from '../i18n/strings'
 import {
@@ -36,9 +36,7 @@ import {
   mobileHtml,
   railHtml,
   toolbarHtml,
-  viewsHtml,
   type ToolbarData,
-  type ViewsData,
 } from './changelog-html'
 import { confirmAction } from './confirm-modal'
 import { trackModal } from './modal-registry'
@@ -56,7 +54,6 @@ export class ChangelogModal extends Modal {
   /** 卸载登记（见 ui/modal-registry）：插件禁用 / 重载时统一关掉 */
   private untrack: () => void = () => undefined
   private unhideNativeClose: () => void = () => undefined
-  private view: 'roadmap' | 'feature' | 'bug' | null = null
 
   constructor(app: App, opts: { version?: string } = {}) {
     super(app)
@@ -87,10 +84,6 @@ export class ChangelogModal extends Modal {
       '<div class="bz-chgn-body"></div>' +
       '<div class="bz-chgn-fade-bot"></div>' +
       '</div>' +
-      /* 三视图放在 main 里面：main 是 flex 列，视图靠 flex:1 吃掉正文剩余高度。
-         放到 main 外面会与 main 抢 grid 的第 2 列第 1 行，两块叠着画——2026-11-30
-         真机就是这样：卡片直接压在版本号和统计卡上。 */
-      viewsHtml(this.viewsData()) +
       '</main>' +
       `<footer class="bz-chgn-ft"><span class="bz-chgn-grow"></span>${footerLinksHtml(data.patrons)}</footer>` +
       `<button class="bz-chgn-close" type="button" aria-label="${closeLabel()}">${CLOSE_SVG}</button>` +
@@ -99,11 +92,9 @@ export class ChangelogModal extends Modal {
       `<div class="bz-chgn-mbar"><div class="bz-chgn-mtitle">${t('changelog.title')}</div>` +
       `<button class="bz-chgn-close" type="button" aria-label="${closeLabel()}">${CLOSE_SVG}</button>` +
       '</div>' +
-      /* 手机版也要统计条：三视图的入口（路线图 / 功能建议 / 问题反馈）就在这条上，
-         少了它手机上根本切不到那三个视图。 */
+      /* 手机版保留统计条；路线图 / 功能建议 / 问题反馈入口已移除 */
       `<div class="bzs-chgn-mtop">${toolbarHtml(data)}</div>` +
       '<div class="bz-chgn-mpage"></div>' +
-      viewsHtml(this.viewsData()) +
       `<div class="bz-chgn-mtools">${footerLinksHtml(data.patrons)}</div>` +
       '</div>',
     )
@@ -118,13 +109,6 @@ export class ChangelogModal extends Modal {
       if (railButton !== null && railButton !== undefined) {
         this.active = Number(railButton.dataset.i ?? 0)
         this.paint()
-        return
-      }
-      const viewButton = target?.closest<HTMLElement>('[data-view-btn]')
-      if (viewButton !== null && viewButton !== undefined) {
-        const next = viewButton.dataset.viewBtn as 'roadmap' | 'feature' | 'bug'
-        this.view = this.view === next ? null : next
-        this.applyView()
         return
       }
       const stat = target?.closest<HTMLElement>('[data-stat]')?.dataset.stat
@@ -158,25 +142,13 @@ export class ChangelogModal extends Modal {
     void refreshRoadmap(true).then(() => this.paint())
   }
 
-  /** 顶部三张统计卡与三个入口的计数 */
+  /** 顶部统计卡（三张）的数据 */
   private toolbarData(): ToolbarData {
     const doc = currentRoadmapDoc()
     const stats = sharedStats(doc)
     return {
       reward: stats?.reward ?? 0,
       patrons: stats?.patrons ?? currentPatrons().length,
-      roadmapCount: roadmapThemes(doc).reduce((sum, theme) => sum + theme.items.length, 0),
-      featureCount: feedbackItems(doc, 'feature').length,
-      bugCount: feedbackItems(doc, 'bug').length,
-    }
-  }
-
-  private viewsData(): ViewsData {
-    const doc = currentRoadmapDoc()
-    return {
-      themes: roadmapThemes(doc),
-      feature: feedbackItems(doc, 'feature'),
-      bug: feedbackItems(doc, 'bug'),
     }
   }
 
@@ -199,20 +171,6 @@ export class ChangelogModal extends Modal {
     })
   }
 
-  private applyView(): void {
-    const shell = this.shell
-    if (shell === null) return
-    for (const host of Array.from(shell.querySelectorAll<HTMLElement>('.bz-chgn, .bz-chgn-m'))) {
-      if (this.view === null) host.removeAttribute('data-view')
-      else host.setAttribute('data-view', this.view)
-    }
-    shell.querySelectorAll<HTMLElement>('[data-view-btn]').forEach((button) => {
-      const on = button.dataset.viewBtn === this.view
-      button.toggleClass('on', on)
-      button.setAttribute('aria-pressed', String(on))
-    })
-  }
-
   private paint(): void {
     const shell = this.shell
     if (shell === null || !shell.isConnected) return
@@ -220,19 +178,11 @@ export class ChangelogModal extends Modal {
     const data = this.toolbarData()
     const toolbar = toolbarHtml(data)
     const statsHtml = toolbar.match(/<div class="bzs-chgn-mini" data-stats>[\s\S]*?<\/div>/)?.[0]
-    const toolsHtml = toolbar.match(/<div class="bzs-chgn-tools" data-tools>([\s\S]*?)<\/div>/)?.[1]
     /* 桌面与手机各有一条统计条，两处都要换：只取 querySelector 的第一个，
        手机那条会一直停在打开时的 0（2026-11-30 真机就是这个症状）。 */
     for (const host of Array.from(shell.querySelectorAll<HTMLElement>('[data-stats]'))) {
       if (statsHtml !== undefined) replaceHtml(host, statsHtml)
     }
-    for (const host of Array.from(shell.querySelectorAll<HTMLElement>('[data-tools]'))) {
-      if (toolsHtml !== undefined) setHtml(host, toolsHtml)
-    }
-    for (const host of Array.from(shell.querySelectorAll<HTMLElement>('[data-views]'))) {
-      replaceHtml(host, viewsHtml(this.viewsData()))
-    }
-    this.applyView()
 
     const all = currentChangelog().filter((release) => entryCount(release) > 0)
     this.releases = all
