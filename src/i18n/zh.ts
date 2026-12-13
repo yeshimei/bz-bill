@@ -998,7 +998,7 @@ export const ZH = {
   'revi.rv.pane.green.sub': '不用点，滑过去就行；想改随时点开改。',
   'revi.rv.pane.red.title': '和已入库的账冲突',
   'revi.rv.pane.red.sub': '同一笔单号的金额或方向对不上，先确认以哪边为准。',
-  'revi.rv.card.unrecognized': '未识别商户',
+  'revi.rv.card.unrecognized': '无商户',
   'revi.rv.red.cardName': '和库里对不上的账',
   'revi.rv.red.library': '库里',
   'revi.rv.red.incoming': '这次',
