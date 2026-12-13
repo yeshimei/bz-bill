@@ -18,10 +18,11 @@ import { SourceEditorModal, type SourceSeed } from './source-editor-modal'
 import { createDefaultParsers } from '../core/ingest/index'
 import type { SourceId } from '../core/model/types'
 import { t, type MsgKey } from '../i18n/strings'
-import { sourceName } from './format'
 import { button, icon, obsidianIcon } from './kit'
 import {
   previewOf,
+  previewParserName,
+  previewSourceLabel,
   formatBytes,
   reduceChoice,
   type ImportChoice,
@@ -176,7 +177,7 @@ export class ImportPreviewModal extends Modal {
     meta.createSpan({ text: t('preview.rowsMeta', { n: info.rows.length }) })
     meta.createEl('i')
     meta.createSpan({
-      text: info.guessed === null ? t('preview.unknown') : previewSourceName(info.guessed),
+      text: previewSourceLabel(info),
     })
 
     this.renderSource(item, info, index)
@@ -208,11 +209,11 @@ export class ImportPreviewModal extends Modal {
       text:
         info.guessed === null
           ? t('preview.auto')
-          : t('preview.autoGuessed', { source: previewSourceName(info.guessed) }),
+          : t('preview.autoGuessed', { source: previewSourceLabel(info) }),
     })
     auto.value = ''
     for (const parser of this.parsersOf()) {
-      const option = select.createEl('option', { text: previewSourceName(parser.id) })
+      const option = select.createEl('option', { text: previewParserName(parser.id) })
       option.value = parser.id
     }
     const add = select.createEl('option', { text: t('src.add') })
@@ -332,7 +333,7 @@ export class ImportPreviewModal extends Modal {
         text:
           info.guessed === 'generic'
             ? ` · ${t('preview.genericRule')}`
-            : ` · ${t('preview.rule', { source: previewSourceName(info.guessed) })}`,
+            : ` · ${t('preview.rule', { source: previewSourceLabel(info) })}`,
       })
     }
     cap.createSpan({ cls: 'bz-preview-cap-scroll', text: t('preview.rowsScroll') })
@@ -512,14 +513,6 @@ export class ImportPreviewModal extends Modal {
       columns: Object.keys(columns).length > 0 ? columns : undefined,
     })
   }
-}
-
-/** 预览里的来源名按原型写全称：文件名旁只写「支付宝」看不出是账单规则 */
-function previewSourceName(id: SourceId): string {
-  if (id === 'alipay') return t('preview.alipayName')
-  if (id === 'wechat') return t('preview.wechatName')
-  if (id === 'generic') return t('preview.genericName')
-  return sourceName(id)
 }
 
 function extensionOf(name: string): string {

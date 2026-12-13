@@ -5,11 +5,13 @@
  * 只把字节变成「这个文件看起来是什么、前几行长什么样」，方便 Node 下直接测。
  */
 
+import { isCashbookHeaders } from '../core/ingest/alipay'
 import { createDefaultParsers } from '../core/ingest/index'
 import { readRowSet } from '../core/ingest/rows'
 import { sniffSource } from '../core/ingest/sniff'
 import type { ParseInput, ParseOptions, Parser, SourceId } from '../core/model/types'
 import { t } from '../i18n/strings'
+import { sourceName } from './format'
 
 export interface PreviewFile {
   name: string
@@ -29,6 +31,23 @@ export interface PreviewInfo {
   rows: PreviewRow[]
   failed: number
   note: string
+  /** 支付宝记账本导出：表头有「记录时间 / 收支类型」，预览要标成记账本而不是交易明细 */
+  cashbook: boolean
+}
+
+/** 下拉里的解析器名：支付宝 / 微信写全称，其余用来源名 */
+export function previewParserName(id: SourceId): string {
+  if (id === 'alipay') return t('preview.alipayName')
+  if (id === 'wechat') return t('preview.wechatName')
+  if (id === 'generic') return t('preview.genericName')
+  return sourceName(id)
+}
+
+/** 文件名旁与「自动识别」里的来源名：记账本标格式，底层来源仍是 alipay */
+export function previewSourceLabel(info: Pick<PreviewInfo, 'guessed' | 'cashbook'>): string {
+  if (info.guessed === null) return t('preview.unknown')
+  if (info.guessed === 'alipay' && info.cashbook) return t('preview.alipayCashbookName')
+  return previewParserName(info.guessed)
 }
 
 /** 用户在预览里做的选择：来源 + 列映射 + 解析选项 */
@@ -88,6 +107,7 @@ export async function previewOf(
       ? sniffed.parser
       : (parsers.find((item) => item.id === forcedSource) ?? sniffed.parser)
   const headers = guessHeaders(input)
+  const cashbook = parser !== null && parser.id === 'alipay' && isCashbookHeaders(headers)
 
   if (parser === null) {
     return {
@@ -98,6 +118,7 @@ export async function previewOf(
       rows: [],
       failed: 0,
       note: t('preview.manualNote'),
+      cashbook: false,
     }
   }
 
@@ -117,6 +138,7 @@ export async function previewOf(
       })),
       failed: parsed.failedRows.length,
       note: parsed.warnings.slice(0, 2).join(t('common.listSep')),
+      cashbook,
     }
   } catch (error) {
     return {
@@ -129,6 +151,7 @@ export async function previewOf(
       note: t('preview.parseFail', {
         reason: error instanceof Error ? error.message : String(error),
       }),
+      cashbook,
     }
   }
 }

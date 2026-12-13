@@ -6,7 +6,12 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { previewOf, formatBytes, reduceChoice } from '../src/ui/import-preview-data'
+import {
+  previewOf,
+  previewSourceLabel,
+  formatBytes,
+  reduceChoice,
+} from '../src/ui/import-preview-data'
 
 import type { ParseInput, ParseResult, Parser } from '../src/core/model/types'
 
@@ -29,6 +34,8 @@ describe('previewOf', () => {
     })
 
     expect(info.guessed).toBe('alipay')
+    expect(info.cashbook).toBe(false)
+    expect(previewSourceLabel(info)).toBe('支付宝账单')
     expect(info.rows).toHaveLength(8)
     expect(info.rows[7]?.fields['交易对方']).toBe('商户8')
     expect(info.rows[7]?.fields['金额（元）']).toBe('80.00')
@@ -49,6 +56,27 @@ describe('previewOf', () => {
     expect(info.guessed).toBe('generic')
     expect(info.headers).toEqual(['交易时间', '交易类型', '商户名称', '说明', '实付金额', '收/支'])
     expect(info.rows).toHaveLength(1)
+  })
+})
+
+describe('previewOf 支付宝记账本', () => {
+  const CASHBOOK = [
+    '本记账单仅展示支付宝记账本中的记录',
+    '记录时间,分类,收支类型,金额,备注,账户,来源,标签,',
+    '2025-12-01 12:14:52,生活服务,支出,19.66,拼多多-抽纸,支付宝,,',
+  ].join('\n')
+
+  it('表头是记录时间 / 收支类型时标记为记账本，来源仍是支付宝', async () => {
+    const info = await previewOf({
+      name: 'cashbook_record_20261213.csv',
+      bytes: new TextEncoder().encode(CASHBOOK),
+    })
+
+    expect(info.guessed).toBe('alipay')
+    expect(info.cashbook).toBe(true)
+    expect(previewSourceLabel(info)).toBe('支付宝记账本')
+    expect(info.rows).toHaveLength(1)
+    expect(info.rows[0]?.fields['交易对方']).toBe('拼多多')
   })
 })
 

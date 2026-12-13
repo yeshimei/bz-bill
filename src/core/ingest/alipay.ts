@@ -255,14 +255,22 @@ const CASHBOOK_HEADER_COLUMNS: readonly string[] = [
 /** 三个列名同时出现才认，避免把说明文字里单独提到的「金额」当成表头 */
 const CASHBOOK_REQUIRED_COLUMNS: readonly string[] = ['记录时间', '收支类型', '金额']
 
+/** 传入的是已拆开的表头单元格：三个记账本列名同时出现才算 */
+function matchesCashbookColumns(cells: readonly string[]): boolean {
+  const names = cells.map((cell) => normalizeHeaderName(cell))
+  return CASHBOOK_REQUIRED_COLUMNS.every((name) => names.includes(name))
+}
+
+/** 预览层判断一个表头是不是记账本；与解析器共用同一组必含列，避免各认一套 */
+export function isCashbookHeaders(headers: readonly string[]): boolean {
+  return matchesCashbookColumns(headers)
+}
+
 /** 一行按逗号/制表符拆开后，是否是记账本表头；是则返回列名 */
 function cashbookHeaderCells(line: string): string[] | null {
   if (!line.includes(',') && !line.includes('\t')) return null
   const cells = line.split(/[,\t]/).map((cell) => normalizeHeaderName(cell))
-  for (const name of CASHBOOK_REQUIRED_COLUMNS) {
-    if (!cells.includes(name)) return null
-  }
-  return cells
+  return matchesCashbookColumns(cells) ? cells : null
 }
 
 /** 记账本表头得分：必含三列，再按可选的记账本列名加分 */

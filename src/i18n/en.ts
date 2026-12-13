@@ -822,6 +822,7 @@ export const EN: Record<MsgKey, string> = {
   'preview.col.amountName': 'Amount',
   'preview.unknown': 'Unrecognised',
   'preview.alipayName': 'Alipay statement',
+  'preview.alipayCashbookName': 'Alipay cashbook',
   'preview.wechatName': 'WeChat Pay statement',
   'preview.genericName': 'Generic CSV',
   'preview.genericNote': 'Columns are guessed from the header. If time, amount, flow or merchant looks wrong, pick it below.',

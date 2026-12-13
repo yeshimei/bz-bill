@@ -821,6 +821,7 @@ export const ZH = {
   'preview.col.amountName': '金额',
   'preview.unknown': '认不出来',
   'preview.alipayName': '支付宝账单',
+  'preview.alipayCashbookName': '支付宝记账本',
   'preview.wechatName': '微信支付账单',
   'preview.genericName': '通用 CSV',
   'preview.genericNote': '列名是按表头猜的。时间、金额、收支或商户对不上时，在下面手动指定。',
