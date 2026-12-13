@@ -130,6 +130,8 @@ describe('支付宝记账本一级分类兜底', () => {
     ['交通', 'cat_transport', undefined],
     ['医疗保健', 'cat_medical', undefined],
     ['运动', 'cat_entertainment', 'cat_entertainment_sport'],
+    ['金融保险', 'cat_other', 'cat_other_finance'],
+    ['生活服务', 'cat_other', 'cat_other_service'],
   ])('「%s」→ %s', (platformCategory, categoryId, subCategoryId) => {
     const result = categoryOf(makeTxn({ merchant: '某某', tradeType: platformCategory }))
     expect(result.categoryId).toBe(categoryId)
@@ -138,7 +140,7 @@ describe('支付宝记账本一级分类兜底', () => {
 })
 
 describe('不映射的分类保持原样', () => {
-  it.each(['充值缴费', '商业服务', '生活服务', '其他', '转账红包', '投资理财', '信用借还'])(
+  it.each(['充值缴费', '商业服务', '其他', '转账红包', '投资理财', '信用借还'])(
     '「%s」不猜，落回 cat_other',
     (platformCategory) => {
       expect(

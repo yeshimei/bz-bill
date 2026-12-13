@@ -25,6 +25,7 @@ import Papa from 'papaparse'
 import { parseAmountToCents } from '../normalize/money'
 import { t } from '../../i18n/strings'
 import { currencyUnit } from '../ledger/currency'
+import { cashbookCounterparty } from './cashbook-note'
 import { normalizeNewlines } from './rows'
 
 import type { ParseInput, ParseResult, Parser, RawRecord, SourceId } from '../model/types'
@@ -523,6 +524,9 @@ function parseCashbook(
         '金额': amount,
         '收/支': cashbookFlow(cell(flowCol).trim(), category, note),
         '交易分类': category,
+        // 记账本没有商户列，按备注里的平台前缀 / 转账对象 / 店铺后缀还原，
+        // 让归一化层与交易明细走同一套字段名
+        '交易对方': cashbookCounterparty(note),
         '商品说明': note,
         '收/付款方式': cell(accountCol).trim(),
       },

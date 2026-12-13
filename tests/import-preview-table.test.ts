@@ -102,6 +102,35 @@ describe('buildPreviewTable', () => {
     expect(table.rows[1]?.[4]).toMatchObject({ text: '—', tone: 'even', sub: '不计收支' })
   })
 
+  it('记账本字段收敛后，预览和交易明细一样是时间/分类/交易对方/说明/金额', () => {
+    const table = buildPreviewTable(
+      [
+        {
+          fields: {
+            交易时间: '2025-12-01 12:14:52',
+            交易分类: '生活服务',
+            交易对方: '话费充值',
+            商品说明: '为176****4080交费20.00元',
+            金额: '2,000.00',
+            '收/支': '支出',
+            '收/付款方式': '中国农业银行|网商银行',
+          },
+        },
+      ],
+      'alipay',
+    )
+
+    expect(table.columns.map((column) => column.label)).toEqual([
+      '时间',
+      '分类',
+      '交易对方',
+      '说明',
+      '金额',
+    ])
+    expect(table.rows[0]?.[2]).toMatchObject({ text: '话费充值' })
+    expect(table.rows[0]?.[4]).toMatchObject({ text: '−2,000.00', tone: 'out' })
+  })
+
   it('认不出表头时退回前五列原文', () => {
     const table = buildPreviewTable(
       [{ fields: { A: '1', B: '2', C: '3', D: '4', E: '5', F: '6' } }],

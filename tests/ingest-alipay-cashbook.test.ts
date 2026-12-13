@@ -19,6 +19,7 @@ import { sniffSource } from '../src/core/ingest/sniff'
 import { GenericParser } from '../src/core/ingest/generic'
 import { importBytes } from '../src/core/pipeline/import'
 import { rawToTxn } from '../src/core/pipeline/to-txn'
+import { resolveAccount } from '../src/core/account/resolve'
 import { MemoryRepo } from '../src/core/store/memory-repo'
 
 const HEADER = '记录时间,分类,收支类型,金额,备注,账户,来源,标签,'
@@ -164,6 +165,84 @@ describe('AlipayParser.parse - 记账本', () => {
   })
 })
 
+describe('AlipayParser.parse - 记账本备注还原交易对方', () => {
+  const parser = new AlipayParser()
+
+  const parseNotes = (rows: readonly string[]) =>
+    parser.parse(
+      { fileName: 'cashbook_record_20261213_175052.csv', bytes: cashbookFile(rows) },
+      'batch-cashbook',
+    )
+
+  const firstTxnOf = async (note: string, category = '其他', flow = '支出') => {
+    const result = await parseNotes([`2025-12-09 10:00:00,${category},${flow},11.00,${note},花呗,账单同步,,`])
+    return txnOf(result.records[0]!)
+  }
+
+  it('外卖订单取店铺名，商品说明保留完整备注', async () => {
+    const result = await parseNotes([
+      '2025-12-09 10:00:00,餐饮,支出,11.00,郭四火烧夹菜(迎宾东路店)外卖订单,花呗,账单同步,,',
+    ])
+    const record = result.records[0]!
+    expect(record.fields['交易对方']).toBe('郭四火烧夹菜(迎宾东路店)')
+    expect(record.fields['商品说明']).toBe('郭四火烧夹菜(迎宾东路店)外卖订单')
+    expect(txnOf(record)?.merchant).toBe('郭四火烧夹菜(迎宾东路店)')
+  })
+
+  it('个人转账取对方名，括号里的别名不并进商户名', async () => {
+    expect((await firstTxnOf('转账-甜点', '转账', '收入'))?.merchant).toBe('甜点')
+    const aliased = await firstTxnOf('转账-甜点(**玉)', '转账')
+    expect(aliased?.merchant).toBe('甜点')
+    expect(aliased?.merchantKey).toBe((await firstTxnOf('转账-甜点', '转账', '收入'))?.merchantKey)
+    expect((await firstTxnOf('转账-亲妈(**茹)', '转账'))?.merchant).toBe('亲妈')
+  })
+
+  it('扫码付款取收款人，收钱码收款保留渠道名', async () => {
+    expect((await firstTxnOf('扫收钱码付款-给马国良', '餐饮'))?.merchant).toBe('马国良')
+    expect((await firstTxnOf('扫经营码付款-给马伟牛羊肉店', '餐饮'))?.merchant).toBe(
+      '马伟牛羊肉店',
+    )
+    expect((await firstTxnOf('收钱码收款-来自**良', '生意', '收入'))?.merchant).toBe('收钱码收款')
+  })
+
+  it('平台前缀还原成平台商户，不把整段订单说明当商户', async () => {
+    const pdd = await firstTxnOf(
+      '拼多多-您于9月11日在拼多多使用“先用后付”下单本商品，下单时实付0元，订单完结后自动付款。',
+      '购物',
+    )
+    expect(pdd?.merchant).toBe('拼多多')
+    expect((await firstTxnOf('美团-正新鸡排·炸鸡烧烤-美团App-25022311100400001302592391523938'))?.merchant)
+      .toBe('正新鸡排·炸鸡烧烤')
+    expect((await firstTxnOf('美团-退款-正新鸡排·炸鸡烧烤-美团App-25022311100400001302592391523938', '退款', '不计收支'))?.merchant)
+      .toBe('正新鸡排·炸鸡烧烤')
+  })
+
+  it('电影票取影院名，商品标题里的「店」不会被当成商户', async () => {
+    expect((await firstTxnOf('《哪吒之魔童闹海》固始横店电影城电影票', '休闲玩乐'))?.merchant).toBe(
+      '固始横店电影城',
+    )
+    expect((await firstTxnOf('《捕风追影》华联影城（悦海新天地激光巨幕）电影票', '休闲玩乐'))?.merchant).toBe(
+      '华联影城（悦海新天地激光巨幕）',
+    )
+  })
+
+  it('纯商品标题不冒充商户，退款商品同样留空', async () => {
+    expect(
+      (await firstTxnOf('广式腊肠四川小香肠年货过年零食小吃麻辣味肉类熟食即食休闲食品', '餐饮'))?.merchant,
+    ).toBe('')
+    expect(
+      (await firstTxnOf('加大号爆炸贴超市生鲜蔬果特价牌药店手写标价签服装店打折促销牌', '生活日用'))?.merchant,
+    ).toBe('')
+    expect((await firstTxnOf('退款-奥克斯饮水机', '退款', '不计收支'))?.merchant).toBe('')
+  })
+
+  it('电费、公交、话费这类生活缴费也有商户名', async () => {
+    expect((await firstTxnOf('电费', '生活服务'))?.merchant).toBe('电费')
+    expect((await firstTxnOf('公交-3017路', '交通'))?.merchant).toBe('公交')
+    expect((await firstTxnOf('为176****4080交费20.00元', '生活服务'))?.merchant).toBe('话费充值')
+  })
+})
+
 const YEAR_SAMPLE = 'samples/alipay-cashbook-2025.csv'
 const HAS_YEAR_SAMPLE = existsSync(YEAR_SAMPLE)
 
@@ -198,5 +277,61 @@ describe.skipIf(!HAS_YEAR_SAMPLE)('真实支付宝记账本整年样本 → 完�
     // 餐饮这类语义明确的平台分类要兜底成功，不能全落「其他」
     expect(result.txns.some((txn) => txn.categoryId === 'cat_food')).toBe(true)
     expect(result.txns.filter((txn) => txn.categoryId === 'cat_other').length).toBeLessThan(60)
+  })
+
+  it('整年样本：商户从备注还原，不再只有三张「未识别商户」大卡', async () => {
+    const bytes = new Uint8Array(readFileSync(YEAR_SAMPLE))
+    const result = await importBytes(
+      { fileName: 'cashbook_record_20261213_175052.csv', bytes },
+      new MemoryRepo(),
+      { parsers: createDefaultParsers(), now: () => '2026-12-13T10:00:00.000Z' },
+    )
+
+    const named = result.txns.filter((txn) => txn.merchant !== '')
+    expect(named.length).toBeGreaterThanOrEqual(230)
+    expect(new Set(named.map((txn) => txn.merchantKey)).size).toBeGreaterThanOrEqual(40)
+
+    // 支出侧按商户聚合时要有足够多真商户，不能全落「未识别」
+    const expenseKeys = new Set(
+      result.txns
+        .filter((txn) => txn.flowType === 'expense' && txn.merchantKey !== '')
+        .map((txn) => txn.merchantKey),
+    )
+    expect(expenseKeys.size).toBeGreaterThanOrEqual(20)
+
+    const takeout = result.txns.find((txn) => (txn.description ?? '').includes('郭四火烧夹菜'))
+    expect(takeout?.merchant).toBe('郭四火烧夹菜(迎宾东路店)')
+    expect(takeout?.description).toBe('郭四火烧夹菜(迎宾东路店)外卖订单')
+
+    const pdd = result.txns.find((txn) => (txn.description ?? '').startsWith('拼多多-'))
+    expect(pdd?.merchant).toBe('拼多多')
+
+    const relative = result.txns.find((txn) => (txn.description ?? '').includes('转账-亲妈'))
+    const alias = result.txns.find((txn) => (txn.description ?? '').includes('转账-亲妈(**茹)'))
+    expect(relative?.merchant).toBe('亲妈')
+    expect(alias?.merchantKey).toBe(relative?.merchantKey)
+
+    // 商品标题里的「店」「熟食」不能被当成商户
+    const productTitle = result.txns.find((txn) => (txn.description ?? '').includes('广式腊肠'))
+    expect(productTitle?.merchant).toBe('')
+  })
+
+  it('整年样本：组合账户取首个渠道，无尾号银行不落未识别', async () => {
+    const bytes = new Uint8Array(readFileSync(YEAR_SAMPLE))
+    const result = await importBytes(
+      { fileName: 'cashbook_record_20261213_175052.csv', bytes },
+      new MemoryRepo(),
+      { parsers: createDefaultParsers(), now: () => '2026-12-13T10:00:00.000Z' },
+    )
+
+    const combo = result.txns.find((txn) => (txn.description ?? '').includes('为176****4080'))
+    expect(combo?.payMethod).toBe('中国农业银行|网商银行')
+    expect(combo?.accountId).toBe(resolveAccount('中国农业银行', 'alipay').id)
+    expect(combo?.accountId).not.toBe('acct_external')
+
+    const unknownAccounts = result.txns.filter(
+      (txn) => txn.accountId === undefined || txn.accountId === 'acct_external',
+    )
+    expect(unknownAccounts.length).toBeLessThan(5)
   })
 })

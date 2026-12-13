@@ -35,4 +35,31 @@ describe('resolveAccount', () => {
     expect(resolveAccount(undefined, 'wechat').id).toBe('acct_wechat_wallet')
     expect(resolveAccount(undefined, 'alipay').id).toBe('acct_alipay_wallet')
   })
+
+  it('没有尾号的银行名仍归储蓄卡，不落未识别账户', () => {
+    const account = resolveAccount('中国农业银行', 'alipay')
+    expect(account.kind).toBe('debit')
+    expect(account.id).not.toBe('acct_external')
+    expect(account.name).toBe('中国农业银行')
+    expect(account.institution).toBe('中国农业银行')
+
+    expect(resolveAccount('网商银行', 'alipay').kind).toBe('debit')
+  })
+
+  it('组合支付取第一个渠道：记账本用「|」，交易明细用「&」', () => {
+    const bank = resolveAccount('中国农业银行', 'alipay')
+    expect(resolveAccount('中国农业银行|花呗', 'alipay').id).toBe(bank.id)
+    expect(resolveAccount('中国农业银行|余额|花呗', 'alipay').id).toBe(bank.id)
+
+    // 折扣后缀不能让尾号丢失：`中国银行储蓄卡(2915)&中国银行立减金`
+    const debit = resolveAccount('中国银行储蓄卡(2915)&中国银行立减金', 'alipay')
+    expect(debit.kind).toBe('debit')
+    expect(debit.tail4).toBe('2915')
+
+    expect(resolveAccount('花呗&红包', 'alipay').id).toBe('acct_credit_huabei')
+  })
+
+  it('组合里认不出主渠道时仍然落未识别，不瞎猜', () => {
+    expect(resolveAccount('某某钱包|红包', 'generic').id).toBe('acct_external')
+  })
 })

@@ -61,10 +61,13 @@ function tail4Of(text: string): string | undefined {
 }
 
 export function resolveAccount(payMethod: string | undefined, source: SourceId): ResolvedAccount {
-  const raw = (payMethod ?? '').trim()
+  // 组合支付：记账本用「|」拼多个渠道，交易明细用「&」拼立减 / 红包。
+  // 只按第一个（实际付款的那个）归档——`中国银行储蓄卡(2915)&中国银行立减金`
+  // 不先拆的话尾号会被折扣后缀挡住，整张卡落进「未识别」。
+  const primary = (payMethod ?? '').split(/[|&]/)[0]?.trim() ?? ''
   // 全角括号统一成半角：`招商银行（1234）` 和 `招商银行(1234)` 是同一张卡，
   // 不统一的话 sha1 算出两个 id，账户列表里会冒出两张一模一样的卡。
-  const text = raw.replace(/\s+/g, '').replace(/（/g, '(').replace(/）/g, ')')
+  const text = primary.replace(/\s+/g, '').replace(/（/g, '(').replace(/）/g, ')')
 
   if (text === '') {
     const fallback = SOURCE_DEFAULT[source]
@@ -83,7 +86,7 @@ export function resolveAccount(payMethod: string | undefined, source: SourceId):
       tail4 === undefined
         ? `acct_credit_${slug(bank)}`
         : `acct_credit_${slug(bank)}_${tail4}`
-    return wallet(id, raw, 'credit', 'rule')
+    return wallet(id, primary, 'credit', 'rule')
   }
 
   if (text.includes('余额宝')) return wallet('acct_alipay_yuebao', '余额宝', 'invest', 'rule')
@@ -92,14 +95,28 @@ export function resolveAccount(payMethod: string | undefined, source: SourceId):
   if (text.includes('余额')) return wallet('acct_alipay_wallet', '支付宝余额', 'wallet', 'rule')
   if (text.includes('现金')) return wallet('acct_cash', '现金', 'cash', 'rule')
 
-  const tail4 = tail4Of(raw)
+  const tail4 = tail4Of(primary)
   if (tail4 !== undefined) {
     return {
       id: `acct_bank_${sha1Hex(text.slice(0, 12)).slice(0, 8)}_${tail4}`,
-      name: raw,
+      name: primary,
       kind: 'debit',
-      institution: raw.replace(/[(（].*$/, ''),
+      institution: primary.replace(/[(（].*$/, ''),
       tail4,
+      currency: currentCurrency(),
+      archived: false,
+      origin: 'rule',
+    }
+  }
+
+  // 只有银行名、没有卡号尾号的（记账本导出成 `中国农业银行`）：仍归储蓄卡，
+  // 只是同一家银行的多张卡分不开，账户名就用原名，不落「未识别」。
+  if (/银行|储蓄卡|借记卡/.test(text)) {
+    return {
+      id: `acct_bank_${sha1Hex(text.slice(0, 12)).slice(0, 8)}`,
+      name: primary,
+      kind: 'debit',
+      institution: primary.replace(/[(（].*$/, ''),
       currency: currentCurrency(),
       archived: false,
       origin: 'rule',

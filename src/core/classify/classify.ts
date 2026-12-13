@@ -140,12 +140,13 @@ function classifyByTradeType(txn: Txn): ClassifyResult | null {
  * 所以拿它做**最后兜底**——词典命中过就轮不到它。
  *
  * 记账本（cashbook）的一级分类和交易明细叫法不同（餐饮 / 生活日用 / 穿搭美容
- * / 休闲玩乐 / 学习 / 交通 / 医疗保健 / 运动），这里一并收进来；记账本没有
- * 「交易对方」列，平台分类是本地小店唯一的分类线索。
+ * / 休闲玩乐 / 学习 / 交通 / 医疗保健 / 运动），这里一并收进来。记账本的商户
+ * 从备注还原，还原不出的本地小店就靠平台分类兜底。
  *
  * 只收语义明确的几个。「充值缴费」把话费和水电燃气混在一起、
- * 「商业服务」「生活服务」太笼统，映射过去等于把错的分类写进账本，
- * 这些一律不映射，让它落回「其他」。
+ * 「商业服务」太笼统，映射过去等于把错的分类写进账本，这些一律不映射，
+ * 让它落回「其他」。「金融保险」「生活服务」本身就和内置的
+ * 「金融服务」「生活服务」同名，直接对应。
  */
 const PLATFORM_CATEGORY_RULES: readonly {
   category: string
@@ -168,15 +169,17 @@ const PLATFORM_CATEGORY_RULES: readonly {
   { category: '交通', categoryId: 'cat_transport' },
   { category: '医疗保健', categoryId: 'cat_medical' },
   { category: '运动', categoryId: 'cat_entertainment', subCategoryId: 'cat_entertainment_sport' },
+  { category: '金融保险', categoryId: 'cat_other', subCategoryId: 'cat_other_finance' },
+  { category: '生活服务', categoryId: 'cat_other', subCategoryId: 'cat_other_service' },
 ]
 
 /**
  * 平台分类的置信度。
  *
- * 只映射语义明确的一级分类（餐饮 / 日用 / 服饰 / 宠物 / 文化 / 教育），
- * 命中即可直接入库：平台粒度粗、偶尔标错（烧饼店被标成「教育培训」），
- * 但错的那几笔在账本里改一次分类就行，不值得让用户为四五十笔
- * 逐个确认。含糊的「充值缴费」「商业服务」仍然不映射、落回其他。
+ * 只映射语义明确的一级分类（餐饮 / 日用 / 服饰 / 宠物 / 文化 / 教育 /
+ * 金融保险 / 生活服务），命中即可直接入库：平台粒度粗、偶尔标错（烧饼店
+ * 被标成「教育培训」），但错的那几笔在账本里改一次分类就行，不值得让用户
+ * 为四五十笔逐个确认。含糊的「充值缴费」「商业服务」仍然不映射、落回其他。
  */
 const PLATFORM_CATEGORY_CONFIDENCE = 0.9
 
