@@ -116,3 +116,19 @@ export function buildBillUnits(
 
   return units.sort((a, b) => primaryAt(b).localeCompare(primaryAt(a)))
 }
+
+/**
+ * 年视图月份块里的展示单元：先按月筛条目，再按同一套父子规则聚合。
+ *
+ * `month` 是 `YYYY-MM`；年视图以前把账目拍平成普通行，退款看起来和原支出
+ * 一人一行，这里复用 `buildBillUnits`，让月份块里也能把退款挂回支出。
+ */
+export function buildMonthUnits(
+  entries: Entry[],
+  month: string,
+  allEntries: Entry[],
+  pairs?: RefundPair[],
+): BillUnit[] {
+  const monthEntries = entries.filter((entry) => entry.date.slice(0, 7) === month)
+  return buildBillUnits(monthEntries, allEntries, pairs)
+}

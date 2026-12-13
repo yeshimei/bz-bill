@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildBillUnits, selectBillUnits, unitDate, unitEntries } from '../src/core/refund/units'
+import { buildBillUnits, buildMonthUnits, selectBillUnits, unitDate, unitEntries } from '../src/core/refund/units'
 import type { Entry } from '../src/core/model/types'
 
 function entry(id: string, overrides: Partial<Entry> = {}): Entry {
@@ -86,6 +86,56 @@ describe('buildBillUnits', () => {
     expect(units).toHaveLength(1)
     expect(units[0]?.kind).toBe('expense')
     if (units[0]?.kind === 'expense') expect(units[0].refunds).toEqual([])
+  })
+})
+
+describe('buildMonthUnits', () => {
+  it('同月的一出一退合在一个支出单元里，父行拿得到退款', () => {
+    const expense = entry('e1')
+    const refundRow = refund('r1', { refundOf: 'e1' })
+
+    const units = buildMonthUnits([expense, refundRow], '2026-11', [expense, refundRow])
+
+    expect(units).toHaveLength(1)
+    expect(units[0]?.kind).toBe('expense')
+    if (units[0]?.kind === 'expense') {
+      expect(units[0].expense.id).toBe('e1')
+      expect(units[0].refunds.map((item) => item.id)).toEqual(['r1'])
+    }
+  })
+
+  it('跨月退款留在自己的月份，并带上原支出', () => {
+    const expense = entry('e1', {
+      date: '2026-11-01',
+      occurredAt: '2026-11-01T12:00:00+08:00',
+    })
+    const refundRow = refund('r1', {
+      refundOf: 'e1',
+      date: '2026-12-02',
+      occurredAt: '2026-12-02T12:00:00+08:00',
+    })
+
+    const units = buildMonthUnits([refundRow], '2026-12', [expense, refundRow])
+
+    expect(units).toHaveLength(1)
+    expect(units[0]?.kind).toBe('refund')
+    if (units[0]?.kind === 'refund') {
+      expect(units[0].refund.id).toBe('r1')
+      expect(units[0].expense?.id).toBe('e1')
+    }
+  })
+
+  it('只取本月的账，别的月份不混进来', () => {
+    const november = entry('e1')
+    const december = entry('e2', { date: '2026-12-01', occurredAt: '2026-12-01T09:00:00+08:00' })
+
+    const units = buildMonthUnits([november, december], '2026-11', [november, december])
+
+    expect(units.map((unit) => (unit.kind === 'expense' ? unit.expense.id : ''))).toEqual(['e1'])
+  })
+
+  it('空月份返回空列表', () => {
+    expect(buildMonthUnits([], '2026-11', [])).toEqual([])
   })
 })
 

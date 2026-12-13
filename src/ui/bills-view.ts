@@ -21,6 +21,7 @@ import type { MonthBucket, Totals } from '../core/ledger/stats'
 import type { DroppedRecord, Entry, FlowType, Rule } from '../core/model/types'
 import {
   buildBillUnits,
+  buildMonthUnits,
   selectBillUnits,
   unitDate,
   unitEntries,
@@ -1455,21 +1456,22 @@ export class BillsPane extends Pane {
     const body = block.createDiv({ cls: 'bz-year-month-body' })
     const inner = body.createDiv({ cls: 'bz-year-month-inner' })
 
-    const monthText = String(bucket.month).padStart(2, '0')
-    const monthEntries = rows.filter((entry) => entry.date.slice(5, 7) === monthText)
-    if (monthEntries.length === 0) {
+    // 月份块里也要按「支出 + 退款子行」画：以前拍平成普通行，
+    // 一出一退会显示成两条互不相干的账。
+    const units = buildMonthUnits(rows, key, this.allEntries, this.currentPairs)
+    if (units.length === 0) {
       inner.createDiv({ cls: 'bz-muted', text: t('bills.month.empty') })
     } else {
-      const paint = (batch: readonly Entry[]): void => {
-        for (const entry of batch) this.renderBill(inner, entry)
+      const paint = (batch: readonly BillUnit[]): void => {
+        for (const unit of batch) this.renderUnit(inner, unit)
       }
-      paint(monthEntries.slice(0, BILLS_BATCH))
-      if (monthEntries.length > BILLS_BATCH) {
+      paint(units.slice(0, BILLS_BATCH))
+      if (units.length > BILLS_BATCH) {
         const sentinel = body.createDiv({ cls: 'bz-auto-sentinel' })
-        this.listAutos.push(new AutoList<Entry>({
+        this.listAutos.push(new AutoList<BillUnit>({
           host: inner,
           sentinel,
-          items: monthEntries,
+          items: units,
           start: BILLS_BATCH,
           batch: BILLS_BATCH,
           render: paint,
