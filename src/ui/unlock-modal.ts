@@ -60,7 +60,7 @@ export class UnlockModal extends Modal {
   }
 
   override onOpen(): void {
-    this.modalEl.addClass('bz-unlock-modal', 'bz-sheet')
+    this.modalEl.addClass('bz-unlock-modal', 'bz-bill-sheet')
     this.contentEl.addClass('bz-unlock')
 
     const paid = isPaid()

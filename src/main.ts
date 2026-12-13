@@ -324,18 +324,18 @@ export default class BzBillPlugin extends Plugin {
    * 规则（隐藏原生关闭钮、手机抽屉贴底）只能用容器上的类来表达。宿主把
    * `.modal-container` 直接插在 body 下，这里只监听 body 的直接子节点；
    * 命中 bill 自己的弹窗才加类，不影响别的插件。弹窗先插入容器、`onOpen`
-   * 里才添 `.bz-sheet` 等类，所以下一拍再补一次标记。
+   * 里才添 `.bz-bill-sheet` 等类，所以下一拍再补一次标记。
    */
   private watchModalContainers(): void {
     const marked = (modal: Element): boolean =>
-      modal.classList.contains('bz-sheet') ||
+      modal.classList.contains('bz-bill-sheet') ||
       modal.classList.contains('bz-rw-modal') ||
       modal.classList.contains('bz-chg-note')
     const mark = (container: HTMLElement): void => {
       if (!container.classList.contains('modal-container')) return
       const modal = Array.from(container.children).find((el) => el.classList.contains('modal'))
       if (modal === undefined) return
-      if (modal.classList.contains('bz-sheet')) container.addClass('bz-sheet-host')
+      if (modal.classList.contains('bz-bill-sheet')) container.addClass('bz-bill-sheet-host')
       if (modal.classList.contains('bz-rw-modal') || modal.classList.contains('bz-chg-note')) {
         container.addClass('bz-ours')
       }

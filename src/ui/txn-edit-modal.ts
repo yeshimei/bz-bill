@@ -29,7 +29,7 @@ export class TxnEditModal extends Modal {
   }
 
   override onOpen(): void {
-    this.modalEl.addClass('bz-detail-modal', 'bz-sheet')
+    this.modalEl.addClass('bz-detail-modal', 'bz-bill-sheet')
     this.contentEl.addClass('bz-entry', 'bz-detail')
     this.render()
   }

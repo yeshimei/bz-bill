@@ -51,7 +51,7 @@ export class BillDetailModal extends Modal {
   }
 
   override async onOpen(): Promise<void> {
-    this.modalEl.addClass('bz-detail-modal', 'bz-sheet')
+    this.modalEl.addClass('bz-detail-modal', 'bz-bill-sheet')
     this.contentEl.addClass('bz-entry', 'bz-detail')
     try {
       this.accounts = await this.plugin.repo.listAccounts()

@@ -4433,7 +4433,7 @@ button.bz-year-month-enter {
    Obsidian 核心与主题会给 input / textarea / select 的 :focus 套一圈焦点环
    （app.css 里是 `input[type="search"]:focus-visible` 这类，权重 0,2,1），
    各组件已经按需压过；这里再兜一层，以后新加的输入框也自动生效。
-   `.bz-shell` 是五个页面的外壳，`.bz-sheet` 是手机上的底部抽屉弹窗；
+   `.bz-shell` 是五个页面的外壳，`.bz-bill-sheet` 是手机上的底部抽屉弹窗；
    两个容器一封，插件里所有输入框都覆盖到了。
    复选框、单选框不在范围内（它们本来就不该有输入轮廓）。
    -------------------------------------------------------------------------- */
@@ -4445,7 +4445,7 @@ button.bz-year-month-enter {
 .bz-home :is(input, select):is(:focus, :focus-visible),
 .bz-insight :is(input, select):is(:focus, :focus-visible),
 .bz-shell :is(input, textarea, select):is(:focus, :focus-visible),
-.bz-sheet :is(input, textarea, select):is(:focus, :focus-visible) {
+.bz-bill-sheet :is(input, textarea, select):is(:focus, :focus-visible) {
   outline: none;
   box-shadow: none;
 }
@@ -13472,19 +13472,19 @@ button.bz-rv-submit {
 /* ==========================================================================
    弹窗 · 手机上的底部抽屉（bill 所有弹窗共用）
    --------------------------------------------------------------------------
-   `.bz-sheet` 加在 Obsidian 的 `.modal` 上，只改容器形态：贴底、全宽、
+   `.bz-bill-sheet` 加在 Obsidian 的 `.modal` 上，只改容器形态：贴底、全宽、
    上圆角、从底部升起。内容区（`.modal-content`）与各弹窗自己的内边距、
    滚动区都不动；桌面端不命中，仍是居中卡片。
    贴底靠的是把 `.modal-container` 改成底对齐，而不是给 `.modal` 加固定高度，
    这样内容短的确认框不会撑成半屏空白。
    ========================================================================== */
 
-body.is-mobile .modal-container.bz-sheet-host {
+body.is-mobile .modal-container.bz-bill-sheet-host {
   align-items: flex-end;
   padding: 0;
 }
 
-body.is-mobile .modal.bz-sheet.bz-sheet {
+body.is-mobile .modal.bz-bill-sheet.bz-bill-sheet {
   /* 支持窗、更新日志这类自带「fixed + 居中」定位，在抽屉里要退回归 flex 排；
      否则 fixed 会脱离容器，贴着视口顶边而不是屏幕底 */
   position: relative;
@@ -13500,12 +13500,12 @@ body.is-mobile .modal.bz-sheet.bz-sheet {
   border: 0;
   border-radius: 18px 18px 0 0;
   overflow: hidden;
-  animation: bz-sheet-up 0.22s ease;
+  animation: bz-bill-sheet-up 0.22s ease;
 }
 
 /* 各弹窗自带头部内容，Obsidian 那条只装一个关闭按钮的空标题条会白占 40px；
    压掉它的高度，卡片从顶部直接开始。带 titleEl 的两个弹窗在下面撑回来。 */
-body.is-mobile .modal.bz-sheet > .modal-header {
+body.is-mobile .modal.bz-bill-sheet > .modal-header {
   flex: none;
   height: 0;
   min-height: 0;
@@ -13514,19 +13514,19 @@ body.is-mobile .modal.bz-sheet > .modal-header {
   border: 0;
 }
 
-body.is-mobile .modal.bz-sheet:is(.bz-model-picker, .bz-source-editor-modal) > .modal-header {
+body.is-mobile .modal.bz-bill-sheet:is(.bz-model-picker, .bz-source-editor-modal) > .modal-header {
   height: auto;
   padding: 24px 20px 16px;
 }
 
-body.is-mobile .modal.bz-sheet:is(.bz-model-picker, .bz-source-editor-modal) > .modal-header .modal-title {
+body.is-mobile .modal.bz-bill-sheet:is(.bz-model-picker, .bz-source-editor-modal) > .modal-header .modal-title {
   margin: 0;
   text-align: left;
 }
 
 /* 各弹窗自己写的 max-height 是按「居中卡片」算的，在抽屉里会把底部按钮顶出去；
    交给 flex 收缩，内容区本来就是 overflow-y: auto，多出来的自然滚动。 */
-body.is-mobile .modal.bz-sheet > .modal-content {
+body.is-mobile .modal.bz-bill-sheet > .modal-content {
   max-height: none;
   min-height: 0;
 }

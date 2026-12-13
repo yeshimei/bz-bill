@@ -50,7 +50,7 @@ export class CategoryPickerModal extends Modal {
   }
 
   override onOpen(): void {
-    this.modalEl.addClass('bz-cat-picker', 'bz-sheet')
+    this.modalEl.addClass('bz-cat-picker', 'bz-bill-sheet')
 
     const head = this.contentEl.createDiv({ cls: 'bz-cat-picker-head' })
     head.createDiv({ cls: 'bz-cat-picker-title', text: this.options.title ?? t('picker.title') })

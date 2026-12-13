@@ -28,7 +28,7 @@ export class ModelPickerModal extends Modal {
   }
 
   override onOpen(): void {
-    this.modalEl.addClass('bz-model-picker', 'bz-sheet')
+    this.modalEl.addClass('bz-model-picker', 'bz-bill-sheet')
     this.titleEl.setText(this.options.title)
 
     const search = this.contentEl.createEl('input', { cls: 'bz-model-search' })

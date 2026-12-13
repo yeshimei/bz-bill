@@ -57,7 +57,7 @@ export class ConfirmModal extends Modal {
   }
 
   override onOpen(): void {
-    this.modalEl.addClass('bz-confirm-modal', 'bz-sheet')
+    this.modalEl.addClass('bz-confirm-modal', 'bz-bill-sheet')
     this.contentEl.addClass('bz-confirm')
 
     const root = this.contentEl
