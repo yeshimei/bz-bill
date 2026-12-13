@@ -393,14 +393,27 @@ function bust(url: string): string {
 let http: RevokedHttp = async () => null
 
 /**
+ * 线上名单叠上内置兜底：线上比内置快照旧时，内置里的码号仍然生效。
+ *
+ * 内置快照只负责断网兜底，**不再当线上名单的准入门槛**。否则发版时
+ * 内置版本一旦比线上新（比如生成后没推上去），三条源全活着也会被
+ * 当成「旧名单」拒收，用户看到的是「下载源暂时不可达」。
+ */
+function withBuiltinFallback(doc: RevokedDoc): RevokedDoc {
+  if (!BUILTIN_REVOKED_UPDATED_AT || doc.updatedAt >= BUILTIN_REVOKED_UPDATED_AT) return doc
+  return { ...doc, ids: [...new Set([...doc.ids, ...BUILTIN_REVOKED_IDS])] }
+}
+
+/**
  * 三条源并发，**第一份可信的名单到了就用**，不等其余源。
  *
  * 2026-12-01 改：真机上 GitHub raw 连不上、requestUrl 拖满 15s，而码云
  * 0.7s 就回；等齐三条让每次激活都卡十几秒。现在先回者胜，但「可信」卡
  * 三道，速度换来的不是放行尺度：
  *   · 验签不过 → 当没拉到（代理 / 公共 WiFi 塞假名单）；
- *   · 比内置名单版本还旧 → 当没拉到（拿旧名单把已封的码放出来）；
- *   · 其余源的失败照常归类，供设置页区分「没网」和「源不可达」。
+ *   · 比本地见过的最大版本还旧 → 当没拉到（防重放）；
+ *   · 比内置快照旧但没比本地见过的旧 → 照收，内置快照只做兜底，不再当门槛。
+ * 其余源的失败照常归类，供设置页区分「没网」和「源不可达」。
  */
 async function pull(timeoutMs: number): Promise<RevokedDoc | null> {
   return new Promise((resolve) => {
@@ -423,11 +436,7 @@ async function pull(timeoutMs: number): Promise<RevokedDoc | null> {
           if (settled) return
           if (typeof result === 'string') {
             const doc = parseRevoked(result)
-            if (
-              doc &&
-              (await verifyRevoked(doc)) &&
-              doc.updatedAt >= Math.max(BUILTIN_REVOKED_UPDATED_AT, revokedSeenAt())
-            ) {
+            if (doc && (await verifyRevoked(doc)) && doc.updatedAt >= revokedSeenAt()) {
               finish(doc)
               return
             }
@@ -475,7 +484,11 @@ export async function checkRevoked(
      自动核对推迟一天。 */
   commitState(stateWith({ at: Math.max(seen, doc.updatedAt), checkedAt: Date.now() }))
 
-  if (await revokedHit(clean, doc)) {
+  /* 线上名单版本足够新时，内置快照自动让位；线上更旧时，内置码号继续兜底。
+     两件事分开：能不能收线上名单看 `revokedSeenAt()`，内置快照能不能放行
+     只看它自己的版本——不再把内置版本当成线上名单的门槛。 */
+  const effective = withBuiltinFallback(doc)
+  if (await revokedHit(clean, effective)) {
     markRevoked(clean, doc.updatedAt)
     return 'hit'
   }
