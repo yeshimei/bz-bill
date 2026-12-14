@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+import './helpers/dom-setup';
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('obsidian', () => ({
+  Modal: class {
+    app: unknown;
+    modalEl = document.createElement('div');
+    contentEl = document.createElement('div');
+    constructor(app: unknown) {
+      this.app = app;
+    }
+    open(): void {
+      (this as unknown as { onOpen: () => void }).onOpen();
+    }
+    close(): void {
+      (this as unknown as { onClose: () => void }).onClose();
+    }
+  },
+  Platform: { isDesktop: true, isMobile: false, isMobileApp: false },
+}));
+
+vi.mock('../src/data/links', () => ({ openExternalUrl: vi.fn() }));
+vi.mock('../src/ui/modal-registry', () => ({ trackModal: () => vi.fn() }));
+vi.mock('../src/ui/native-close', () => ({ hideNativeClose: () => vi.fn() }));
+
+import { AnnouncementModal } from '../src/ui/announcement-modal';
+import { openExternalUrl } from '../src/data/links';
+import type { Announcement } from '../src/data/changelog';
+
+const announcement: Announcement = {
+  id: 'a1',
+  title: { zh: '十二月更新', en: 'December update' },
+  summary: { zh: '三件事', en: 'Three things' },
+  blocks: [
+    { type: 'text', text: { zh: '第一段', en: 'First' } },
+    { type: 'link', text: { zh: '看详情', en: 'Details' }, href: 'https://example.com/post' },
+    { type: 'image', src: 'https://example.com/a.png' },
+    { type: 'video', href: 'https://example.com/a.mp4' },
+    { type: 'video', href: 'https://example.com/page' },
+  ],
+};
+
+beforeEach(() => {
+  document.body.innerHTML = '';
+  vi.clearAllMocks();
+});
+
+describe('AnnouncementModal 公告', () => {
+  it('渲染标题/摘要/四种内容块，骨架带皮肤类', () => {
+    const modal = new AnnouncementModal({} as never, announcement);
+    modal.open();
+
+    expect(modal.modalEl.classList.contains('bz-announce-modal')).toBe(true);
+    expect(modal.modalEl.classList.contains('bz-sp-skin')).toBe(true);
+    expect(modal.contentEl.querySelector('.bz-announce-title')?.textContent).toBe('十二月更新');
+    expect(modal.contentEl.querySelector('.bz-announce-summary')?.textContent).toBe('三件事');
+    expect(modal.contentEl.querySelectorAll('.bz-announce-text')).toHaveLength(1);
+    expect(modal.contentEl.querySelector('.bz-announce-link')).toBeTruthy();
+    expect(modal.contentEl.querySelector<HTMLImageElement>('.bz-announce-img')?.src).toContain('a.png');
+    expect(modal.contentEl.querySelector<HTMLVideoElement>('video')?.src).toContain('a.mp4');
+    expect(modal.contentEl.querySelector('.bz-announce-video-card')).toBeTruthy();
+  });
+
+  it('链接与视频卡片外跳，图片加载失败整块收起', () => {
+    const modal = new AnnouncementModal({} as never, announcement);
+    modal.open();
+
+    modal.contentEl.querySelector<HTMLButtonElement>('.bz-announce-link')!.click();
+    expect(openExternalUrl).toHaveBeenCalledWith('https://example.com/post');
+
+    const card = modal.contentEl.querySelector<HTMLButtonElement>('.bz-announce-video-card')!;
+    card.click();
+    expect(openExternalUrl).toHaveBeenCalledWith('https://example.com/page');
+
+    const figure = modal.contentEl.querySelector<HTMLElement>('.bz-announce-figure')!;
+    modal.contentEl.querySelector<HTMLImageElement>('.bz-announce-img')!
+      .dispatchEvent(new Event('error'));
+    expect(figure.style.display).toBe('none');
+  });
+
+  it('关闭按钮和底部按钮都能关，关闭后内容清空', () => {
+    const modal = new AnnouncementModal({} as never, announcement);
+    modal.open();
+    modal.contentEl.querySelector<HTMLButtonElement>('.bz-announce-x')!.click();
+    expect(modal.contentEl.childElementCount).toBe(0);
+
+    modal.open();
+    modal.contentEl.querySelector<HTMLButtonElement>('.bz-announce-foot .bz-btn')!.click();
+    expect(modal.contentEl.childElementCount).toBe(0);
+  });
+
+  it('缺标题摘要时用通用标题，也不画空摘要', () => {
+    const modal = new AnnouncementModal({} as never, { id: 'a2', blocks: [] });
+    modal.open();
+    expect(modal.contentEl.querySelector('.bz-announce-title')?.textContent).toBeTruthy();
+    expect(modal.contentEl.querySelector('.bz-announce-summary')).toBeNull();
+  });
+});
