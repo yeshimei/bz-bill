@@ -1,8 +1,8 @@
 /**
- * bzr-data.json 里的路线图与反馈（只给更新日志窗的三视图用）。
+ * bzr-data.json 在线数据（更新日志页的统计卡用）。
  *
- * 和日志共用同一份在线数据、同一批源；这里只保留 bill 自己的条目，
- * 不要把 reader / bz 的路线图混进账单。内存缓存，打开窗时刷一次。
+ * 三视图（路线图 / 功能建议 / 问题反馈）已在 1.2.2 移除，现在只从这份数据里
+ * 取统计卡人数；拉取与缓存逻辑保留，内存缓存，打开窗时刷一次。
  */
 
 import { requestUrl } from 'obsidian'
@@ -48,7 +48,8 @@ function acceptable(text: string): boolean {
     const parsed: unknown = JSON.parse(text)
     if (typeof parsed !== 'object' || parsed === null) return false
     const value = parsed as Record<string, unknown>
-    return Array.isArray(value.roadmap) || Array.isArray(value.feedback)
+    // 三视图已移除，界面只剩统计卡；旧数据里的 roadmap / feedback 认，只带 stats 的也认。
+    return Array.isArray(value.roadmap) || Array.isArray(value.feedback) || typeof value.stats === 'object'
   } catch {
     return false
   }

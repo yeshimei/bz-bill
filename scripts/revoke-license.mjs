@@ -15,7 +15,7 @@
  *
  * 赞助人码（BZR-*）一枚能在 Reader / Review / Bill 三个插件激活，封它必须
  * 三边名单都到；本仓脚本会先查 Reader 台账，确认码号真实存在且只签过一次。
- * 日常用 `D:\Obsidian\bz\scripts\revoke-sponsor-all.mjs --id BZR-... --push`
+ * 日常用 bz 主仓的 `scripts/revoke-sponsor-all.mjs --id BZR-... --push`
  * 一次改三边，不要只封本仓这一半。
  *
  * 注意：改完名单**必须**提交并推送，否则线上用户拉到的还是旧名单。
@@ -28,6 +28,8 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const privatePath = join(here, 'keys', 'private.pem')
 const docPath = join(here, '..', 'docs', 'revoked.json')
+// 赞助人码三边名单一起封：Reader 的台账与名单在兄弟仓，按仓库相对位置找，
+// 不写死本机绝对路径，换机器 checkout 到同一父目录即可用。
 const readerLedgerPath = join(here, '..', '..', 'bz-reader', 'scripts', 'keys', 'issued', 'ledger.json')
 const readerRevokedPath = join(here, '..', '..', 'bz-reader', 'docs', 'revoked.json')
 

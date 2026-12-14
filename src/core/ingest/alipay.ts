@@ -52,6 +52,37 @@ const REPLACEMENT_CHAR = '\uFFFD'
 /** 一条 warning 里最多列几处问题，避免大文件刷屏 */
 const MAX_LISTED = 5
 
+/**
+ * 逐行解析的坏行收集器。记账本与交易明细两套解析器共用同一套口径：
+ * 坏行进 failedRows、计数累加、只有前 MAX_LISTED 条写成 warning。
+ */
+function createRowProblemTracker(warnings: string[]) {
+  const failedRows: number[] = []
+  let problems = 0
+  let extraColumns = 0
+
+  return {
+    failedRows,
+    note(lineNo: number, message: string): void {
+      failedRows.push(lineNo)
+      problems += 1
+      if (problems <= MAX_LISTED) warnings.push(message)
+    },
+    noteExtraColumns(lineNo: number, width: number, have: number): void {
+      extraColumns += 1
+      if (extraColumns <= MAX_LISTED) {
+        warnings.push(t('warn.row.extraCols', { line: lineNo, n: have - width }))
+      }
+    },
+    get problems(): number {
+      return problems
+    },
+    get extraColumns(): number {
+      return extraColumns
+    },
+  }
+}
+
 // ============================================================
 // 解码 / 解压
 // ============================================================
@@ -467,22 +498,14 @@ function parseCashbook(
   while (width > 0 && (headers[width - 1] ?? '') === '') width -= 1
 
   const records: RawRecord[] = []
-  const failedRows: number[] = []
-  let problems = 0
-  let extraColumns = 0
-
-  const noteProblem = (lineNo: number, message: string): void => {
-    failedRows.push(lineNo)
-    problems += 1
-    if (problems <= MAX_LISTED) warnings.push(message)
-  }
+  const tracker = createRowProblemTracker(warnings)
 
   for (const row of rows) {
     const cells = row.cells.slice()
     while (cells.length > width && (cells[cells.length - 1] ?? '') === '') cells.pop()
 
     if (cells.length < width) {
-      noteProblem(
+      tracker.note(
         row.lineNo,
         t('warn.row.tooFewCols', {
           line: row.lineNo,
@@ -494,28 +517,20 @@ function parseCashbook(
     }
     // 有内容的额外列保留数据，只记 warning
     if (cells.length > width) {
-      extraColumns += 1
-      if (extraColumns <= MAX_LISTED) {
-        warnings.push(
-          t('warn.row.extraCols', {
-            line: row.lineNo,
-            n: cells.length - width,
-          }),
-        )
-      }
+      tracker.noteExtraColumns(row.lineNo, width, cells.length)
     }
 
     const cell = (column: number): string =>
       column < 0 ? '' : (cells[column] ?? '')
     const amount = cell(amountCol).trim()
     if (amount === '') {
-      noteProblem(row.lineNo, t('warn.row.emptyAmount', { line: row.lineNo }))
+      tracker.note(row.lineNo, t('warn.row.emptyAmount', { line: row.lineNo }))
       continue
     }
 
     const amountCents = parseAmountToCents(amount)
     if (amountCents !== null && amountCents < 0) {
-      noteProblem(
+      tracker.note(
         row.lineNo,
         t('warn.row.negativeAmount', { line: row.lineNo, amount }),
       )
@@ -542,19 +557,19 @@ function parseCashbook(
     })
   }
 
-  if (problems > MAX_LISTED) {
+  if (tracker.problems > MAX_LISTED) {
     warnings.push(
-      t('warn.alipay.moreProblems', { n: problems - MAX_LISTED, total: problems }),
+      t('warn.alipay.moreProblems', { n: tracker.problems - MAX_LISTED, total: tracker.problems }),
     )
   }
-  if (extraColumns > MAX_LISTED) {
-    warnings.push(t('warn.alipay.moreExtra', { n: extraColumns - MAX_LISTED }))
+  if (tracker.extraColumns > MAX_LISTED) {
+    warnings.push(t('warn.alipay.moreExtra', { n: tracker.extraColumns - MAX_LISTED }))
   }
   if (records.length === 0) {
     warnings.push(t('warn.alipay.noRows'))
   }
 
-  return { source: SOURCE, confidence, records, warnings, failedRows }
+  return { source: SOURCE, confidence, records, warnings, failedRows: tracker.failedRows }
 }
 
 // ============================================================
@@ -648,21 +663,13 @@ export class AlipayParser implements Parser {
     }
 
     const records: RawRecord[] = []
-    const failedRows: number[] = []
-    let problems = 0
-    let extraColumns = 0
+    const tracker = createRowProblemTracker(warnings)
     let refundNotices = 0
-
-    const noteProblem = (lineNo: number, message: string): void => {
-      failedRows.push(lineNo)
-      problems += 1
-      if (problems <= MAX_LISTED) warnings.push(message)
-    }
 
     for (const row of rows) {
       // 列数少于表头：这一行确实坏了，后面的字段对不上
       if (row.cells.length < headers.length) {
-        noteProblem(
+        tracker.note(
           row.lineNo,
           t('warn.row.tooFewCols', {
             line: row.lineNo,
@@ -674,15 +681,7 @@ export class AlipayParser implements Parser {
       }
       // 列数多于表头：真实导出末尾可能带空列，保留数据，只记 warning
       if (row.cells.length > headers.length) {
-        extraColumns += 1
-        if (extraColumns <= MAX_LISTED) {
-          warnings.push(
-            t('warn.row.extraCols', {
-              line: row.lineNo,
-              n: row.cells.length - headers.length,
-            }),
-          )
-        }
+        tracker.noteExtraColumns(row.lineNo, headers.length, row.cells.length)
       }
 
       const fields: Record<string, string> = {}
@@ -695,14 +694,14 @@ export class AlipayParser implements Parser {
       // 解析器只拦「金额为空 / 金额为负」这两种，避免丢数据。
       const amount = (fields[headers[amountCol] ?? ''] ?? '').trim()
       if (amount === '') {
-        noteProblem(row.lineNo, t('warn.row.emptyAmount', { line: row.lineNo }))
+        tracker.note(row.lineNo, t('warn.row.emptyAmount', { line: row.lineNo }))
         continue
       }
 
       const amountCents = parseAmountToCents(amount)
       // 负数可能是退款、冲正或导出错误，不猜方向；归一化层同样会拒绝
       if (amountCents !== null && amountCents < 0) {
-        noteProblem(
+        tracker.note(
           row.lineNo,
           t('warn.row.negativeAmount', { line: row.lineNo, amount }),
         )
@@ -737,18 +736,18 @@ export class AlipayParser implements Parser {
     if (refundNotices > MAX_LISTED) {
       warnings.push(t('warn.alipay.moreRefund', { n: refundNotices - MAX_LISTED }))
     }
-    if (problems > MAX_LISTED) {
+    if (tracker.problems > MAX_LISTED) {
       warnings.push(
-        t('warn.alipay.moreProblems', { n: problems - MAX_LISTED, total: problems }),
+        t('warn.alipay.moreProblems', { n: tracker.problems - MAX_LISTED, total: tracker.problems }),
       )
     }
-    if (extraColumns > MAX_LISTED) {
-      warnings.push(t('warn.alipay.moreExtra', { n: extraColumns - MAX_LISTED }))
+    if (tracker.extraColumns > MAX_LISTED) {
+      warnings.push(t('warn.alipay.moreExtra', { n: tracker.extraColumns - MAX_LISTED }))
     }
     if (records.length === 0) {
       warnings.push(t('warn.alipay.noRows'))
     }
 
-    return { source: SOURCE, confidence, records, warnings, failedRows }
+    return { source: SOURCE, confidence, records, warnings, failedRows: tracker.failedRows }
   }
 }

@@ -372,6 +372,10 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
   const currentText = (): string =>
     comboReturnedValue(spec.allowCustom === true, chosen, input.value)
 
+  /** 当前输入框内容作为过滤词；未自定义时，框里正好是选中项名字要当「看全部」 */
+  const filterText = (): string =>
+    spec.allowCustom !== true && input.value === labelOf(chosen) ? '' : input.value
+
   if (spec.value !== undefined) input.value = labelOf(spec.value)
 
   const close = (): void => {
@@ -389,12 +393,7 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
     closeOpenCombo = close
     // 输入框里正好是当前选中项的名字时，点开应该看全部选项。
     // 否则已有值的分类下拉点开只剩自己那一项，等于没法换。
-    const filter =
-      spec.allowCustom === true
-        ? input.value
-        : input.value === labelOf(chosen)
-          ? ''
-          : input.value
+    const filter = filterText()
     render(filter)
     wrap.dataset.comboFilter = filter === '' ? 'all' : filter
     wrap.dataset.comboChosen = chosen
@@ -493,13 +492,13 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
         return
       }
       active = Math.min(visible.length - 1, active + 1)
-      render(input.value)
+      render(filterText())
       return
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault()
       active = Math.max(0, active - 1)
-      render(input.value)
+      render(filterText())
       return
     }
     if (event.key === 'Enter') {
@@ -550,3 +549,4 @@ export function combobox(parent: HTMLElement, spec: ComboSpec): ComboHandle {
     close,
   }
 }
+
