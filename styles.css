@@ -3598,7 +3598,7 @@ button.bz-home-more {
   width: 100%;
   max-width: 880px;
   margin: 0 auto;
-  height: 100%;
+  flex: 1;
   min-height: 0;
   padding: 18px clamp(14px, 3vw, 28px) 0;
 }
@@ -4290,9 +4290,8 @@ button.bz-msg-tool {
      高度接 --bz-vvh（visualViewport 精修，见 ui/viewport.ts）：软键盘弹出时
      页面随可视视口收缩，输入区贴到键盘上方；未注入变量时退回 100% 旧链路。 */
   body.is-mobile .bz-chat-page {
-    height: var(--bz-vvh, 100%);
     box-sizing: border-box;
-    padding: 12px 12px calc(52px + env(safe-area-inset-bottom, 0px));
+    padding: 12px 12px var(--bz-m-bottom);
   }
 
   /* 键盘弹出时悬浮工具栏已被顶走，不再留 52px 工具栏位，否则输入区与键盘之间
@@ -11771,8 +11770,12 @@ body.is-mobile {
 }
 
 /* ── 页面骨架：留白和底距 ── */
-body.is-mobile .bz-page {
+body.is-mobile .bz-page:not(.bz-chat-view) {
   padding: 20px var(--bz-m-gutter) var(--bz-m-bottom);
+}
+
+body.is-mobile .bz-chat-view {
+  padding: 0;
 }
 
 /* 文件后半段还有一条按 92px 写死的底距；用同等特异性放到最后，
