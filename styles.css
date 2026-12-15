@@ -1524,9 +1524,10 @@ button.bz-refund-picker-item {
 }
 
 /* 分析页的自定义区间：区间组可收缩，日期输入按弹性宽度收窄，让「刷新」
-   始终和筛选排在同一行；放不下先压区间，不把按钮挤到第二行。 */
+   和筛选排在同一行；窗口再窄就整组换行，按钮靠右、不许被裁掉。 */
 .bz-insight .bz-head-actions {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  row-gap: 8px;
 }
 
 .bz-insight .bz-range-custom {
@@ -1538,9 +1539,13 @@ button.bz-refund-picker-item {
 
 .bz-insight .bz-range-custom .bz-input {
   flex: 1 1 0;
-  min-width: 84px;
+  min-width: 70px;
   width: auto;
   height: 34px;
+}
+
+.bz-insight .bz-head-actions .bz-btn {
+  margin-left: auto;
 }
 
 .bz-insight .bz-range-between {
@@ -12256,6 +12261,33 @@ body.is-mobile .bz-bar-top {
 body.is-mobile .bz-insight .bz-input {
   height: 44px;
   font-size: 16px;
+}
+
+/* 手机分析页：分段控件一行放不下就横滑，不裁最后一项；自定义区间独占一行，
+   刷新按钮换行后靠右；整组按行排列，不许把区间或按钮挤出屏幕。 */
+body.is-mobile .bz-insight .bz-head-actions .bz-seg {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: none;
+}
+
+body.is-mobile .bz-insight .bz-head-actions .bz-seg::-webkit-scrollbar {
+  display: none;
+}
+
+body.is-mobile .bz-insight .bz-head-actions .bz-seg button {
+  flex: none;
+}
+
+body.is-mobile .bz-insight .bz-range-custom {
+  flex: 1 1 100%;
+}
+
+body.is-mobile .bz-insight .bz-range-custom .bz-input {
+  min-width: 0;
 }
 
 /* ── 设置：组头与行文按同一字号梯度 ── */
