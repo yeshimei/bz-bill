@@ -119,17 +119,6 @@ export class SupportModal extends Modal {
     const root = createDiv()
     root.className = 'bz-rw'
 
-    const close = createEl('button')
-    close.className = 'bz-rw-close'
-    close.type = 'button'
-    close.setAttribute('aria-label', t('support.close'))
-    setHtml(close,
-      '<svg width="15" height="15" viewBox="0 0 13 13" fill="none" stroke="currentColor" ' +
-      'stroke-width="1.3" stroke-linecap="round"><path d="M1 1l11 11M12 1L1 12"/></svg>',
-    )
-    close.addEventListener('click', () => this.close())
-    root.appendChild(close)
-
     const head = createDiv()
     head.className = 'bz-rw-head'
     setHtml(head,

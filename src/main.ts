@@ -335,7 +335,10 @@ export default class BzBillPlugin extends Plugin {
       if (!container.classList.contains('modal-container')) return
       const modal = Array.from(container.children).find((el) => el.classList.contains('modal'))
       if (modal === undefined) return
-      if (modal.classList.contains('bz-bill-sheet')) container.addClass('bz-bill-sheet-host')
+      if (modal.classList.contains('bz-bill-sheet')) {
+        container.addClass('bz-bill-sheet-host')
+        container.addClass('bz-ours')
+      }
       if (modal.classList.contains('bz-rw-modal') || modal.classList.contains('bz-chg-note')) {
         container.addClass('bz-ours')
       }

@@ -36,7 +36,6 @@ import { pairRefunds, type RefundPair } from '../core/refund/pair'
 import { pendingRefunds, refundLinkStatus } from '../core/refund/status'
 import { linkRefund } from '../core/refund/link'
 import { rowTitle } from '../core/entry/label'
-import { categoryDeviated } from '../core/classify/deviation'
 import { categoryLabelOf, categoryPatch, type PickedCategory } from '../core/classify/category-tree'
 import { filterDropped, groupDroppedByReason } from '../core/review/ignored'
 import { restoreDroppedRecords } from '../core/pipeline/restore'
@@ -1099,11 +1098,6 @@ export class BillsPane extends Pane {
     sub.createSpan({
       text: categoryId ? (this.plugin.categoryById(categoryId)?.name ?? t('home.uncategorized')) : t('home.uncategorized'),
     })
-    // 手改分类后与系统默认分类不一致：挂个提示徽章，改回默认就消失
-    if (categoryDeviated(entry, this.rules)) {
-      sub.createSpan({ cls: 'bz-bill-tag is-warn', text: t('bills.category.deviated') })
-    }
-
     // 标签与报销：出差垫付这类账不改变收支，但需要一眼看出「还没报」
     for (const tag of (entry.tags ?? []).slice(0, 3)) {
       sub.createSpan({ cls: 'bz-bill-tag', text: `#${tag}` })
@@ -1224,6 +1218,7 @@ export class BillsPane extends Pane {
   private openExpensePicker(refund: Entry): void {
     const expenses = this.allEntries.filter((entry) => entry.flowType === 'expense')
     const modal = new Modal(this.app)
+    modal.modalEl.addClass('bz-bill-sheet')
     modal.contentEl.addClass('bz-refund-picker-modal')
 
     const root = modal.contentEl

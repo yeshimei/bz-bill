@@ -110,14 +110,6 @@ export class ReviewEditModal extends Modal {
     headText.createDiv({ cls: 'bz-rv-modal-title', text: t('revi.rv.edit.title') })
     headText.createDiv({ cls: 'bz-rv-modal-sub', text: t('revi.rv.edit.sub') })
 
-    const close = head.createEl('button', {
-      cls: 'bz-rv-modal-x',
-      type: 'button',
-      text: '×',
-    })
-    close.setAttribute('aria-label', t('revi.rv.edit.close'))
-    close.addEventListener('click', () => this.close())
-
     const body = root.createDiv({ cls: 'bz-rv-modal-scroll' })
 
     const field = (label: string): HTMLElement => {

@@ -131,19 +131,6 @@ export class HomePane extends Pane {
         cur: currencyUnit(),
         period,
       }),
-      actions: (host) => {
-        button(host, {
-          label: t('home.btn.bills'),
-          icon: 'wallet',
-          onClick: () => void this.host.go('bills'),
-        })
-        button(host, {
-          label: t('home.btn.insight'),
-          icon: 'chart',
-          variant: 'ink',
-          onClick: () => void this.host.go('insight'),
-        })
-      },
     })
   }
 

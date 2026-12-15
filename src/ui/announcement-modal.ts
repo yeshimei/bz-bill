@@ -47,14 +47,6 @@ export class AnnouncementModal extends Modal {
     const brand = head.createDiv({ cls: 'bz-announce-brand' })
     brand.createSpan({ cls: 'bz-announce-seal', text: 'BZ' })
     brand.createSpan({ cls: 'bz-announce-kicker', text: `BZ BILL · ${t('announce.title')}` })
-    const x = head.createEl('button', {
-      cls: 'bz-announce-x',
-      attr: { type: 'button' },
-    })
-    x.createSpan({ cls: 'bz-announce-sr', text: t('announce.close') })
-    x.appendText('×')
-    x.addEventListener('click', () => this.close())
-
     const scroll = shell.createDiv({ cls: 'bz-announce-scroll' })
     const title = this.announcement.title
       ? pickText(this.announcement.title)

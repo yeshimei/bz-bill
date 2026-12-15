@@ -322,8 +322,6 @@ export const ZH = {
   'home.ledeMonth': '收入 {income} {cur}，{period} {count} 笔。',
   'home.empty.title': '账本还是空的',
   'home.empty.desc': '导入一份支付宝 / 微信导出的账单，或者直接截一张付款图。导入后这里会显示本月概览。',
-  'home.btn.bills': '账单',
-  'home.btn.insight': '分析',
   'home.action.import': '导入账单',
   'home.action.importDesc': '支付宝 / 微信 / 银行 的 csv、zip',
   'home.action.screenshot': '截图记一笔',
@@ -1177,7 +1175,6 @@ export const ZH = {
   'revi.rv.edit.metaReason': '系统判定',
   'revi.rv.edit.save': '保存',
   'revi.rv.edit.cancel': '取消',
-  'revi.rv.edit.close': '关闭',
   'revi.rv.remember': '记住这个商户，下次同样名字直接这么处理',
   'revi.rv.remembered': '已记住。下次同类账不再问，可在设置里改。',
   'revi.rv.orange.name.transfer': '个人转账与红包',
@@ -1775,7 +1772,6 @@ export const ZH = {
   'support.amountPatron': '赞助人',
   'support.codeAlt': '微信赞赏码',
   'support.done': '知道了',
-  'support.close': '关闭',
 
   // ── 更新日志 · 统计卡二次确认 ─────────────────────────
   'chgn.buy.title': '购买高级版',
@@ -1830,7 +1826,6 @@ export const ZH = {
   'chgn.tool.roadmap': '路线图',
   'chgn.tool.feature': '功能建议',
   'chgn.tool.bug': '问题反馈',
-  'chgn.close': '关闭更新日志',
   'chgn.footer.repo': 'GitHub 仓库',
   'chgn.footer.qq': 'QQ 交流群 {num}',
   'chgn.footer.video': '视频教程',

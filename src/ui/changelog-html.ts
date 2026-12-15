@@ -21,10 +21,6 @@ const SECTIONS = [
   { key: 'fixed', labelKey: 'chgn.sec.fixed', cls: 'bz-chgn-g-fix' },
 ] as const
 
-const CLOSE_SVG =
-  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" ' +
-  'stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
-
 export function esc(text: string): string {
   return String(text ?? '')
     .replace(/&/g, '&amp;')
@@ -251,9 +247,3 @@ export function footerLinksHtml(patrons: number): string {
   return repo + qq + video + donate
 }
 
-/** 关闭钮的读屏文案 */
-export function closeLabel(): string {
-  return esc(t('chgn.close'))
-}
-
-export { CLOSE_SVG }

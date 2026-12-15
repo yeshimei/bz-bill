@@ -413,6 +413,7 @@ export class ReviewPane extends Pane {
         decision,
         ownerName,
         categoryLabel: this.categoryLabelOf(txn.categoryId),
+        rules: this.rules,
       })
 
       // 退款行给一个手动挂接的入口：自动配对配不上时靠它

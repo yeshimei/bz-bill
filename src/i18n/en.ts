@@ -323,8 +323,6 @@ export const EN: Record<MsgKey, string> = {
   'home.ledeMonth': 'Income {income} {cur} in {period} ({count} in total).',
   'home.empty.title': 'Your ledger is empty',
   'home.empty.desc': 'Import an Alipay or WeChat export, or just paste a payment screenshot. A monthly overview appears here once you import.',
-  'home.btn.bills': 'Bills',
-  'home.btn.insight': 'Insights',
   'home.action.import': 'Import a bill',
   'home.action.importDesc': 'Alipay / WeChat / bank CSV or ZIP',
   'home.action.screenshot': 'Add from screenshot',
@@ -1177,7 +1175,6 @@ export const EN: Record<MsgKey, string> = {
   'revi.rv.edit.metaReason': 'Our call',
   'revi.rv.edit.save': 'Save',
   'revi.rv.edit.cancel': 'Cancel',
-  'revi.rv.edit.close': 'Close',
   'revi.rv.remember': 'Remember this merchant — same name gets the same treatment next time',
   'revi.rv.remembered': 'Remembered. Next similar entries will not ask again; change it in settings.',
   'revi.rv.orange.name.transfer': 'Personal transfers and red packets',
@@ -1780,7 +1777,6 @@ export const EN: Record<MsgKey, string> = {
   'support.amountPatron': 'Patron',
   'support.codeAlt': 'WeChat reward QR code',
   'support.done': 'Got it',
-  'support.close': 'Close',
 
   // ── Changelog · stat card confirm ───────────────────────
   'chgn.buy.title': 'Get the Pro version',
@@ -1835,7 +1831,6 @@ export const EN: Record<MsgKey, string> = {
   'chgn.tool.roadmap': 'Roadmap',
   'chgn.tool.feature': 'Feature requests',
   'chgn.tool.bug': 'Bug reports',
-  'chgn.close': 'Close changelog',
   'chgn.footer.repo': 'GitHub repository',
   'chgn.footer.qq': 'QQ group {num}',
   'chgn.footer.video': 'Video tutorial',

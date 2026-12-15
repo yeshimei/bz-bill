@@ -80,13 +80,11 @@ describe('AnnouncementModal 公告', () => {
     expect(figure.style.display).toBe('none');
   });
 
-  it('关闭按钮和底部按钮都能关，关闭后内容清空', () => {
+  it('右上角不再有关闭钮，底部按钮能关，关闭后内容清空', () => {
     const modal = new AnnouncementModal({} as never, announcement);
     modal.open();
-    modal.contentEl.querySelector<HTMLButtonElement>('.bz-announce-x')!.click();
-    expect(modal.contentEl.childElementCount).toBe(0);
+    expect(modal.contentEl.querySelector('.bz-announce-x')).toBeNull();
 
-    modal.open();
     modal.contentEl.querySelector<HTMLButtonElement>('.bz-announce-foot .bz-btn')!.click();
     expect(modal.contentEl.childElementCount).toBe(0);
   });

@@ -152,6 +152,14 @@ describe('BillsPane 渲染冒烟', () => {
     clickAll(h.root);
   });
 
+  it('列表不挂「已改分类」徽章', async () => {
+    const h = harness([
+      entry({ date: '2026-12-12', amountCents: 1200, merchant: '某小众商户', categoryId: 'cat_food' }),
+    ])
+    await h.pane.onOpen()
+    expect(h.root.textContent).not.toContain('已改分类')
+  });
+
   it('筛选、搜索、切维度、切年、批量选择等控件都点一遍', async () => {
     const h = harness(richEntries());
     await h.pane.onOpen();

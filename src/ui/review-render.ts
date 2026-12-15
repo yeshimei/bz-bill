@@ -369,6 +369,9 @@ function renderLine(
   main.createSpan({ cls: titleCls.join(' '), text: line.title })
   const subRow = main.createSpan({ cls: 'bz-rv-line-sub-row' })
   subRow.createSpan({ cls: 'bz-rv-line-sub', text: line.sub })
+  if (line.categoryChanged) {
+    subRow.createSpan({ cls: 'bz-rv-line-tag is-warn', text: t('bills.category.deviated') })
+  }
   // 退款行可以手动指定挂到哪一笔支出；自动配对配不上时靠它
   if (line.refundLink !== undefined) {
     const link = subRow.createEl('button', {

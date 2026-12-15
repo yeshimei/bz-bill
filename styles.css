@@ -5173,35 +5173,6 @@ button.bz-year-month-enter {
   min-width: 0;
 }
 
-.modal.bz-preview-modal .bz-preview-close {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 30px;
-  height: 30px;
-  margin-top: -3px;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--bz-faint);
-}
-
-.modal.bz-preview-modal .bz-preview-close:hover {
-  background: var(--bz-surface-soft);
-  color: var(--bz-ink);
-}
-
-.modal.bz-preview-modal .bz-preview-close svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
 .bz-preview-head .bz-preview-title {
   margin: 0 0 6px;
   color: var(--bz-ink);
@@ -8453,35 +8424,6 @@ button.bz-year-month-enter {
 
 
 
-/* 关闭钮：桌面靠右上这颗 / 遮罩 / ESC 三路都能关（桌面遮罩点得到，所以两处都留） */
-.bz-chgn .bz-chgn-close {
-  position: absolute;
-  top: 18px;
-  right: 18px;
-  z-index: 3;
-  display: grid;
-  place-items: center;
-  width: 27px;
-  height: 27px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  color: var(--sp-ink-3);
-  cursor: pointer;
-  transition: background .14s ease, color .14s ease;
-}
-
-
-@media (hover: hover) {
-  .bz-chgn .bz-chgn-close:hover {
-    background: color-mix(in srgb, var(--sp-ink) 6%, transparent);
-    color: var(--sp-ink);
-  }
-}
-
-
-
 /* 正文：滚动条藏掉，上下渐隐负责「还有内容」的提示 */
 .bz-chgn-wrap {
   flex: 1;
@@ -8696,20 +8638,6 @@ button.bz-year-month-enter {
     color: var(--sp-ink);
   }
   .bz-chgn-mtitle svg { width: 17px; height: 17px; color: var(--sp-accent); }
-  .bz-chgn-m .bz-chgn-close {
-    position: static;
-    margin-left: auto;
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    border: 0;
-    border-radius: 10px;
-    background: none;
-    color: var(--sp-ink-3);
-    cursor: pointer;
-  }
   .bz-chgn-mpage {
     flex: 1;
     min-height: 0;
@@ -9217,34 +9145,6 @@ button.bz-year-month-enter {
   justify-content: center;
 }
 
-/* ---------- 关闭钮（桌面右上角；移动端见窄屏段，距顶 44px） ---------- */
-.bz-rw-close {
-  position: absolute;
-  top: 18px;
-  right: 18px;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--rw-faint);
-  cursor: pointer;
-  z-index: 4;
-  transition: background .15s, color .15s;
-}
-
-/* 触屏无 hover，悬停反馈只给鼠标（bd-paradigm-hover-isolation 守卫要求） */
-@media (hover: hover) {
-  .bz-rw-close:hover {
-    background: color-mix(in srgb, var(--rw-ink) 6%, transparent);
-    color: var(--rw-ink);
-  }
-}
-
 /* ---------- 移动端：真全屏（与各域面板同口径：100vw + core 可视视口 --bz-vvh） ----------
    断点跟各域面板一致用 768（原先 560：平板竖屏 / 大屏手机 600~760 落在缝里，
    那时走的是桌面居中卡——面板顶上就空出一条 44px 的缝，用户看到的是「没全屏」）。
@@ -9265,20 +9165,6 @@ button.bz-year-month-enter {
        必须 max(44px, …) 兜底（与 .bz-panel-mtop、更新日志弹窗同口径）。 */
     box-sizing: border-box;
     padding-top: max(44px, env(safe-area-inset-top, 0px));
-  }
-
-  /* 关闭钮跟着安全距走；本体 40px，命中区补到 44px（触屏） */
-  .bz-rw-close {
-    top: max(44px, env(safe-area-inset-top, 0px));
-    right: 18px;
-    width: 40px;
-    height: 40px;
-  }
-
-  .bz-rw-close::after {
-    content: "";
-    position: absolute;
-    inset: -2px;
   }
 }
 
@@ -11144,16 +11030,17 @@ button.bz-year-month-enter {
   }
 }
 
-/* ── 原生关闭按钮兜底（2026-12-01）─────────────────────────────
+/* ── 原生关闭按钮兜底（2026-12-01，2026-12-15 收口）─────────────
    Obsidian 有些版本把原生 × 放在 .modal 外层的 .modal-container 上，
-   内部 .modal 里根本找不到它（用户截图：自绘细线 × 在白卡内、原生圆角
-   方框 × 在卡片外的遮罩上，两颗上下并排）。JS 只能清 modal 内的按钮，
-   这里从容器层把它藏掉，保证界面上只剩自绘那一颗。
-   作用域靠 main.ts 给容器补的 `.bz-ours`（容器级选择器会被社区目录报性能警告），
-   只有 bill 自己的弹窗打开时才加，不影响别的插件。
+   内部 .modal 里根本找不到它。右上角不再保留任何关闭 ×：宿主原生
+   按钮在容器层一并藏掉。作用域靠 main.ts 给容器补的 `.bz-ours`
+   （容器级选择器会被社区目录报性能警告），只有 bill 自己的弹窗
+   打开时才加，不影响别的插件。
    ────────────────────────────────────────────────────────────── */
 .modal-container.bz-ours > button,
-.modal-container.bz-ours .modal-header-button {
+.modal-container.bz-ours .modal-close-button,
+.modal-container.bz-ours .modal-header-button,
+.modal-container.bz-ours .modal-header button {
   display: none;
 }
 
@@ -11552,43 +11439,6 @@ button.bz-year-month-enter {
   text-overflow: ellipsis;
 }
 
-button.bz-announce-x {
-  display: none;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  margin: -4px -6px 0 0;
-  padding: 0;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: none;
-  color: var(--bz-muted);
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-/* 手机端 Obsidian 的裸 button 规则会补浅灰圆底与圆角；双类提权还原成纯 X。 */
-.bz-announce-head .bz-announce-x {
-  background: none;
-  border-radius: 0;
-}
-
-.bz-announce-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  opacity: 0;
-  pointer-events: none;
-  white-space: nowrap;
-}
-
-.bz-announce-x:hover {
-  color: var(--bz-ink);
-}
-
 .bz-announce-scroll {
   min-height: 0;
   overflow-y: auto;
@@ -11727,10 +11577,6 @@ body.is-mobile .modal.bz-announce-modal {
 
 body.is-mobile .bz-announce-head {
   padding: 17px 20px 0;
-}
-
-body.is-mobile .bz-announce-x {
-  display: flex;
 }
 
 body.is-mobile .bz-announce-scroll {
@@ -13366,6 +13212,20 @@ button.bz-rv-line {
   min-width: 0;
 }
 
+/* 分类被手改的紧凑提醒 */
+.bz-rv-line-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.bz-rv-line-tag.is-warn {
+  background: var(--bz-warn);
+  color: var(--bz-paper);
+}
+
 button.bz-rv-line-link {
   flex: none;
   padding: 0;
@@ -13679,23 +13539,6 @@ body.is-mobile .modal.bz-bill-sheet > .modal-content {
   font-size: 12px;
   line-height: 1.5;
   color: var(--bz-muted);
-}
-
-button.bz-rv-modal-x {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--bz-surface-soft);
-  color: var(--bz-muted);
-  font: inherit;
-  font-size: 17px;
-  line-height: 1;
-  cursor: pointer;
 }
 
 .bz-rv-modal-scroll {

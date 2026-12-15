@@ -9,6 +9,8 @@ vi.mock('obsidian', () => ({
 }));
 
 import { renderReview, type ReviewHandlers, type ReviewRenderContext } from '../src/ui/review-render';
+import { lineModel } from '../src/ui/review-model';
+import type { Decision, Rule, Txn } from '../src/core/model/types';
 
 function context(over: Partial<ReviewRenderContext> = {}): ReviewRenderContext {
   return {
@@ -130,5 +132,56 @@ describe('审核页渲染', () => {
 
     const b = render({ query: '不存在', search: { total: 0, inPane: 0 } });
     expect(b.root.querySelector('.bz-rv-empty')?.textContent).toContain('不存在');
+  });
+
+  it('分类被手改的行在副标题旁显示紧凑提醒；一致的行不显示', () => {
+    const rules: Rule[] = []
+    const txnChanged: Txn = {
+      id: 't1',
+      batchId: 'b1',
+      occurredAt: '2026-12-14T12:00:00+08:00',
+      date: '2026-12-14',
+      amountCents: 1200,
+      direction: 'out',
+      flowType: 'expense',
+      merchant: '便利店',
+      merchantKey: '便利店',
+      categoryId: 'cat_shopping',
+      tags: [],
+      sourceRef: { source: 'wechat', batchId: 'b1', rowNo: 1 },
+      externalId: null,
+      fingerprint: 'fp-t1',
+      dedupKey: 'dk-t1',
+    }
+    const txnKept: Txn = { ...txnChanged, id: 't2', categoryId: 'cat_food' }
+    const decision: Decision = {
+      txnId: 't1',
+      action: 'accept',
+      confidence: 0.95,
+      origin: 'rule',
+      locked: false,
+      state: 'pending',
+    }
+    const changed = lineModel({ txn: txnChanged, decision, ownerName: '便利店', categoryLabel: '购物', rules })
+    const kept = lineModel({ txn: txnKept, decision, ownerName: '便利店', categoryLabel: '餐饮', rules })
+    const group = {
+      key: 'g1',
+      name: '组',
+      txnIds: ['t1'],
+      count: 1,
+      sums: [],
+      dropCount: 0,
+      keepCount: 1,
+      confirmed: false,
+    } as never
+    const { root } = render({
+      groups: [group],
+      shownOf: () => 1,
+      lineOf: (id) => (id === 't1' ? changed : kept),
+    })
+
+    const tags = root.querySelectorAll('.bz-rv-line-tag')
+    expect(tags).toHaveLength(1)
+    expect(tags[0]?.textContent).toBe('已改分类')
   });
 });

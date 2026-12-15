@@ -27,8 +27,6 @@ import { sharedStats } from '../data/roadmap-filter'
 import { currentRoadmapDoc, onRoadmapChange, refreshRoadmap } from '../data/roadmap'
 import { isChineseUI, locale, t } from '../i18n/strings'
 import {
-  CLOSE_SVG,
-  closeLabel,
   entryCount,
   footerLinksHtml,
   groupsHtml,
@@ -86,12 +84,9 @@ export class ChangelogModal extends Modal {
       '</div>' +
       '</main>' +
       `<footer class="bz-chgn-ft"><span class="bz-chgn-grow"></span>${footerLinksHtml(data.patrons)}</footer>` +
-      `<button class="bz-chgn-close" type="button" aria-label="${closeLabel()}">${CLOSE_SVG}</button>` +
       '</div>' +
       '<div class="bz-chgn-m bzs-chgn-m">' +
-      `<div class="bz-chgn-mbar"><div class="bz-chgn-mtitle">${t('changelog.title')}</div>` +
-      `<button class="bz-chgn-close" type="button" aria-label="${closeLabel()}">${CLOSE_SVG}</button>` +
-      '</div>' +
+      `<div class="bz-chgn-mbar"><div class="bz-chgn-mtitle">${t('changelog.title')}</div></div>` +
       /* 手机版保留统计条；路线图 / 功能建议 / 问题反馈入口已移除 */
       `<div class="bzs-chgn-mtop">${toolbarHtml(data)}</div>` +
       '<div class="bz-chgn-mpage"></div>' +
@@ -100,9 +95,6 @@ export class ChangelogModal extends Modal {
     )
 
     this.contentEl.appendChild(this.shell)
-    this.shell.querySelectorAll('.bz-chgn-close').forEach((button) => {
-      button.addEventListener('click', () => this.close())
-    })
     this.shell.addEventListener('click', (event) => {
       const target = event.target as HTMLElement | null
       const railButton = target?.closest<HTMLElement>('.bz-chgn-v')

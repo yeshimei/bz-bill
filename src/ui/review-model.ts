@@ -15,7 +15,8 @@
  * 纯函数，只依赖传入的 txn / decision / 卡名 / 分类名。
  */
 
-import type { Decision, ReviewAction, ReviewState, Txn } from '../core/model/types'
+import { categoryDeviated } from '../core/classify/deviation'
+import type { Decision, Entry, ReviewAction, ReviewState, Rule, Txn } from '../core/model/types'
 import { t } from '../i18n/strings'
 
 import { entrySignedAmountText, formatShortTime } from './format'
@@ -35,6 +36,8 @@ export interface ReviewLineModel {
   state: ReviewState
   /** 退款行手动挂接的按钮文案；不传表示这一行没有挂接入口 */
   refundLink?: string
+  /** 分类被手改成与系统判定不同：审核页给一条紧凑提醒 */
+  categoryChanged: boolean
 }
 
 export interface LineModelInput {
@@ -44,6 +47,7 @@ export interface LineModelInput {
   ownerName: string
   /** categoryId 解析出来的中文名，解析不出来传空串 */
   categoryLabel: string
+  rules: Rule[]
 }
 
 /** 平台状态里带「退款」的都算退款行，包括「部分退款(¥37.52)」 */
@@ -90,7 +94,7 @@ function subOf(txn: Txn): string {
 }
 
 export function lineModel(input: LineModelInput): ReviewLineModel {
-  const { txn, decision } = input
+  const { txn, decision, rules } = input
   const income = txn.flowType === 'income' || txn.flowType === 'refund'
 
   return {
@@ -105,5 +109,6 @@ export function lineModel(input: LineModelInput): ReviewLineModel {
     isWarn: isRefundLine(txn),
     action: decision.action,
     state: decision.state,
+    categoryChanged: categoryDeviated(txn as Entry, rules),
   }
 }

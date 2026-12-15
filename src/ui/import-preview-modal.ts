@@ -18,7 +18,7 @@ import { SourceEditorModal, type SourceSeed } from './source-editor-modal'
 import { createDefaultParsers } from '../core/ingest/index'
 import type { SourceId } from '../core/model/types'
 import { t, type MsgKey } from '../i18n/strings'
-import { button, icon, obsidianIcon } from './kit'
+import { button, obsidianIcon } from './kit'
 import {
   previewOf,
   previewParserName,
@@ -144,15 +144,6 @@ export class ImportPreviewModal extends Modal {
     const main = head.createDiv({ cls: 'bz-preview-head-main' })
     main.createEl('h2', { cls: 'bz-preview-title', text: t('preview.title') })
     main.createDiv({ cls: 'bz-preview-desc', text: desc })
-
-    // 平台自带的关闭按钮在移动端是一个浮在弹窗上方的白色大圆，
-    // 和这里「标题右侧一枚细叉」的版式对不上；改用内容里自己的按钮。
-    const close = head.createEl('button', {
-      cls: 'bz-preview-close',
-      attr: { type: 'button', 'aria-label': t('common.close') },
-    })
-    icon(close, 'close')
-    close.addEventListener('click', () => this.close())
   }
 
   private renderItem(

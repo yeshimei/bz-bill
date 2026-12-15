@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { isRefundLine, lineModel } from '../src/ui/review-model'
-import type { Decision, Txn } from '../src/core/model/types'
+import type { Decision, Rule, Txn } from '../src/core/model/types'
 
 function txn(overrides: Partial<Txn> = {}): Txn {
   return {
@@ -47,6 +47,7 @@ const base = {
   before: decision(),
   ownerName: '拼多多平台商户',
   categoryLabel: '购物',
+  rules: [] as Rule[],
 }
 
 describe('isRefundLine', () => {
@@ -217,5 +218,53 @@ describe('lineModel · 日期与金额', () => {
     })
 
     expect(line.amountText).toBe('-USD 50.00')
+  })
+})
+
+describe('lineModel · 分类被手改', () => {
+  it('当前分类与规则重算一致 → 不标偏离', () => {
+    const rules: Rule[] = [
+      {
+        id: 'r1',
+        scope: { type: 'merchant', value: '拼多多平台商户' },
+        action: 'categorize',
+        categoryId: 'cat_shopping',
+        enabled: true,
+        origin: 'user',
+        hitCount: 0,
+        priority: 0,
+      },
+    ]
+    const line = lineModel({
+      ...base,
+      txn: txn({ categoryId: 'cat_shopping' }),
+      decision: decision(),
+      rules,
+    })
+
+    expect(line.categoryChanged).toBe(false)
+  })
+
+  it('当前分类被手改成别的 → 标偏离', () => {
+    const rules: Rule[] = [
+      {
+        id: 'r1',
+        scope: { type: 'merchant', value: '拼多多平台商户' },
+        action: 'categorize',
+        categoryId: 'cat_shopping',
+        enabled: true,
+        origin: 'user',
+        hitCount: 0,
+        priority: 0,
+      },
+    ]
+    const line = lineModel({
+      ...base,
+      txn: txn({ categoryId: 'cat_food' }),
+      decision: decision(),
+      rules,
+    })
+
+    expect(line.categoryChanged).toBe(true)
   })
 })

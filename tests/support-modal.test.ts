@@ -70,7 +70,7 @@ beforeEach(() => {
 });
 
 describe('SupportModal 支持作者', () => {
-  it('打开后渲染页头/出口/名单，关闭按钮与完成按钮都能关', () => {
+  it('打开后渲染页头/出口/名单，右上角不再有关闭钮，完成按钮能关', () => {
     const modal = new SupportModal({} as never);
     modal.open();
 
@@ -78,6 +78,7 @@ describe('SupportModal 支持作者', () => {
     expect(modal.modalEl.classList.contains('bz-sp-skin')).toBe(true);
     expect(modal.contentEl.querySelector('.bz-rw-head')).toBeTruthy();
     expect(modal.contentEl.querySelector('.bz-rw-foot')).toBeTruthy();
+    expect(modal.contentEl.querySelector('.bz-rw-close')).toBeNull();
 
     const links = modal.contentEl.querySelectorAll<HTMLButtonElement>('.bz-rw-sponsor-link');
     links[0]!.click();
@@ -85,7 +86,7 @@ describe('SupportModal 支持作者', () => {
     links[1]!.click();
     expect(openExternalUrl).toHaveBeenCalledTimes(2);
 
-    modal.contentEl.querySelector<HTMLButtonElement>('.bz-rw-close')!.click();
+    modal.contentEl.querySelector<HTMLButtonElement>('.bz-rw-done')!.click();
     expect(modal.contentEl.childElementCount).toBe(0);
   });
 

@@ -125,6 +125,16 @@ describe('HomePane 首页', () => {
     expect(h.root.querySelectorAll('.bz-kpi')).toHaveLength(1);
   });
 
+  it('页头不再放账单 / 分析按钮，也不留空操作容器', async () => {
+    const h = harness([entry({ date: '2026-12-01', amountCents: 100 })])
+    await h.pane.onOpen()
+
+    expect(h.root.querySelector('.bz-head-actions')).toBeNull()
+    const labels = Array.from(h.root.querySelectorAll('button')).map((b) => b.textContent?.trim())
+    expect(labels).not.toContain('账单')
+    expect(labels).not.toContain('分析')
+  });
+
   it('刷新会重读仓库，旧请求晚到不覆盖新结果', async () => {
     const h = harness([entry({ date: '2026-12-01', amountCents: 100 })]);
     await h.pane.onOpen();
