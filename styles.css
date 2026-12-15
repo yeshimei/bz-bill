@@ -4989,11 +4989,13 @@ button.bz-year-month-enter {
   padding-left: 28px;
 }
 
-.bz-batch-check {
+.bz-bill.is-select > .bz-batch-check {
+  /* 前导 .bz-bill.is-select 是为了压过宿主 `input[type="checkbox"]` 的 position: relative */
   position: absolute;
   left: 6px;
   top: 50%;
   transform: translateY(-50%);
+  margin: 0;
 }
 
 /* 失败行列表 */
