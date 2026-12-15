@@ -415,6 +415,7 @@ export const ZH = {
   'detail.meta.refundOf': '冲销的原账',
   'field.description': '商品说明',
   'field.payMethod': '支付方式',
+  'payMethod.unsplit': '金额未拆',
   'field.status': '交易状态',
   'field.tradeType': '交易类型',
   'field.merchantOrderId': '商户单号',

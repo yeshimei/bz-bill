@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { resolveAccount } from '../src/core/account/resolve'
+import { isCombinedPayMethod, resolveAccount } from '../src/core/account/resolve'
 
 describe('resolveAccount', () => {
   it('花呗、白条、信用卡都归到信用账户', () => {
@@ -78,5 +78,16 @@ describe('resolveAccount', () => {
 
   it('组合里认不出主渠道时仍然落未识别，不瞎猜', () => {
     expect(resolveAccount('某某钱包|红包', 'generic').id).toBe('acct_external')
+  })
+
+  it('isCombinedPayMethod 只认多段非空渠道串', () => {
+    expect(isCombinedPayMethod(undefined)).toBe(false)
+    expect(isCombinedPayMethod('')).toBe(false)
+    expect(isCombinedPayMethod('花呗')).toBe(false)
+    expect(isCombinedPayMethod('花呗&')).toBe(false)
+    expect(isCombinedPayMethod('花呗&红包')).toBe(true)
+    expect(isCombinedPayMethod('中国农业银行|余额|花呗')).toBe(true)
+    expect(isCombinedPayMethod('花呗分期(3期)&优惠')).toBe(true)
+    expect(isCombinedPayMethod(' 花呗 & 红包 ')).toBe(true)
   })
 })

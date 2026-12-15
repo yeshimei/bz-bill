@@ -7,8 +7,9 @@
  * 才不会误报。
  *
  * 三条通道，优先级从高到低：
- * - **订单号强匹配（order）**：退款与支出都带单号且是同一单，直接认账；
- *   单号是平台给的唯一键，比商户名可靠，时间窗也放宽。
+ * - **订单号强匹配（order）**：主交易单号，或同源的平台次单号（支付宝
+ *   「商家订单号」、微信「商户单号」）指向同一单，直接认账；单号是平台
+ *   给的唯一键，比商户名可靠，时间窗也放宽。
  * - **状态金额匹配（status）**：微信部分退款会把退了多少写在原单状态里
  *   （`已退款(¥24.88)`），金额对得上就是那一笔，比「金额最接近」可靠。
  * - **商户弱匹配（fuzzy）**：没有单号才退到「同商户 + 金额 + 时间相近」，
@@ -18,7 +19,8 @@
  * 单号口径有两处平台差异，不能一刀切：
  * - 支付宝退款回执沿用原单号，只在末尾追加 `_xxx_xxx`，要按前缀认；
  * - 微信退款行有自己的「交易单号」（5030…），与支出行（4200…）天然不同，
- *   所以「有单号就必须单号一致」只对「账本里真能查到相关单号」的退款生效。
+ *   所以「有单号就必须单号一致」只对「账本里真能查到相关单号」的退款生效；
+ *   微信退款行的「商户单号」常是「28」这类短垃圾值，要过滤掉。
  *
  * 额度约束三条通道共用：退款金额不超过消费金额（支持部分退款，一笔支出
  * 可被多次退）；账本里已经挂好 `refundOf` 的退款同样占额度，全表重跑也
@@ -128,6 +130,24 @@ export function orderIdsMatch(a: string, b: string): boolean {
   return long.startsWith(`${short}_`)
 }
 
+/** 未映射列里的平台次单号：支付宝「商家订单号」、微信「商户单号」 */
+const SECONDARY_ORDER_FIELDS: Partial<Record<Entry['sourceRef']['source'], string>> = {
+  alipay: '商家订单号',
+  wechat: '商户单号',
+}
+
+/** 次单号至少 6 位：微信退款行的「商户单号」常见「28」这类占位垃圾值 */
+const MIN_SECONDARY_ORDER_ID_LENGTH = 6
+
+function secondaryOrderIdOf(entry: Entry): string {
+  const field = SECONDARY_ORDER_FIELDS[entry.sourceRef.source]
+  if (field === undefined) return ''
+  const text = (entry.extraFields?.[field] ?? '').trim()
+  if (text.length < MIN_SECONDARY_ORDER_ID_LENGTH) return ''
+  if (/^[/\\\-—_\s]+$/.test(text)) return ''
+  return text
+}
+
 /** 状态里写的退款金额（分）：微信「已退款(¥24.88)」「已退款¥2.00」两种写法都认 */
 export function refundedAmountOfStatus(status: string): number | null {
   const match = /已退款\s*[（(]?\s*¥\s*([\d,]+(?:\.\d{1,2})?)/.exec(status)
@@ -144,6 +164,7 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
 
   const expensesByMerchant = new Map<string, Entry[]>()
   const expensesByOrder = new Map<string, Entry[]>()
+  const expensesBySecondary = new Map<string, Entry[]>()
   const expenses: Entry[] = []
   const expenseById = new Map<string, Entry>()
   for (const entry of entries) {
@@ -160,6 +181,14 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
       const orderList = expensesByOrder.get(key)
       if (orderList) orderList.push(entry)
       else expensesByOrder.set(key, [entry])
+    }
+
+    const secondaryId = secondaryOrderIdOf(entry)
+    if (secondaryId !== '') {
+      const key = `${entry.sourceRef.source}:${secondaryId}`
+      const secondaryList = expensesBySecondary.get(key)
+      if (secondaryList) secondaryList.push(entry)
+      else expensesBySecondary.set(key, [entry])
     }
   }
 
@@ -215,6 +244,19 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
 
     let best: { expense: Entry; diff: number; days: number; via: RefundChannel } | null = null
 
+    const considerOrderExpense = (expense: Entry): void => {
+      const expenseMs = dateMs(expense.date)
+      if (expenseMs === null || expenseMs > refundMs) return
+      const already = usedOn(expense)
+      if (!fitsRefundQuota(expense, already, refund.amountCents)) return
+
+      const diff = expense.amountCents - already - refund.amountCents
+      const days = Math.max(0, (refundMs - expenseMs) / DAY_MS)
+      if (best === null || diff < best.diff || (diff === best.diff && days < best.days)) {
+        best = { expense, diff, days, via: 'order' }
+      }
+    }
+
     // ── 通道一：订单号指向同一单 ─────────────────────────────────────
     const orderId = refund.externalId ?? ''
     const orderCandidates = new Set<Entry>()
@@ -225,34 +267,31 @@ export function pairRefunds(entries: Entry[], opts: RefundPairOptions = {}): Ref
     }
     for (const expense of orderCandidates) {
       if (!orderIdsMatch(expense.externalId ?? '', orderId)) continue
-      const expenseMs = dateMs(expense.date)
-      if (expenseMs === null || expenseMs > refundMs) continue
-      const already = usedOn(expense)
-      if (!fitsRefundQuota(expense, already, refund.amountCents)) continue
+      considerOrderExpense(expense)
+    }
 
-      const diff = expense.amountCents - already - refund.amountCents
-      const days = Math.max(0, (refundMs - expenseMs) / DAY_MS)
-      if (
-        best === null ||
-        diff < best.diff ||
-        (diff === best.diff && days < best.days)
-      ) {
-        best = { expense, diff, days, via: 'order' }
-      }
+    // 平台次单号（支付宝商家订单号 / 微信商户单号）：主交易单号对不上时的强键
+    const secondaryId = secondaryOrderIdOf(refund)
+    if (secondaryId !== '') {
+      const list = expensesBySecondary.get(`${refund.sourceRef.source}:${secondaryId}`) ?? []
+      for (const expense of list) considerOrderExpense(expense)
     }
 
     /**
      * 「有单号就必须单号一致」只对「退款行沿用原单号」的平台生效（支付宝）。
      *
-     * 支付宝回执沿用原单号，查得到就说明确实有那笔支出，配不上是额度或时间
-     * 的问题，不能再按商户猜；微信的退款行自带自己的交易单号（5030…），
-     * 与支出行（4200…）天生不同，按严格的单号口径会一笔都配不上。
+     * 支付宝回执沿用原单号，或次单号能对上某笔支出，就说明确实有那笔账，
+     * 配不上是额度或时间的问题，不能再按商户猜；微信的退款行自带自己的
+     * 交易单号（5030…），与支出行（4200…）天生不同，按严格的单号口径
+     * 会一笔都配不上。
      */
     const hasRelatedOrder =
-      orderId !== '' &&
-      orderVariants(orderId).some((variant) =>
-        expensesByOrder.has(`${refund.sourceRef.source}:${variant}`),
-      )
+      (orderId !== '' &&
+        orderVariants(orderId).some((variant) =>
+          expensesByOrder.has(`${refund.sourceRef.source}:${variant}`),
+        )) ||
+      (secondaryId !== '' &&
+        expensesBySecondary.has(`${refund.sourceRef.source}:${secondaryId}`))
     const perRowOrderIds = refund.sourceRef.source === 'wechat'
     const canFallback = !hasRelatedOrder && (orderId === '' || perRowOrderIds)
 

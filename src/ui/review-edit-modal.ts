@@ -18,7 +18,7 @@ import { t } from '../i18n/strings'
 import type BzBillPlugin from '../main'
 
 import { CategoryPickerModal } from './category-picker'
-import { flowName } from './format'
+import { flowName, payMethodDisplayText } from './format'
 import { hideNativeClose } from './native-close'
 
 export interface ReviewEditResult {
@@ -219,7 +219,7 @@ export class ReviewEditModal extends Modal {
 
     const meta = body.createDiv({ cls: 'bz-rv-meta' })
     this.metaRow(meta, t('revi.rv.edit.metaState'), txn.sourceStatus ?? '')
-    this.metaRow(meta, t('revi.rv.edit.metaPay'), txn.payMethod ?? '')
+    this.metaRow(meta, t('revi.rv.edit.metaPay'), payMethodDisplayText(txn.payMethod))
     this.metaRow(meta, t('revi.rv.edit.metaOrder'), txn.externalId ?? '')
     this.metaRow(meta, t('revi.rv.edit.metaReason'), this.options.reasonText)
 

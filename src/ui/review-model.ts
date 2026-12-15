@@ -19,7 +19,7 @@ import { categoryDeviated } from '../core/classify/deviation'
 import type { Decision, Entry, ReviewAction, ReviewState, Rule, Txn } from '../core/model/types'
 import { t } from '../i18n/strings'
 
-import { entrySignedAmountText, formatShortTime } from './format'
+import { entrySignedAmountText, formatShortTime, payMethodDisplayText } from './format'
 
 export interface ReviewLineModel {
   txnId: string
@@ -85,7 +85,7 @@ function titleOf(input: LineModelInput): string {
 }
 
 function subOf(txn: Txn): string {
-  const pay = (txn.payMethod ?? '').trim()
+  const pay = payMethodDisplayText(txn.payMethod)
   if (pay !== '') return pay
 
   const type = (txn.tradeType ?? '').trim()

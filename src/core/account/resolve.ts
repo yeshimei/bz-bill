@@ -60,9 +60,20 @@ function tail4Of(text: string): string | undefined {
   return match?.[1]
 }
 
+/**
+ * 组合支付：记账本用「|」拼多个渠道，交易明细用「&」拼立减 / 红包。
+ * 至少两段非空才算是把一笔钱拆到了多个渠道 / 优惠上。
+ */
+export function isCombinedPayMethod(payMethod: string | undefined): boolean {
+  const parts = (payMethod ?? '')
+    .split(/[|&]/)
+    .map((part) => part.trim())
+    .filter((part) => part !== '')
+  return parts.length >= 2
+}
+
 export function resolveAccount(payMethod: string | undefined, source: SourceId): ResolvedAccount {
-  // 组合支付：记账本用「|」拼多个渠道，交易明细用「&」拼立减 / 红包。
-  // 只按第一个（实际付款的那个）归档——`中国银行储蓄卡(2915)&中国银行立减金`
+  // 组合支付只按第一个（实际付款的那个）归档——`中国银行储蓄卡(2915)&中国银行立减金`
   // 不先拆的话尾号会被折扣后缀挡住，整张卡落进「未识别」。
   const primary = (payMethod ?? '').split(/[|&]/)[0]?.trim() ?? ''
   // 全角括号统一成半角：`招商银行（1234）` 和 `招商银行(1234)` 是同一张卡，

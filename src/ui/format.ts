@@ -1,8 +1,16 @@
+import { isCombinedPayMethod } from '../core/account/resolve'
 import { customSourceName } from '../core/ingest/source-names'
 import { netExpenseOf, type NetExpense } from '../core/insight'
 import { currencySymbol, currencyUnit, displayCentsOf, isForeignEntry } from '../core/ledger/currency'
 import type { BuiltinSourceId, DropReason, FlowType, SourceId } from '../core/model/types'
 import { localeTag, t, type MsgKey } from '../i18n/strings'
+
+/** 支付方式展示文本：组合支付标「金额未拆」，不假装各渠道金额已知 */
+export function payMethodDisplayText(payMethod: string | undefined): string {
+  const text = (payMethod ?? '').trim()
+  if (text === '') return ''
+  return isCombinedPayMethod(text) ? `${text} · ${t('payMethod.unsplit')}` : text
+}
 
 /** 分 → "1,234.56"；negative 为 true 时加负号 */
 export function formatCents(cents: number, negative = false): string {

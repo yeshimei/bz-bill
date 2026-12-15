@@ -593,4 +593,174 @@ describe('pairRefunds', () => {
 
     expect(pairs).toEqual([])
   })
+
+  it('支付宝交易订单号不同、商家订单号相同：仍按 order 强配（支持部分退款）', () => {
+    const secondary = 'T200P3316567227015028293'
+    const pairs = pairRefunds([
+      entry('e1', {
+        sourceRef: { source: 'alipay', batchId: 'b', rowNo: 1 },
+        externalId: '2026111022001400000000000001',
+        extraFields: { 商家订单号: secondary },
+        amountCents: 10000,
+        merchant: '便利店',
+        merchantKey: '便利店',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        sourceRef: { source: 'alipay', batchId: 'b', rowNo: 2 },
+        externalId: '2026111022001400000000009999_3316567227015028293_294526346948537286',
+        extraFields: { 商家订单号: secondary },
+        amountCents: 3000,
+        date: '2026-11-17',
+        occurredAt: '2026-11-17T12:00:00+08:00',
+        merchant: '退款受理',
+        merchantKey: '退款受理',
+      }),
+    ])
+
+    expect(pairs).toEqual([
+      { refundId: 'r1', expenseId: 'e1', amountCents: 3000, score: 0.3, via: 'order' },
+    ])
+  })
+
+  it('微信商户单号是短垃圾值（如「28」）：不当强键，仍按商户金额弱配', () => {
+    const pairs = pairRefunds([
+      entry('e1', {
+        sourceRef: { source: 'wechat', batchId: 'b', rowNo: 1 },
+        externalId: '4200000000000000000000000001',
+        extraFields: { 商户单号: '28' },
+        merchant: '美团',
+        merchantKey: '美团',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        sourceRef: { source: 'wechat', batchId: 'b', rowNo: 2 },
+        externalId: '5030000000000000000000000002',
+        extraFields: { 商户单号: '28' },
+        merchant: '美团',
+        merchantKey: '美团',
+        date: '2026-11-05',
+        occurredAt: '2026-11-05T12:00:00+08:00',
+      }),
+    ])
+
+    expect(pairs).toHaveLength(1)
+    expect(pairs[0]?.via).toBe('fuzzy')
+  })
+
+  it('次单号命中但原单额度不够：不回落到同商户弱配去猜别的支出', () => {
+    const secondary = 'XP1326259356'
+    const pairs = pairRefunds([
+      entry('e1', {
+        sourceRef: { source: 'wechat', batchId: 'b', rowNo: 1 },
+        externalId: '4200000000000000000000000001',
+        extraFields: { 商户单号: secondary },
+        amountCents: 5000,
+        merchant: '京东',
+        merchantKey: '京东',
+      }),
+      entry('e2', {
+        sourceRef: { source: 'wechat', batchId: 'b', rowNo: 2 },
+        externalId: '4200000000000000000000000002',
+        amountCents: 6000,
+        merchant: '京东',
+        merchantKey: '京东',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        sourceRef: { source: 'wechat', batchId: 'b', rowNo: 3 },
+        externalId: '5030000000000000000000000003',
+        extraFields: { 商户单号: secondary },
+        amountCents: 6000,
+        date: '2026-11-05',
+        occurredAt: '2026-11-05T12:00:00+08:00',
+        merchant: '京东',
+        merchantKey: '京东',
+      }),
+    ])
+
+    expect(pairs).toEqual([])
+  })
+
+  it('同一商家订单号的多笔部分退款累计挂原支出：带空白仍匹配，超出额度不再配', () => {
+    const secondary = 'T200P3316568847018164686'
+    const pairs = pairRefunds([
+      entry('e1', {
+        sourceRef: { source: 'alipay', batchId: 'b', rowNo: 1 },
+        externalId: '2026110122001400000000000001',
+        extraFields: { 商家订单号: secondary },
+        amountCents: 10000,
+        merchant: '旗舰店',
+        merchantKey: '旗舰店',
+      }),
+      entry('r1', {
+        flowType: 'refund',
+        direction: 'in',
+        sourceRef: { source: 'alipay', batchId: 'b', rowNo: 2 },
+        externalId: '2026110122001400000000000001_1',
+        extraFields: { 商家订单号: secondary },
+        amountCents: 3000,
+        date: '2026-11-05',
+        occurredAt: '2026-11-05T12:00:00+08:00',
+        merchant: '退款客服',
+        merchantKey: '退款客服',
+      }),
+      entry('r2', {
+        flowType: 'refund',
+        direction: 'in',
+        sourceRef: { source: 'alipay', batchId: 'b', rowNo: 3 },
+        externalId: '2026110122001400000000009999_2',
+        extraFields: { 商家订单号: `${secondary}\t` },
+        amountCents: 7000,
+        date: '2026-11-06',
+        occurredAt: '2026-11-06T12:00:00+08:00',
+        merchant: '退款客服',
+        merchantKey: '退款客服',
+      }),
+      entry('r3', {
+        flowType: 'refund',
+        direction: 'in',
+        sourceRef: { source: 'alipay', batchId: 'b', rowNo: 4 },
+        externalId: '2026110122001400000000008888_3',
+        extraFields: { 商家订单号: secondary },
+        amountCents: 1000,
+        date: '2026-11-07',
+        occurredAt: '2026-11-07T12:00:00+08:00',
+        merchant: '退款客服',
+        merchantKey: '退款客服',
+      }),
+    ])
+
+    expect(pairs).toHaveLength(2)
+    expect(pairs.every((pair) => pair.expenseId === 'e1' && pair.via === 'order')).toBe(true)
+  })
+
+  it('跨来源的同号次单号不互配', () => {
+    const secondary = 'XP1326259356'
+    expect(
+      pairRefunds([
+        entry('e1', {
+          sourceRef: { source: 'alipay', batchId: 'b', rowNo: 1 },
+          extraFields: { 商家订单号: secondary },
+          amountCents: 10000,
+          merchant: '甲商家',
+          merchantKey: '甲商家',
+        }),
+        entry('r1', {
+          flowType: 'refund',
+          direction: 'in',
+          sourceRef: { source: 'wechat', batchId: 'b', rowNo: 2 },
+          extraFields: { 商户单号: secondary },
+          amountCents: 10000,
+          date: '2026-11-05',
+          occurredAt: '2026-11-05T12:00:00+08:00',
+          merchant: '乙商家',
+          merchantKey: '乙商家',
+        }),
+      ]),
+    ).toEqual([])
+  })
 })

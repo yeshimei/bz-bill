@@ -416,6 +416,7 @@ export const EN: Record<MsgKey, string> = {
   'detail.meta.refundOf': 'Reverses entry',
   'field.description': 'Description',
   'field.payMethod': 'Payment method',
+  'payMethod.unsplit': 'Amounts not split',
   'field.status': 'Status',
   'field.tradeType': 'Type',
   'field.merchantOrderId': 'Merchant order no.',

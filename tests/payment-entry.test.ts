@@ -199,4 +199,26 @@ describe('账单详情 · 付款方式', () => {
     expect('payMethod' in patch).toBe(false)
     expect('fromAccountId' in patch).toBe(false)
   })
+
+  it('组合支付的元信息里标「金额未拆」，单渠道不标', async () => {
+    const p = plugin()
+    const combo = entry({ payMethod: '花呗&红包' })
+    const comboModal = new BillDetailModal({} as never, p as never, combo, () => undefined)
+    await comboModal.onOpen()
+    const comboDl = comboModal.contentEl.querySelector('dl.bz-detail-meta-grid')!
+    const comboPay = Array.from(comboDl.children)
+      .find((cell) => cell.textContent === '支付方式')
+      ?.nextElementSibling?.textContent
+    expect(comboPay).toBe('花呗&红包 · 金额未拆')
+
+    const single = entry({ payMethod: '花呗' })
+    const singleModal = new BillDetailModal({} as never, p as never, single, () => undefined)
+    await singleModal.onOpen()
+    const singlePay = Array.from(
+      singleModal.contentEl.querySelector('dl.bz-detail-meta-grid')!.children,
+    )
+      .find((cell) => cell.textContent === '支付方式')
+      ?.nextElementSibling?.textContent
+    expect(singlePay).toBe('花呗')
+  })
 })

@@ -186,6 +186,22 @@ describe('lineModel · 副标题', () => {
 
     expect(line.sub).toBe('')
   })
+
+  it('组合支付带「金额未拆」标记，单渠道不带', () => {
+    const combo = lineModel({
+      ...base,
+      txn: txn({ payMethod: '花呗&红包' }),
+      decision: decision(),
+    })
+    expect(combo.sub).toBe('花呗&红包 · 金额未拆')
+
+    const single = lineModel({
+      ...base,
+      txn: txn({ payMethod: '花呗' }),
+      decision: decision(),
+    })
+    expect(single.sub).toBe('花呗')
+  })
 })
 
 describe('lineModel · 日期与金额', () => {

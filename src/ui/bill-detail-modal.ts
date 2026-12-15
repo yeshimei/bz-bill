@@ -31,6 +31,7 @@ import {
   entryCurrencyUnitText,
   flowName,
   formatCents,
+  payMethodDisplayText,
   sourceName,
 } from './format'
 import { button } from './kit'
@@ -401,7 +402,7 @@ export class BillDetailModal extends Modal {
       rows.push([t('field.description'), entry.description])
     }
     if (entry.payMethod !== undefined && entry.payMethod !== '') {
-      rows.push([t('field.payMethod'), entry.payMethod])
+      rows.push([t('field.payMethod'), payMethodDisplayText(entry.payMethod)])
     }
     if (entry.tradeType !== undefined && entry.tradeType !== '') {
       rows.push([t('field.tradeType'), entry.tradeType])
