@@ -42,6 +42,7 @@ function context(over: Partial<ReviewRenderContext> = {}): ReviewRenderContext {
     failedRows: 0,
     changes: 0,
     nothingToAdd: false,
+    duplicateCount: 0,
     ...over,
   };
 }

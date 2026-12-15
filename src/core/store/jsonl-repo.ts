@@ -408,12 +408,20 @@ export class JsonlRepo implements Repo {
       }
     }
 
+    // 上一轮崩溃 / 被杀可能留下没清掉的 .bak：先清一次，rename 仍撞同名
+    // 就再清一次重试，不能把整批提交顶成 EEXIST。
     await this.port.remove(bak).catch(() => undefined)
     try {
       await this.port.rename(path, bak)
-    } catch (error) {
-      await this.port.remove(tmp).catch(() => undefined)
-      throw error
+    } catch {
+      // 残留 .bak 没删掉：再清一次重试；仍失败就抛，绝不先删正片再重试
+      await this.port.remove(bak).catch(() => undefined)
+      try {
+        await this.port.rename(path, bak)
+      } catch (retryError) {
+        await this.port.remove(tmp).catch(() => undefined)
+        throw retryError
+      }
     }
     try {
       await this.port.rename(tmp, path)

@@ -3,7 +3,7 @@ import { Notice } from 'obsidian'
 import { applyChanges } from '../core/change/apply'
 import { FREE_MERCHANT_RULES, ruleQuotaStatus, type RuleQuotaStatus } from '../core/classify/quota'
 import type { Category, ChangeRecord, Decision, Entry, Rule, Txn } from '../core/model/types'
-import { commitDecisions } from '../core/pipeline/commit'
+import { commitDecisions, countAlreadyMatched } from '../core/pipeline/commit'
 import type { ImportResult } from '../core/pipeline/index'
 import { linkRefundsAfterCommit } from '../core/refund/link'
 import { canSubmit } from '../core/review'
@@ -138,6 +138,8 @@ export class ReviewPane extends Pane {
   private refundLinks = new Map<string, string>()
   /** 可关联的支出（已入库），挂接选择器从这里取 */
   private expenseEntries: Entry[] = []
+  /** 全量已入库条目：重复导入核对用，不区分收支 */
+  private ledgerEntries: Entry[] = []
   /** 红档「库里那条」：entryId → 已入库条目（渲染是同步的，先读好） */
   private conflictEntries = new Map<string, Entry>()
   /** 疑似重复候选：entryId → 已入库条目（Decision.candidates 只存 id） */
@@ -199,12 +201,14 @@ export class ReviewPane extends Pane {
   private async reloadExpenseEntries(): Promise<void> {
     try {
       const entries = await this.plugin.repo.listEntries()
+      this.ledgerEntries = entries
       this.expenseEntries = entries
         .filter((entry) => entry.flowType === 'expense')
         .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
         .slice(0, 200)
     } catch {
       this.expenseEntries = []
+      this.ledgerEntries = []
     }
   }
 
@@ -571,6 +575,7 @@ export class ReviewPane extends Pane {
       failedRows: result.failedRows.length,
       changes: this.changes.filter((change) => change.batchId === result.batch.id).length,
       nothingToAdd: this.decisions.every((decision) => decision.action === 'drop'),
+      duplicateCount: countAlreadyMatched(result.txns, this.ledgerEntries),
       renderExtras: (host) => this.renderExtras(host, result),
     }
   }
@@ -1698,10 +1703,20 @@ export class ReviewPane extends Pane {
     )
 
     const submitButton = this.contentEl.querySelector('.bz-rv-submit')
+    const label = submitButton?.querySelector('.bz-rv-submit-label')
+    const submitLabel = label?.textContent ?? ''
     if (submitButton instanceof HTMLButtonElement) submitButton.disabled = true
 
     try {
-      const committed = await commitDecisions(result.txns, decisions, this.plugin.repo)
+      const committed = await commitDecisions(
+        result.txns,
+        decisions,
+        this.plugin.repo,
+        () => new Date().toISOString(),
+        (done, total) => {
+          if (label) label.textContent = t('revi.submit.progress', { done, total })
+        },
+      )
       if (committed.added > 0) {
         // 先落用户指定的挂接，再让自动配对补剩下的
         await this.applyRefundLinks(result, decisions)
@@ -1734,7 +1749,10 @@ export class ReviewPane extends Pane {
           reason: error instanceof Error ? error.message : String(error),
         }),
       )
-      if (submitButton instanceof HTMLButtonElement) submitButton.disabled = false
+      if (submitButton instanceof HTMLButtonElement) {
+        submitButton.disabled = false
+      }
+      if (label) label.textContent = submitLabel
     }
   }
 

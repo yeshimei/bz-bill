@@ -40,16 +40,20 @@ function fingerprintWarning(error: unknown): string {
 /** 按 repo 分链：不同账本互不阻塞，同一账本内的双击提交才需要串行 */
 const commitChains = new WeakMap<Repo, Promise<unknown>>()
 
+/** 进度回调：done 为已处理笔数，total 为本批总数 */
+export type CommitProgress = (done: number, total: number) => void
+
 export function commitDecisions(
   txns: Txn[],
   decisions: Decision[],
   repo: Repo,
   now: () => string = () => new Date().toISOString(),
+  onProgress?: CommitProgress,
 ): Promise<CommitResult> {
   const chain = commitChains.get(repo) ?? Promise.resolve()
   const run = chain.then(
-    () => commitDecisionsImpl(txns, decisions, repo, now),
-    () => commitDecisionsImpl(txns, decisions, repo, now),
+    () => commitDecisionsImpl(txns, decisions, repo, now, onProgress),
+    () => commitDecisionsImpl(txns, decisions, repo, now, onProgress),
   )
   commitChains.set(repo, run.then(
     () => undefined,
@@ -63,6 +67,7 @@ async function commitDecisionsImpl(
   decisions: Decision[],
   repo: Repo,
   now: () => string,
+  onProgress?: CommitProgress,
 ): Promise<CommitResult> {
   const byId = new Map<string, Txn>()
   for (const txn of txns) byId.set(txn.id, txn)
@@ -74,15 +79,19 @@ async function commitDecisionsImpl(
   /** 无单号条目占用的指纹，作用同上 */
   const pendingFingerprints = new Set<string>()
   let skipped = 0
+  const total = decisions.length
 
-  for (const decision of decisions) {
+  for (let index = 0; index < decisions.length; index += 1) {
+    const decision = decisions[index]!
     const txn = byId.get(decision.txnId)
     if (!txn) {
       skipped += 1
+      onProgress?.(index + 1, total)
       continue
     }
     if (decision.action !== 'accept' || decision.state !== 'confirmed') {
       skipped += 1
+      onProgress?.(index + 1, total)
       continue
     }
 
@@ -92,6 +101,7 @@ async function commitDecisionsImpl(
       const existing = await repo.findByDedupKey(dedupKey)
       if (existing !== null || pendingKeys.has(dedupKey)) {
         skipped += 1
+        onProgress?.(index + 1, total)
         continue
       }
       pendingKeys.add(dedupKey)
@@ -105,6 +115,7 @@ async function commitDecisionsImpl(
           (await repo.findByFingerprint(fingerprint)) !== null
         ) {
           skipped += 1
+          onProgress?.(index + 1, total)
           continue
         }
         pendingFingerprints.add(fingerprint)
@@ -115,6 +126,7 @@ async function commitDecisionsImpl(
     const entry: Entry = entryFromTxn(txn, timestamp)
 
     entries.push(entry)
+    onProgress?.(index + 1, total)
   }
 
   if (entries.length > 0) {
@@ -125,8 +137,28 @@ async function commitDecisionsImpl(
       warnings.push(fingerprintWarning(error))
     }
   }
+  onProgress?.(total, total)
 
   const result: CommitResult = { added: entries.length, skipped }
   if (warnings.length > 0) result.warnings = warnings
   return result
+}
+
+/**
+ * 重复导入核对：本批 txns 里有多少笔在库里已经存在。
+ * 命中口径与提交复核一致：dedupKey 相同，或无单号时指纹相同。
+ * 只做纯集合判断，不碰 DOM、不联网。
+ */
+export function countAlreadyMatched(txns: Txn[], entries: Entry[]): number {
+  const dedupKeys = new Set(entries.map((entry) => entry.dedupKey).filter((key) => key !== ''))
+  const fingerprints = new Set(entries.map((entry) => entry.fingerprint).filter((fp) => fp !== ''))
+  let matched = 0
+  for (const txn of txns) {
+    if (txn.dedupKey !== '' && dedupKeys.has(txn.dedupKey)) {
+      matched += 1
+      continue
+    }
+    if (txn.fingerprint !== '' && fingerprints.has(txn.fingerprint)) matched += 1
+  }
+  return matched
 }

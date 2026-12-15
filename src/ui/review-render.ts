@@ -92,6 +92,8 @@ export interface ReviewRenderContext {
   changes: number
   /** 这一批一笔都没有可录入的 */
   nothingToAdd: boolean
+  /** 本批里此前已经入库的笔数；0 表示不是重复导入 */
+  duplicateCount: number
   /** 配额横幅、多批切换条这类「偶尔出现」的东西，挂在顶部下沿 */
   renderExtras?: (host: HTMLElement) => void
 }
@@ -258,6 +260,11 @@ function renderTransferSums(host: HTMLElement, transfer: TransferCard): void {
 }
 
 function renderTop(top: HTMLElement, ctx: ReviewRenderContext, handlers: ReviewHandlers): void {
+  if (ctx.duplicateCount > 0) {
+    const banner = top.createDiv({ cls: 'bz-rv-duplicate' })
+    banner.setText(t('revi.duplicate.hint', { n: ctx.duplicateCount }))
+  }
+
   const search = top.createEl('label', { cls: 'bz-rv-search' })
   const searchIcon = search.createSpan({ cls: 'bz-rv-search-icon' })
   icon(searchIcon, 'search')
@@ -1002,8 +1009,10 @@ function renderBottom(
   const submit = row.createEl('button', {
     cls: 'bz-btn bz-btn-accent bz-rv-submit',
     type: 'button',
-    text: t('revi.rv.submit'),
   })
+  // 图标与文字分节点：提交进度只改文字节点，不把图标吃掉
+  icon(submit, 'send')
+  submit.createSpan({ cls: 'bz-rv-submit-label', text: t('revi.rv.submit') })
   // 未确认完也保持可点：点了要告诉用户还差哪一档、多少笔。
   // 灰着不响应，用户只会以为按钮坏了，然后去翻三个 tab 猜。
   if (!ctx.ready) {

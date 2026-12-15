@@ -11,10 +11,10 @@
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { commitDecisions } from '../src/core/pipeline/commit'
+import { commitDecisions, countAlreadyMatched } from '../src/core/pipeline/commit'
 import { MemoryRepo } from '../src/core/store/memory-repo'
 
-import type { Decision, ReviewAction, ReviewState, Txn } from '../src/core/model/types'
+import type { Decision, Entry, ReviewAction, ReviewState, Txn } from '../src/core/model/types'
 
 const NOW = '2026-11-13T04:00:00+08:00'
 
@@ -320,5 +320,43 @@ describe('Txn 字段带进 Entry', () => {
       createdAt: NOW,
       updatedAt: NOW,
     })
+  })
+})
+
+// ============================================================
+// 进度回调（提交入库反馈）
+// ============================================================
+
+describe('进度回调', () => {
+  it('逐笔回传已处理数与总数，结束时到达 total', async () => {
+    const repo = new MemoryRepo()
+    const txns = [makeTxn(), makeTxn(), makeTxn()]
+    const decisions = txns.map((txn) => decisionFor(txn))
+    const ticks: Array<[number, number]> = []
+
+    await commitDecisions(txns, decisions, repo, () => NOW, (done, total) => ticks.push([done, total]))
+
+    expect(ticks.slice(0, 3).map(([done]) => done)).toEqual([1, 2, 3])
+    expect(ticks[ticks.length - 1]).toEqual([3, 3])
+  })
+})
+
+// ============================================================
+// 重复导入核对（这份账单此前已入库的笔数）
+// ============================================================
+
+describe('重复导入核对', () => {
+  it('按 dedupKey 或指纹命中已入库条目计数', () => {
+    const txns = [
+      makeTxn({ id: 'a', dedupKey: 'k-a', fingerprint: 'f-a' }),
+      makeTxn({ id: 'b', dedupKey: 'k-b', fingerprint: 'f-b' }),
+      makeTxn({ id: 'c', dedupKey: '', fingerprint: 'f-c' }),
+    ]
+    const entries = [
+      { dedupKey: 'k-a', fingerprint: 'f-x' },
+      { dedupKey: 'k-other', fingerprint: 'f-c' },
+    ] as Entry[]
+
+    expect(countAlreadyMatched(txns, entries)).toBe(2)
   })
 })
