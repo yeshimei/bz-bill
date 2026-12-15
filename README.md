@@ -24,6 +24,9 @@
   <p><sub><b>简体中文</b> · <a href="#english">English</a></sub></p>
 </div>
 
+<p align="center">
+  <img src="docs/images/intro.gif" alt="bz bill 片头：把流水洗干净，更快更准更懂你">
+</p>
 
 <p align="center">
   <img src="docs/images/home-desktop-light.webp" alt="首页：本月概览、四个入口、最近记的">
@@ -256,6 +259,10 @@ node esbuild.config.mjs production
 
   <p><sub><a href="README.md">简体中文</a> · <b>English</b></sub></p>
 </div>
+
+<p align="center">
+  <img src="docs/images/en/intro.gif" alt="bz bill intro: clean the ledger — faster, sharper, more you">
+</p>
 
 <p align="center">
   <img src="docs/images/en/home-desktop-light.webp" alt="Overview: this month's spend, four entry points and recent entries">
