@@ -80,7 +80,7 @@ function cadenceLabel(cadence: SubscriptionCadence): string {
 }
 
 export class InsightPane extends Pane {
-  private preset: RangePreset = 'thisMonth'
+  private preset: RangePreset = 'all'
   /** 自定义区间的起止；只有 preset==='custom' 时才生效 */
   private customFrom = ''
   private customTo = ''
@@ -185,7 +185,6 @@ export class InsightPane extends Pane {
       eyebrow: t('insight.head.eyebrow', { from, to, n: summary.entryCount }),
       title: t('insight.head.title'),
       accent: t('insight.head.accent'),
-      lede: t('insight.head.lede'),
       actions: (host) => {
         const seg = host.createDiv({ cls: 'bz-seg' })
         for (const preset of PRESET_OPTIONS) {
@@ -203,6 +202,7 @@ export class InsightPane extends Pane {
         // 自定义区间：预设之外的任意起止，看「去年双十一」这种跨月区间
         const custom = host.createDiv({ cls: 'bz-range-custom' })
         const from = custom.createEl('input', { cls: 'bz-input', type: 'date' })
+        custom.createSpan({ cls: 'bz-range-between', text: t('insight.head.between') })
         const to = custom.createEl('input', { cls: 'bz-input', type: 'date' })
         from.value = this.customFrom
         to.value = this.customTo

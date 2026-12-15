@@ -631,10 +631,10 @@ export const ZH = {
   'insight.empty.desc': '先把账单导入并确认入库，这里会自动汇总。分类、商户、异常全部在本地算，不联网。',
   'insight.head.from': '更早',
   'insight.head.to': '今天',
+  'insight.head.between': '至',
   'insight.head.eyebrow': '{from} — {to} · {n} 笔已入库',
   'insight.head.title': '钱去哪了',
   'insight.head.accent': '，一眼看得见。',
-  'insight.head.lede': '没有配置 Key 也能看完整页。',
   'insight.btn.refresh': '刷新',
   'insight.kpi.unit': '{cur}',
   'insight.kpi.net': '净支出',
@@ -1224,6 +1224,8 @@ export const ZH = {
     '分类：{cat}；其中支出 {out} 笔、收入 {in} 笔。分类不对可以先去改，改完再一起确认。',
   'revi.notice.committed': '已入库 {n} 笔',
   'revi.notice.commitFail': '入库失败：{reason}',
+  'revi.duplicate.hint': '这份账单之前已经导入过，{n} 笔已入库',
+  'revi.submit.progress': '入库中 {done}/{total}',
 
   // ── 命令与提示 ──────────────────────────────────────────
   'cmd.openHome': '打开主面板',

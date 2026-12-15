@@ -632,10 +632,10 @@ export const EN: Record<MsgKey, string> = {
   'insight.empty.desc': 'Import a bill and confirm it on the review pane; this page summarises it automatically. Categories, merchants and anomalies are all computed locally.',
   'insight.head.from': 'earlier',
   'insight.head.to': 'today',
+  'insight.head.between': '–',
   'insight.head.eyebrow': '{from} — {to} · stored: {n}',
   'insight.head.title': 'Where the money went',
   'insight.head.accent': ', at a glance.',
-  'insight.head.lede': 'The whole page works without an API key.',
   'insight.btn.refresh': 'Refresh',
   'insight.kpi.unit': '{cur}',
   'insight.kpi.net': 'Net spending',
@@ -1225,6 +1225,8 @@ export const EN: Record<MsgKey, string> = {
     'Categories: {cat}; {out} spending and {in} income. You can fix a category first and confirm afterwards.',
   'revi.notice.committed': 'Committed {n} entries',
   'revi.notice.commitFail': 'Commit failed: {reason}',
+  'revi.duplicate.hint': 'Imported before — {n} entries are already in the ledger',
+  'revi.submit.progress': 'Committing {done}/{total}',
 
   // ── commands and notices ────────────────────────────────
   'cmd.openHome': 'Open dashboard',

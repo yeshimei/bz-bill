@@ -192,10 +192,13 @@ describe('对话页冒烟', () => {
 });
 
 describe('分析页冒烟', () => {
-  it('默认本月：摘要、图表、分类排行都画出来', async () => {
+  it('默认选中全部：摘要、图表、分类排行都画出来', async () => {
     const h = mount(InsightPane, basePlugin());
     await h.pane.onOpen();
     expect(h.root.classList.contains('bz-insight')).toBe(true);
+    expect((h.pane as unknown as { preset: string }).preset).toBe('all');
+    const active = h.root.querySelector('.bz-seg button.is-active');
+    expect(active?.textContent).toBe('全部');
     expect(h.root.textContent).toContain('商户');
   });
 

@@ -1523,16 +1523,37 @@ button.bz-refund-picker-item {
   color: var(--bz-accent-ink);
 }
 
-/* 分析页的自定义区间：两颗日期输入收窄 14px，让「刷新」能和筛选排在同一行，
-   不然 1024 宽会被挤到第二行单独站着。 */
+/* 分析页的自定义区间：区间组可收缩，日期输入按弹性宽度收窄，让「刷新」
+   始终和筛选排在同一行；放不下先压区间，不把按钮挤到第二行。 */
+.bz-insight .bz-head-actions {
+  flex-wrap: nowrap;
+}
+
 .bz-insight .bz-range-custom {
   display: flex;
   gap: 8px;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .bz-insight .bz-range-custom .bz-input {
-  width: 116px;
+  flex: 1 1 0;
+  min-width: 84px;
+  width: auto;
   height: 34px;
+}
+
+.bz-insight .bz-range-between {
+  align-self: center;
+  flex: none;
+  font-size: 12.5px;
+  color: var(--bz-muted);
+  white-space: nowrap;
+}
+
+.bz-insight .bz-head-actions .bz-seg,
+.bz-insight .bz-head-actions .bz-btn {
+  flex: 0 0 auto;
 }
 
 
