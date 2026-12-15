@@ -18,6 +18,7 @@ import { barChart, lineChart, pieChart } from 'chartist'
 import { t } from '../i18n/strings'
 import { percentShares } from '../core/chart/percent'
 import type { ChartPayload } from '../core/chart'
+import type { Forecast } from '../core/insight/deep'
 
 /** 横轴标签最多占几个全角字：再多会把左侧轴挤没 */
 const MAX_LABEL_CHARS = 5
@@ -156,11 +157,10 @@ function adorn(plot: HTMLElement, payload: ChartPayload, height: number): void {
     if (payload.reference !== undefined) {
       const ref = plot.createDiv({ cls: 'bz-chart-ref' })
       ref.style.top = `${yPercent(payload.reference.value, high, height)}%`
-      ref.createSpan({ text: payload.reference.label })
     }
 
     if (payload.highlightLast === true) {
-      const points = plot.querySelectorAll('.ct-point')
+      const points = plot.findAll('.ct-point')
       const lastPoint = points[points.length - 1]
       if (lastPoint !== undefined) lastPoint.classList.add('is-current')
 
@@ -175,7 +175,7 @@ function adorn(plot: HTMLElement, payload: ChartPayload, height: number): void {
   }
 
   if (payload.form === 'bar-vertical' && payload.highlightLast === true) {
-    const bars = plot.querySelectorAll('.ct-bar')
+    const bars = plot.findAll('.ct-bar')
     const lastBar = bars[bars.length - 1]
     if (lastBar !== undefined) lastBar.classList.add('is-current')
   }
@@ -226,6 +226,10 @@ export function renderChart(
   const head = wrap.createDiv({ cls: 'bz-chart-head' })
   head.createSpan({ cls: 'bz-chart-title', text: payload.title })
   head.createSpan({ cls: 'bz-chart-unit', text: payload.unit })
+  if (payload.reference !== undefined) {
+    // 参考线的名字放标题栏当图例，不压在线上（线上的字会和曲线 / 末点标签打架）
+    head.createSpan({ cls: 'bz-chart-ref-label', text: payload.reference.label })
+  }
   if (payload.pill !== undefined && payload.pill !== '') {
     head.createSpan({ cls: 'bz-chart-pill', text: payload.pill })
   }
@@ -261,4 +265,66 @@ export function renderChart(
       // 容器已经先被移除时 destroy 会抛，忽略即可
     }
   }
+}
+
+/**
+ * 月底预测折线：已过日子的逐日累计实线 + 到月底的外推虚线。
+ *
+ * 不走 Chartist：它是「已发生 + 外推」两段线 + 一条基线，数据来自
+ * `Forecast.dailyCents`（纯核心算好），这里只画坐标。配色走 CSS 变量。
+ */
+export function renderForecastChart(host: HTMLElement, forecast: Forecast): void {
+  const box = host.createDiv({ cls: 'bz-pro-forecast-chart' })
+  const NS = 'http://www.w3.org/2000/svg'
+  const W = 320
+  const H = 108
+  const pad = { top: 10, right: 10, bottom: 10, left: 10 }
+  const totalDays = Math.max(1, forecast.daysInMonth)
+  const elapsed = Math.max(1, forecast.daysElapsed)
+  const maxCents = Math.max(...forecast.dailyCents, forecast.projectedCents, 1)
+  const xOf = (day: number): number =>
+    totalDays <= 1
+      ? W / 2
+      : pad.left + ((day - 1) / (totalDays - 1)) * (W - pad.left - pad.right)
+  const yOf = (cents: number): number =>
+    pad.top + (1 - cents / maxCents) * (H - pad.top - pad.bottom)
+
+  const svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
+  // 折线是装饰性的：预测数字 / 已过天数都在卡片正文里，读屏不重复念一遍
+  svg.setAttribute('aria-hidden', 'true')
+
+  const base = document.createElementNS(NS, 'line')
+  base.setAttribute('x1', String(pad.left))
+  base.setAttribute('x2', String(W - pad.right))
+  base.setAttribute('y1', String(H - pad.bottom))
+  base.setAttribute('y2', String(H - pad.bottom))
+  base.setAttribute('class', 'is-base')
+  svg.appendChild(base)
+
+  const actualPoints = forecast.dailyCents
+    .map((cents, index) => `${xOf(index + 1).toFixed(1)},${yOf(cents).toFixed(1)}`)
+    .join(' ')
+  const actual = document.createElementNS(NS, 'polyline')
+  actual.setAttribute('points', actualPoints)
+  actual.setAttribute('class', 'is-actual')
+  svg.appendChild(actual)
+
+  const lastCents = forecast.dailyCents[forecast.dailyCents.length - 1] ?? forecast.spentCents
+  const projected = document.createElementNS(NS, 'line')
+  projected.setAttribute('x1', xOf(Math.min(elapsed, totalDays)).toFixed(1))
+  projected.setAttribute('y1', yOf(lastCents).toFixed(1))
+  projected.setAttribute('x2', xOf(totalDays).toFixed(1))
+  projected.setAttribute('y2', yOf(forecast.projectedCents).toFixed(1))
+  projected.setAttribute('class', 'is-projected')
+  svg.appendChild(projected)
+
+  const endDot = document.createElementNS(NS, 'circle')
+  endDot.setAttribute('cx', xOf(totalDays).toFixed(1))
+  endDot.setAttribute('cy', yOf(forecast.projectedCents).toFixed(1))
+  endDot.setAttribute('r', '3')
+  endDot.setAttribute('class', 'is-projected-dot')
+  svg.appendChild(endDot)
+
+  box.appendChild(svg)
 }

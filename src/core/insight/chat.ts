@@ -14,6 +14,7 @@ import { netExpenseOf } from './net-expense'
 import { detectSubscriptions, type SubscriptionItem } from './subscriptions'
 import { summarizeEntries } from './summary'
 import { localDateString } from '../util/local-date'
+import { signedPercent } from '../util/percent'
 
 import type { Entry } from '../model/types'
 import type { ChatMessage, ChatPort } from '../ai/types'
@@ -198,10 +199,7 @@ function deepDigestLines(
     const driftText = drift
       .slice(0, 4)
       .map((item) => {
-        const delta =
-          item.ratio === null
-            ? '新增'
-            : `${item.ratio >= 0 ? '+' : ''}${(item.ratio * 100).toFixed(1)}%`
+        const delta = item.ratio === null ? '新增' : signedPercent(item.ratio)
         return `${label(item.categoryId, categoryNames)} ${delta}（今年 ${centsToYuan(item.nowCents)} / 去年 ${centsToYuan(item.beforeCents)}）`
       })
       .join('；')
@@ -474,27 +472,34 @@ export async function askLedger(
   if (deps.categoryNames !== undefined) summaryOptions.categoryNames = deps.categoryNames
 
   const summary = summarizeEntries(entries, summaryOptions)
+  // 深度统计与订阅只在复盘模式才算：普通问答不烧这份 CPU，也不把高级维度
+  // 塞进每次请求的 prompt（design §25.3「只在需要时才算」/ §25.5）
+  const recap = deps.recap === true
   const nowForAnalysis = deps.now ?? localDateString()
-  const deep = analyzeDeep(entries, {
-    now: nowForAnalysis,
-    ...(deps.range?.from === undefined ? {} : { from: deps.range.from }),
-    ...(deps.range?.to === undefined ? {} : { to: deps.range.to }),
-  })
-  const subs = detectSubscriptions(entries, { now: nowForAnalysis.slice(0, 10) })
+  const deep = recap
+    ? analyzeDeep(entries, {
+        now: nowForAnalysis,
+        ...(deps.range?.from === undefined ? {} : { from: deps.range.from }),
+        ...(deps.range?.to === undefined ? {} : { to: deps.range.to }),
+      })
+    : undefined
+  const subs = recap
+    ? detectSubscriptions(entries, { now: nowForAnalysis.slice(0, 10) })
+    : undefined
   const messages = buildAskMessages(question, summary, {
     ...(deps.categoryNames === undefined ? {} : { categoryNames: deps.categoryNames }),
     ...(deps.history === undefined ? {} : { history: deps.history }),
     ...(deps.maxHistory === undefined ? {} : { maxHistory: deps.maxHistory }),
-    deep,
-    subs,
-    ...(deps.recap === true ? { recap: true } : {}),
+    ...(deep === undefined ? {} : { deep }),
+    ...(subs === undefined ? {} : { subs }),
+    ...(recap ? { recap: true } : {}),
   })
 
   const request = {
     model: deps.model,
     messages,
     temperature: 0.3,
-    maxTokens: deps.recap === true ? 1800 : 900,
+    maxTokens: recap ? 1800 : 900,
   }
 
   // 有流式回调就优先流式：模型第一个字通常 1 秒内就到，

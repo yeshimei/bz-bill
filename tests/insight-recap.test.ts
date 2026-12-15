@@ -224,5 +224,8 @@ describe('askLedger：复盘模式', () => {
     })
     const plainReq = requests[1]
     expect(plainReq?.maxTokens).toBe(900)
+    // 普通问答不计算、也不带深度统计（design §25.3）
+    expect(String(plainReq?.messages[0]?.content)).not.toContain('月底预测')
+    expect(String(plainReq?.messages[0]?.content)).not.toContain('可做的事')
   })
 })

@@ -685,7 +685,6 @@ export const EN: Record<MsgKey, string> = {
   'insight.forecast.remaining': '{days} days left, about {perDay} a day.',
   'insight.forecast.median': 'Median of the last three full months',
   'insight.forecast.elapsed': '{elapsed} days in',
-  'insight.forecast.chartLabel': 'Daily running total this month with month-end projection of {projected}',
 
   'insight.structure.title': 'Amount structure',
   'insight.structure.hint': '{n} expenses',

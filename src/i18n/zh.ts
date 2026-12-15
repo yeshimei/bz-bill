@@ -684,7 +684,6 @@ export const ZH = {
   'insight.forecast.remaining': '剩下 {days} 天，每天还能花 {perDay}。',
   'insight.forecast.median': '近三个完整月的中位数',
   'insight.forecast.elapsed': '已过 {elapsed} 天',
-  'insight.forecast.chartLabel': '本月逐日累计与月底外推折线，预计 {projected}',
 
   'insight.structure.title': '金额结构',
   'insight.structure.hint': '{n} 笔支出',

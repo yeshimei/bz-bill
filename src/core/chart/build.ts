@@ -10,6 +10,7 @@
 
 import { t, type MsgKey } from '../../i18n/strings'
 import { currencyUnit } from '../ledger/currency'
+import { signedPercent } from '../util/percent'
 import type { InsightSummary } from '../insight'
 import type { ChartForm, ChartKind, ChartPayload, ChartSpec } from './types'
 
@@ -64,12 +65,6 @@ function toYuan(cents: number): number {
 /** 千分位整数：3,000 */
 function intText(value: number): string {
   return Math.round(value).toLocaleString('en-US')
-}
-
-/** 带正负号的百分比：+12.4% */
-function signedPct(ratio: number): string {
-  const pct = ratio * 100
-  return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`
 }
 
 function limitOf(spec: ChartSpec): number {
@@ -142,11 +137,11 @@ function buildMonths(
 
   const footnoteParts: string[] = []
   if (summary.momRatio !== undefined) {
-    footnoteParts.push(t('chart.footnote.mom', { pct: signedPct(summary.momRatio) }))
+    footnoteParts.push(t('chart.footnote.mom', { pct: signedPercent(summary.momRatio) }))
   }
   if (summary.currentMonth !== undefined && avgCents > 0) {
     const ratio = (summary.currentMonth.netCents - avgCents) / avgCents
-    footnoteParts.push(t('chart.footnote.avg', { pct: signedPct(ratio) }))
+    footnoteParts.push(t('chart.footnote.avg', { pct: signedPercent(ratio) }))
   }
 
   const payload: ChartPayload = {

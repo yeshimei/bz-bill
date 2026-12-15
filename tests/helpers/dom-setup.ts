@@ -75,6 +75,10 @@ proto.hide = function (this: HTMLElement) {
 proto.setAttr = function (this: HTMLElement, key: string, value: string) {
   this.setAttribute(key, value)
 }
+// Obsidian 注入的 findAll：jsdom 下补一个等价实现，供直接调用 findAll 的产品代码使用
+proto.findAll = function (this: HTMLElement, selector: string) {
+  return Array.from(this.querySelectorAll(selector))
+}
 proto.setCssProps = function (this: HTMLElement, props: Record<string, string>) {
   for (const [key, value] of Object.entries(props)) this.style.setProperty(key, value)
 }

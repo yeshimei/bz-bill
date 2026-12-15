@@ -3857,7 +3857,8 @@ button.bz-chat-act {
 /* .bz-hidden 写在文件前部，上面这条 display:flex 会把它盖掉；
    这里补一条同级的，关掉时才真的不显示 */
 .bz-chat-history.bz-hidden,
-.bz-chat-more.bz-hidden {
+.bz-chat-more.bz-hidden,
+.bz-chat-stop.bz-hidden {
   display: none;
 }
 
@@ -4636,17 +4637,21 @@ button.bz-year-month-enter {
 /* 折线标注层：均值参考线 + 末点数值 */
 .bz-chart-ref {
   position: absolute;
-  left: 0;
-  right: 0;
+  /* 让开左侧 Y 轴刻度区；右端留给末点标签 */
+  left: 44px;
+  right: 8px;
   border-top: 1px dashed var(--bz-line-soft, var(--background-modifier-border));
   pointer-events: none;
 }
 
-.bz-chart-ref span {
-  position: absolute;
-  right: 0;
-  top: -15px;
+/* 参考线的图例（月均 / 均值），做成一颗虚线小药丸放在标题栏 */
+.bz-chart-ref-label {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px dashed var(--bz-line-soft, var(--background-modifier-border));
   font-size: 10px;
+  line-height: 1.5;
   color: var(--bz-muted, var(--text-muted));
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -11069,7 +11074,7 @@ button.bz-year-month-enter {
 /* ── 报销账龄 ── */
 .bz-pro-aging {
   display: grid;
-  grid-template-columns: 68px minmax(0, 1fr) 74px;
+  grid-template-columns: 66px minmax(0, 1fr) auto;
   align-items: center;
   gap: 9px;
   font-size: 11.5px;
@@ -11098,6 +11103,7 @@ button.bz-year-month-enter {
 
 .bz-pro-aging-val {
   text-align: right;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   color: var(--bz-ink);
 }
