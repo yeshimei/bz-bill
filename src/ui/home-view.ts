@@ -21,7 +21,7 @@ import {
   type HomeModuleId,
   isHomeModuleHidden,
 } from './home-modules'
-import { button, createPage, emptyState, icon, obsidianIcon, pageHead } from './kit'
+import { button, createPage, emptyState, fillAvatar, icon, obsidianIcon, pageHead } from './kit'
 import { Pane, type ShellHost } from './pane'
 
 function pad2(value: number): string {
@@ -294,10 +294,8 @@ export class HomePane extends Pane {
           : entry.flowType === 'refund' || entry.flowType === 'transfer'
             ? ' is-warm'
             : ''
-      row.createDiv({
-        cls: `bz-avatar${tone}`,
-        text: (entry.merchant.trim()[0] ?? '·').toUpperCase(),
-      })
+      const avatar = row.createDiv({ cls: `bz-avatar${tone}` })
+      fillAvatar(avatar, entry.merchant)
 
       const main = row.createDiv({ cls: 'bz-home-line-main' })
       main.createDiv({ cls: 'bz-home-line-name', text: entry.merchant || t('home.noMerchant') })

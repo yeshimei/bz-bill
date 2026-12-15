@@ -11,7 +11,7 @@
 import { getIconIds, setIcon } from 'obsidian'
 
 import { t } from '../i18n/strings'
-import { avatarColor, initialOf } from './avatar'
+import { avatarColor, brandIconFor, initialOf } from './avatar'
 import { comboReturnedValue } from './combo-value'
 import { highlightRanges } from './highlight'
 import { setSvg } from './dom'
@@ -164,6 +164,40 @@ export function createPage(root: HTMLElement, cls = ''): HTMLElement {
   root.empty()
   const page = root.createDiv({ cls: `bz-page ${cls}`.trim() })
   return page
+}
+
+/**
+ * 填商户头像：命中内置品牌就画内联 SVG 或 PNG 图标，认不出回落首字色块。
+ * 背景色由调用方挂的 tone 类决定；品牌命中时内联底色覆盖类底色。
+ */
+export function fillAvatar(el: HTMLElement, merchant: string): void {
+  const brand = brandIconFor(merchant)
+  if (brand === null) {
+    el.setText(initialOf(merchant))
+    return
+  }
+  el.style.background = brand.color
+  el.style.color = brand.ink
+
+  if (brand.img) {
+    const img = el.createEl('img')
+    img.src = brand.img
+    img.alt = ''
+    el.replaceChildren(img)
+    return
+  }
+
+  const svg = el.ownerDocument.createElementNS(SVG_NS, 'svg')
+  svg.setAttribute('viewBox', brand.viewBox ?? '0 0 24 24')
+  svg.setAttribute('width', '18')
+  svg.setAttribute('height', '18')
+  svg.setAttribute('fill', 'none')
+  svg.setAttribute('stroke', 'currentColor')
+  svg.setAttribute('stroke-width', '1.8')
+  svg.setAttribute('stroke-linecap', 'round')
+  svg.setAttribute('stroke-linejoin', 'round')
+  setSvg(svg, brand.svg ?? '')
+  el.replaceChildren(svg)
 }
 
 export interface PageHeadSpec {

@@ -67,7 +67,7 @@ import {
   formatShortTime,
   sourceName,
 } from './format'
-import { button, createPage, emptyState, icon, pageHead } from './kit'
+import { button, createPage, emptyState, fillAvatar, icon, pageHead } from './kit'
 import type { IconName } from './kit'
 import { Pane, type ShellHost } from './pane'
 
@@ -1074,10 +1074,8 @@ export class BillsPane extends Pane {
         : entry.flowType === 'refund' || entry.flowType === 'transfer'
           ? ' is-warm'
           : ''
-    row.createDiv({
-      cls: `bz-avatar${tone}`,
-      text: (entry.merchant.trim()[0] ?? '·').toUpperCase(),
-    })
+    const avatar = row.createDiv({ cls: `bz-avatar${tone}` })
+    fillAvatar(avatar, entry.merchant)
 
     const main = row.createDiv({ cls: 'bz-bill-main' })
     const name = main.createDiv({ cls: 'bz-bill-name' })

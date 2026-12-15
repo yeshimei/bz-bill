@@ -1613,6 +1613,19 @@ button.bz-refund-picker-item {
   color: var(--bz-faint);
 }
 
+.bz-avatar svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.bz-avatar img {
+  display: block;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
 .bz-bill-main {
   min-width: 0;
 }

@@ -228,6 +228,8 @@ node esbuild.config.mjs production
 
 本项目以 [MIT](LICENSE) 许可发布。
 
+内置品牌图标取自 [Simple Icons](https://simpleicons.org)（CC0 1.0）与 Arcticons（CC BY-SA 4.0）等 Iconify 集合；品牌名称与图形商标归各公司所有，仅用于识别商户。
+
 ---
 
 <a name="english" id="english"></a>
@@ -369,3 +371,5 @@ No account is needed. Your notes, settings and data stay in your own vault. A fe
 ### Licence
 
 [MIT](LICENSE).
+
+Built-in brand icons come from [Simple Icons](https://simpleicons.org) (CC0 1.0), Arcticons (CC BY-SA 4.0) and other Iconify sets. Brand names and logos are trademarks of their respective owners and are used only to identify merchants.
