@@ -24,6 +24,21 @@ desktop.ini
 samples/*
 !samples/README.md
 
+# ── 视频 / 音频 / 剪辑工程素材，绝不提交 ───────────────────
+# 演示视频、更新日志、样片、保留素材与剪辑工程一律留在仓库外
+/video/
+*.miora
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.wav
+*.mp3
+*.m4a
+*.aep
+*.prproj
+*.fcpxml
+
 # ── 内部文档与过程产物（保密协议核心）───────────────────────
 # 内部设计文档、验收报告、过程截图、台账、商店文案 → 一律留在 D:\Obsidian\bz-private\
 AGENTS.md
