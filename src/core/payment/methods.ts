@@ -117,5 +117,6 @@ export function restorePresetPaymentMethods(list: PaymentMethod[]): {
 /** 记账下拉里列出的启用项（保持顺序）；脏数据（非数组）按空处理 */
 export function enabledPaymentMethodNames(list: readonly PaymentMethod[] | undefined): string[] {
   if (!Array.isArray(list)) return []
-  return list.filter((item) => item.enabled).map((item) => item.name)
+  const items: readonly PaymentMethod[] = list
+  return items.filter((item) => item.enabled).map((item) => item.name)
 }
