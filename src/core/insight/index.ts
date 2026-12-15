@@ -20,5 +20,11 @@ export type {
   MerchantStat,
   MonthStat,
 } from './summary'
-export { askLedger, buildAskMessages, buildLedgerDigest, suggestQuestions } from './chat'
-export type { AskLedgerDeps, AskLedgerResult, LedgerTurn } from './chat'
+export {
+  askLedger,
+  buildAskMessages,
+  buildLedgerDigest,
+  buildRecapCandidates,
+  suggestQuestions,
+} from './chat'
+export type { AskLedgerDeps, AskLedgerResult, DigestExtras, LedgerTurn, RecapCandidate } from './chat'

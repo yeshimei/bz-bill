@@ -79,6 +79,20 @@ describe('本月预测', () => {
     expect(deep.forecast?.projectedCents).toBe(360_000)
   })
 
+  it('预测带逐日累计净支出：长度等于已过天数、末值等于已花、退款当天回落', () => {
+    const entries: Entry[] = [
+      entry('2026-03-02', 30_000, 'expense'),
+      entry('2026-03-05', 20_000, 'expense'),
+      entry('2026-03-06', 5_000, 'refund'),
+    ]
+    const deep = analyzeDeep(entries, { now: NOW })
+    expect(deep.forecast?.daysElapsed).toBe(10)
+    expect(deep.forecast?.dailyCents).toEqual([
+      0, 30_000, 30_000, 30_000, 50_000, 45_000, 45_000, 45_000, 45_000, 45_000,
+    ])
+    expect(deep.forecast?.dailyCents.at(-1)).toBe(deep.forecast?.spentCents)
+  })
+
   it('当月一笔没花时预测为零，不除零', () => {
     const deep = analyzeDeep([entry('2026-02-10', 9_900, 'expense')], { now: NOW })
     expect(deep.forecast?.spentCents).toBe(0)

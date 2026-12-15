@@ -132,6 +132,27 @@ describe('summarizeEntries', () => {
     expect(outlier?.text).toContain('1000.00')
   })
 
+  it('异常项带结构化金额与日期（给界面做标注用）', () => {
+    const data = [
+      entry('2026-03-01', 1_000, 'expense', '早餐', 'cat_food'),
+      entry('2026-03-02', 1_200, 'expense', '早餐', 'cat_food'),
+      entry('2026-03-03', 1_100, 'expense', '早餐', 'cat_food'),
+      entry('2026-03-04', 100_000, 'expense', '电器城', 'cat_shopping'),
+      entry('2026-03-05', 4_000, 'refund', '无主店', 'cat_food'),
+    ]
+    const result = summarizeEntries(data, { now: NOW, categoryNames: CATEGORY_NAMES })
+
+    const outlier = result.anomalies.find((item) => item.kind === 'amount_outlier')
+    expect(outlier?.amountCents).toBe(100_000)
+    expect(outlier?.date).toBe('2026-03-04')
+
+    const refund = result.anomalies.find((item) => item.kind === 'refund_unpaired')
+    expect(refund?.amountCents).toBe(4_000)
+
+    const dominant = result.anomalies.find((item) => item.kind === 'category_spike')
+    expect(dominant?.amountCents).toBe(100_000)
+  })
+
   it('无主退款会单独提示', () => {
     const data = [
       entry('2026-03-01', 5_000, 'refund', '某商户', 'cat_food'),

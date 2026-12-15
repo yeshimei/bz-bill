@@ -75,6 +75,10 @@ export interface AnomalyItem {
   /** 用户可见的一句话 */
   text: string
   entryId?: string
+  /** 这条异常涉及的金额（分）；界面用它做金额标注，没有就不画 */
+  amountCents?: number
+  /** 针对单日/单笔的异常带日期（YYYY-MM-DD）；区间级异常没有 */
+  date?: string
 }
 
 export interface InsightSummary {
@@ -350,6 +354,8 @@ function detectAnomalies(
       anomalies.push({
         kind: 'amount_outlier',
         entryId: entry.id,
+        amountCents: entry.amountCents,
+        date: dateOf(entry.date),
         text: t('anomaly.large', {
           merchant: entry.merchant || t('exp.report.noParty'),
           date: dateOf(entry.date),
@@ -367,6 +373,7 @@ function detectAnomalies(
   if (dominant !== undefined) {
     anomalies.push({
       kind: 'category_spike',
+      amountCents: dominant.amountCents,
       text: t('anomaly.dominant', {
         category: categoryLabel(dominant.categoryId, categoryNames),
         percent: Math.round(dominant.share * 100),
@@ -387,6 +394,7 @@ function detectAnomalies(
   ) {
     anomalies.push({
       kind: 'category_spike',
+      amountCents: current.netCents - previous.netCents,
       text: t('anomaly.mom', {
         current: centsToYuan(current.netCents),
         ratio: (current.netCents / previous.netCents).toFixed(1),
@@ -404,6 +412,7 @@ function detectAnomalies(
   ) {
     anomalies.push({
       kind: 'merchant_concentration',
+      amountCents: top.netCents,
       text: t('anomaly.merchant', {
         merchant: top.merchant,
         percent: Math.round((top.netCents / summary.netExpenseCents) * 100),
@@ -427,6 +436,7 @@ function detectAnomalies(
     const total = unpaired.reduce((sum, entry) => sum + entry.amountCents, 0)
     anomalies.push({
       kind: 'refund_unpaired',
+      amountCents: total,
       text: t('anomaly.refund', {
         count: unpaired.length,
         amount: centsToYuan(total),

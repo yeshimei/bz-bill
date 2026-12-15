@@ -9,12 +9,23 @@
 import { locale, t } from '../../i18n/strings'
 import { currentCurrency } from '../ledger/currency'
 import { centsToYuan } from '../normalize/money'
+import { analyzeDeep, type DeepInsight } from './deep'
 import { netExpenseOf } from './net-expense'
+import { detectSubscriptions, type SubscriptionItem } from './subscriptions'
 import { summarizeEntries } from './summary'
+import { localDateString } from '../util/local-date'
 
 import type { Entry } from '../model/types'
 import type { ChatMessage, ChatPort } from '../ai/types'
 import type { InsightOptions, InsightRange, InsightSummary } from './summary'
+
+/** 摘要里追加的深度统计与复盘候选（都可缺省） */
+export interface DigestExtras {
+  deep?: DeepInsight
+  subs?: SubscriptionItem[]
+  /** 复盘模式：末尾附「可做的事」本地候选 */
+  recap?: boolean
+}
 
 export interface LedgerTurn {
   role: 'user' | 'assistant'
@@ -33,6 +44,8 @@ export interface AskLedgerDeps {
   maxHistory?: number
   /** 流式增量回调；给了就走 `port.stream`，通道不支持时自动退回一次性全文 */
   onDelta?: (delta: string) => void
+  /** 复盘模式：四段长答 + 最多 4 张图 + 附本地候选 */
+  recap?: boolean
 }
 
 export interface AskLedgerResult {
@@ -46,12 +59,166 @@ const MAX_DIGEST_CHARS = 3_000
 /** 默认带 6 条历史（3 轮） */
 const DEFAULT_MAX_HISTORY = 6
 
+export interface RecapCandidate {
+  kind: 'merchant' | 'subscription'
+  name: string
+  amountCents: number
+  count?: number
+}
+
+/** 复盘模式的本地候选（高频小额商户 + 未过期订阅）：只列事实，不算「能省多少」 */
+export function buildRecapCandidates(
+  summary: InsightSummary,
+  subs: SubscriptionItem[],
+): RecapCandidate[] {
+  const candidates: RecapCandidate[] = []
+
+  // 高频小额商户：至少 3 笔、单笔均价不超过 100 元，按净额从大到小取前 4 家。
+  // 这是「优先看哪几项」的候选池，不是「可省多少」的算法。
+  const merchants = summary.merchants
+    .filter((item) => item.netCents > 0 && item.count >= 3 && item.netCents / item.count <= 10_000)
+    .sort((a, b) => b.netCents - a.netCents)
+    .slice(0, 4)
+  for (const item of merchants) {
+    candidates.push({
+      kind: 'merchant',
+      name: item.merchant.trim() === '' ? t('exp.report.noParty') : item.merchant,
+      amountCents: item.netCents,
+      count: item.count,
+    })
+  }
+
+  const activeSubs = subs
+    .filter((item) => !item.expired)
+    .sort((a, b) => b.avgCents - a.avgCents)
+    .slice(0, 4)
+  for (const item of activeSubs) {
+    candidates.push({ kind: 'subscription', name: item.merchant, amountCents: item.avgCents })
+  }
+
+  return candidates
+}
+
 function percent(share: number): string {
   return `${Math.round(share * 100)}%`
 }
 
 function label(categoryId: string, names: Record<string, string> | undefined): string {
   return names?.[categoryId] ?? categoryId
+}
+
+/** 带符号的元文本：-12.34 / 12.34 */
+function signedYuan(cents: number): string {
+  return cents < 0 ? `-${centsToYuan(-cents)}` : centsToYuan(cents)
+}
+
+const WEEKDAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const
+
+/**
+ * 深度统计 → 紧凑文本（只写事实，不写解释）。
+ *
+ * 这些行只在有 `DeepInsight` 时追加；每行一个维度，模型只引用、不计算。
+ */
+function deepDigestLines(
+  deep: DeepInsight,
+  categoryNames?: Record<string, string>,
+): string[] {
+  const lines: string[] = []
+  const { structure, rhythm, concentration, forecast, aging, drift, heatmap, merchantDepth } = deep
+
+  lines.push(
+    `金额结构：${structure.count} 笔支出；单笔中位数 ${centsToYuan(structure.medianCents)} 元，` +
+      `均值 ${centsToYuan(structure.meanCents)} 元；四档笔数 不到20元 ${structure.buckets[0]} 笔 / ` +
+      `20-50元 ${structure.buckets[1]} 笔 / 50-100元 ${structure.buckets[2]} 笔 / 100元以上 ${structure.buckets[3]} 笔；` +
+      `最大一笔占 ${percent(structure.largestShare)}`,
+  )
+
+  const weekdayText = rhythm.byWeekday
+    .map((cents, index) => `${WEEKDAY_NAMES[index] ?? ''} ${centsToYuan(Math.max(0, cents))}`)
+    .join('；')
+  const peakText =
+    rhythm.peakWeekday === null ? '' : `；峰值 ${WEEKDAY_NAMES[rhythm.peakWeekday] ?? ''}`
+  lines.push(`周内节律（周一→周日，元）：${weekdayText}${peakText}`)
+
+  if (rhythm.payday !== undefined && rhythm.before !== undefined && rhythm.after !== undefined) {
+    const ratio = rhythm.before.perDayCents > 0 ? rhythm.after.perDayCents / rhythm.before.perDayCents : 0
+    lines.push(
+      `发薪日前后：${rhythm.payday} 号发薪；发薪前日均 ${centsToYuan(rhythm.before.perDayCents)} 元，` +
+        `发薪后日均 ${centsToYuan(rhythm.after.perDayCents)} 元（${ratio.toFixed(1)} 倍）`,
+    )
+  } else {
+    lines.push('发薪日前后：收入记录里看不出固定发薪日')
+  }
+
+  const depthItems = merchantDepth.slice(0, 5).map((item) => {
+    const gap = item.medianGapDays !== null ? `约每 ${item.medianGapDays} 天一次` : '只来过一次'
+    let trend = '持平'
+    if (item.trend === 'new') trend = '新增'
+    else if (item.trend === 'up') trend = `较上月多 ${item.count - item.previousCount} 笔`
+    else if (item.trend === 'down') trend = `较上月少 ${item.previousCount - item.count} 笔`
+    return (
+      `${item.merchant} ${centsToYuan(item.totalCents)} 元（${item.count} 笔，均价 ` +
+      `${centsToYuan(item.avgCents)} 元，${gap}，${trend}）`
+    )
+  })
+  if (depthItems.length > 0) lines.push(`商户深度：${depthItems.join('；')}`)
+
+  if (concentration.merchantCount > 0) {
+    lines.push(
+      `消费集中度：${concentration.merchantCount} 家商户；前 ${concentration.topCount} 家（约前 10%）` +
+        `占 ${percent(concentration.topShare)}；最大一家占 ${percent(concentration.largestShare)}；` +
+        `HHI ${concentration.hhi.toFixed(2)}`,
+    )
+  }
+
+  if (forecast !== null) {
+    const medianText =
+      forecast.recentMedianCents === undefined
+        ? ''
+        : `，近三个完整月中位 ${centsToYuan(forecast.recentMedianCents)} 元`
+    lines.push(
+      `月底预测：截至 ${forecast.daysElapsed}/${forecast.daysInMonth} 天已花 ` +
+        `${centsToYuan(forecast.spentCents)} 元，月底预计 ${centsToYuan(forecast.projectedCents)} 元${medianText}`,
+    )
+  } else {
+    lines.push('月底预测：本月暂无数据')
+  }
+
+  if (aging.count > 0) {
+    const bucket = (key: string): number => aging.buckets.find((b) => b.key === key)?.count ?? 0
+    lines.push(
+      `报销账龄：${aging.count} 笔共 ${centsToYuan(aging.totalCents)} 元，最长垫了 ${aging.oldestDays} 天；` +
+        `7 天内 ${bucket('week')} 笔 / 8-30 天 ${bucket('month')} 笔 / 30 天以上 ${bucket('older')} 笔`,
+    )
+  } else {
+    lines.push('报销账龄：没有待报销的账')
+  }
+
+  if (drift.length > 0) {
+    const driftText = drift
+      .slice(0, 4)
+      .map((item) => {
+        const delta =
+          item.ratio === null
+            ? '新增'
+            : `${item.ratio >= 0 ? '+' : ''}${(item.ratio * 100).toFixed(1)}%`
+        return `${label(item.categoryId, categoryNames)} ${delta}（今年 ${centsToYuan(item.nowCents)} / 去年 ${centsToYuan(item.beforeCents)}）`
+      })
+      .join('；')
+    lines.push(`分类漂移（与去年同区间比）：${driftText}`)
+  } else {
+    lines.push('分类漂移（与去年同区间比）：去年同期没有可比数据')
+  }
+
+  const activeCells = heatmap.cells.filter((cell) => cell.cents > 0)
+  if (activeCells.length > 0) {
+    const peak = activeCells.reduce((best, cell) => (cell.cents > best.cents ? cell : best))
+    lines.push(
+      `一年花钱密度：${activeCells.length} 天有消费，最高单日 ${centsToYuan(peak.cents)} 元（${peak.date}）`,
+    )
+  }
+
+  return lines
 }
 
 /**
@@ -63,6 +230,7 @@ function label(categoryId: string, names: Record<string, string> | undefined): s
 export function buildLedgerDigest(
   summary: InsightSummary,
   categoryNames?: Record<string, string>,
+  extras: DigestExtras = {},
 ): string {
   const lines: string[] = []
 
@@ -95,6 +263,12 @@ export function buildLedgerDigest(
         })
         .join('；')}`,
     )
+    if (recent.length >= 2) {
+      const avgCents = Math.round(
+        recent.reduce((sum, month) => sum + month.netCents, 0) / recent.length,
+      )
+      lines.push(`月均净支出：${signedYuan(avgCents)} 元（${recent.length} 个月平均）`)
+    }
   }
 
   if (summary.currentMonth !== undefined) {
@@ -151,8 +325,32 @@ export function buildLedgerDigest(
     )
   }
 
-  if (summary.anomalies.length > 0) {
-    lines.push(`值得注意：${summary.anomalies.map((item) => item.text).join('；')}`)
+  if (extras.deep !== undefined) {
+    lines.push(...deepDigestLines(extras.deep, categoryNames))
+  }
+
+  const allAnomalies = [
+    ...summary.anomalies,
+    ...(extras.deep?.extraAnomalies ?? []),
+  ].slice(0, 10)
+  if (allAnomalies.length > 0) {
+    lines.push(`值得注意：${allAnomalies.map((item) => item.text).join('；')}`)
+  }
+
+  if (extras.recap === true && extras.subs !== undefined) {
+    const candidates = buildRecapCandidates(summary, extras.subs)
+    if (candidates.length > 0) {
+      lines.push('可做的事（本地候选，只能从下面选）：')
+      for (const candidate of candidates) {
+        if (candidate.kind === 'merchant') {
+          lines.push(
+            `- 高频小额商户：${candidate.name} ${centsToYuan(candidate.amountCents)} 元，${candidate.count ?? 0} 笔`,
+          )
+        } else {
+          lines.push(`- 自动续费：${candidate.name} 每期约 ${centsToYuan(candidate.amountCents)} 元`)
+        }
+      }
+    }
   }
 
   const text = lines.join('\n')
@@ -166,8 +364,9 @@ export function buildLedgerDigest(
  * 只有「回答用哪种语言」「金额怎么写」跟着界面语言走——否则英文用户
  * 用英文问，模型还是回中文。
  */
-function systemPrompt(): string {
+function systemPrompt(recap = false): string {
   const zh = locale() === 'zh'
+  const chartLimit = recap ? 4 : 2
   const lines = [
   '你是用户的私人记账助手，名字叫 bz。',
   '',
@@ -181,17 +380,17 @@ function systemPrompt(): string {
   '图上的数字由本地账本填，你写了也会被丢弃。',
   '',
   '```chart',
-  '{"kind":"categories","limit":5}',
+  '{"kind":"categories","limit":6}',
   '```',
   '',
   '可用的 kind：',
-  '- categories：支出分类占比。「钱花哪了」这类问题用它。',
-  '- months：月度净支出走势。「趋势」「和上个月比」这类问题用它。',
-  '- merchants：商户 Top。「花给谁」这类问题用它。',
-  '- flow：收支构成。「结余」「收支平衡」这类问题用它。',
+  '- categories：支出分类占比（环形，带中心合计）。「钱花哪了」这类问题用它。',
+  '- months：月度净支出走势（折线，带月均参考线）。「趋势」「和上个月比」这类问题用它。',
+  '- merchants：商户 Top（横条）。「花给谁」这类问题用它。',
+  '- flow：收支构成（横条）。「结余」「收支平衡」这类问题用它。',
   '',
   '规则：',
-  '- 一次回答最多 2 张图，且**紧跟在相关结论后面**，不要全堆在末尾。',
+  `- 一次回答最多 ${chartLimit} 张图，且**紧跟在相关结论后面**，不要全堆在末尾。`,
   '- 一张图能说清就不要配三段文字；反过来，一句话能说清也不需要图。',
   '- 拿不准要不要图时，不要图。',
   '',
@@ -201,8 +400,22 @@ function systemPrompt(): string {
     ? '- 金额一律写成「12.34 元」，保留两位小数。'
     : `- Write amounts as "12.34" with the unit ${currentCurrency()}, two decimals.`,
   '- 不要复述整份统计，只挑和问题相关的部分。',
-  '- 全文控制在 400 字以内；需要列举时用短横线列表。',
   ]
+  if (recap) {
+    lines.push(
+      '',
+      '## 复盘模式（本轮额外要求，优先级高于上面的常规篇幅）',
+      '- 用二级标题把回答分成四部分，顺序固定：## 结构、## 趋势、## 商户、## 可做的事。',
+      '- 每部分先给一句结论，再给 2–3 句依据；必须引用给定统计里的真实数字。',
+      '- 图表放在对应部分里：结构可配 categories，趋势可配 months，商户可配 merchants，必要时补 flow。',
+      '- 「## 可做的事」只能从统计末尾的「可做的事（本地候选）」里挑 2–3 项：说明它的金额、笔数或固定扣款事实，以及为什么排在前面。',
+      '- 不要承诺能省多少钱，不要写预算数字，不要自创节省比例。',
+      '- 可以参考深度统计（金额结构、周内节律、发薪日、商户深度、消费集中度、报销账龄、月底预测、分类漂移）。',
+      '- 四部分合计控制在 800 字以内。',
+    )
+  } else {
+    lines.push('- 全文控制在 400 字以内；需要列举时用短横线列表。')
+  }
   return lines.join('\n')
 }
 
@@ -214,14 +427,24 @@ export function buildAskMessages(
     categoryNames?: Record<string, string>
     history?: LedgerTurn[]
     maxHistory?: number
+    deep?: DeepInsight
+    subs?: SubscriptionItem[]
+    recap?: boolean
   } = {},
 ): ChatMessage[] {
-  const digest = buildLedgerDigest(summary, options.categoryNames)
+  const digest = buildLedgerDigest(summary, options.categoryNames, {
+    ...(options.deep === undefined ? {} : { deep: options.deep }),
+    ...(options.subs === undefined ? {} : { subs: options.subs }),
+    ...(options.recap === true ? { recap: true } : {}),
+  })
   const limit = Math.max(0, options.maxHistory ?? DEFAULT_MAX_HISTORY)
   const history = (options.history ?? []).slice(-limit)
 
   const messages: ChatMessage[] = [
-    { role: 'system', content: `${systemPrompt()}\n\n# 账本统计\n${digest}` },
+    {
+      role: 'system',
+      content: `${systemPrompt(options.recap === true)}\n\n# 账本统计\n${digest}`,
+    },
   ]
 
   for (const turn of history) {
@@ -251,17 +474,27 @@ export async function askLedger(
   if (deps.categoryNames !== undefined) summaryOptions.categoryNames = deps.categoryNames
 
   const summary = summarizeEntries(entries, summaryOptions)
+  const nowForAnalysis = deps.now ?? localDateString()
+  const deep = analyzeDeep(entries, {
+    now: nowForAnalysis,
+    ...(deps.range?.from === undefined ? {} : { from: deps.range.from }),
+    ...(deps.range?.to === undefined ? {} : { to: deps.range.to }),
+  })
+  const subs = detectSubscriptions(entries, { now: nowForAnalysis.slice(0, 10) })
   const messages = buildAskMessages(question, summary, {
     ...(deps.categoryNames === undefined ? {} : { categoryNames: deps.categoryNames }),
     ...(deps.history === undefined ? {} : { history: deps.history }),
     ...(deps.maxHistory === undefined ? {} : { maxHistory: deps.maxHistory }),
+    deep,
+    subs,
+    ...(deps.recap === true ? { recap: true } : {}),
   })
 
   const request = {
     model: deps.model,
     messages,
     temperature: 0.3,
-    maxTokens: 900,
+    maxTokens: deps.recap === true ? 1800 : 900,
   }
 
   // 有流式回调就优先流式：模型第一个字通常 1 秒内就到，

@@ -684,6 +684,7 @@ export const ZH = {
   'insight.forecast.remaining': '剩下 {days} 天，每天还能花 {perDay}。',
   'insight.forecast.median': '近三个完整月的中位数',
   'insight.forecast.elapsed': '已过 {elapsed} 天',
+  'insight.forecast.chartLabel': '本月逐日累计与月底外推折线，预计 {projected}',
 
   'insight.structure.title': '金额结构',
   'insight.structure.hint': '{n} 笔支出',
@@ -731,6 +732,7 @@ export const ZH = {
   'insight.aging.month': '8 – 30 天',
   'insight.aging.older': '30 天以上',
   'insight.aging.oldest': '最长垫了 {days} 天',
+  'insight.aging.bucketValue': '{n} 笔 · {amount}',
   'insight.aging.empty': '没有待报销的账',
 
   'insight.heat.title': '一年里的花钱密度',
@@ -773,6 +775,9 @@ export const ZH = {
   'chat.suggest.subs': '有哪些固定支出或订阅可以砍掉？',
   'chat.suggest.compare': '和上个月比，哪一类涨得最多？',
   'chat.suggest.review': '哪几笔最值得回头看一眼？',
+  'chat.suggest.recap': '帮我复盘这个月',
+  'chat.thinking': '正在读取 {n} 笔账 · 计算分类与商户…',
+  'chat.thinkingEmpty': '正在读取账本…',
   'insight.ask.anomaly': '这几笔异常值得看一下吗？',
 
   // ── 记一笔 ──────────────────────────────────────────────
@@ -1579,6 +1584,12 @@ export const ZH = {
   'chart.unit': '{cur}',
   'chart.month': '{n}月',
   'chart.crossMonth': '{year}-{month}',
+  'chart.center.net': '净支出',
+  'chart.pill.entries': '{n} 笔',
+  'chart.pill.merchants': '前 {n} 家占 {pct}%',
+  'chart.reference.avg': '月均 {amount}',
+  'chart.footnote.mom': '较上月 {pct}',
+  'chart.footnote.avg': '较月均 {pct}',
 
   // ── 分析页异常与摘要（数字由确定性代码算好，这里只拼句子）────
   'anomaly.large': '「{merchant}」{date} 单笔 {amount} 元，约是日常单笔的 {times} 倍',

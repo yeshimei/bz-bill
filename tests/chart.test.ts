@@ -144,10 +144,13 @@ describe('buildChartPayload', () => {
     )
 
     expect(payload).not.toBeNull()
-    expect(payload?.form).toBe('bar-horizontal')
+    expect(payload?.form).toBe('donut')
     expect(payload?.labels).toEqual(['餐饮', '交通'])
     expect(payload?.series).toEqual([[1234.56, 500]])
     expect(payload?.unit).toBe('元')
+    // 环形中心是「画出来的那几块」的合计与笔数，不是整个账本的总额
+    expect(payload?.center).toEqual({ value: 1734.56, label: '净支出', unit: '元' })
+    expect(payload?.pill).toBe('13 笔')
   })
 
   it('categories 没有正数时返回 null（不画空图）', () => {
@@ -187,6 +190,39 @@ describe('buildChartPayload', () => {
     expect(payload?.form).toBe('line')
     expect(payload?.labels).toEqual(['2月', '3月', '4月'])
     expect(payload?.series).toEqual([[2000, 3000, 4000]])
+    expect(payload?.reference).toEqual({ value: 3000, label: '月均 3,000' })
+    expect(payload?.highlightLast).toBe(true)
+  })
+
+  it('months 带脚注：较上月与较月均，用摘要里的真实数字算', () => {
+    const payload = buildChartPayload(
+      { kind: 'months' },
+      summary({
+        months: [month('2026-01', 100_000), month('2026-02', 200_000), month('2026-03', 300_000)],
+        currentMonth: month('2026-03', 300_000),
+        previousMonth: month('2026-02', 200_000),
+        momRatio: 0.5,
+      }),
+    )
+    expect(payload?.footnote).toBe('较上月 +50.0% · 较月均 +50.0%')
+  })
+
+  it('months 缺上月/月均数据时脚注不硬编', () => {
+    const payload = buildChartPayload(
+      { kind: 'months' },
+      summary({ months: [month('2026-02', 100_000), month('2026-03', 200_000)] }),
+    )
+    expect(payload?.footnote).toBeUndefined()
+  })
+
+  it('分析页要柱状走势：form 覆盖成柱状；不支持的形态被忽略', () => {
+    const data = summary({
+      months: [month('2026-02', 100_000), month('2026-03', 200_000)],
+    })
+    expect(buildChartPayload({ kind: 'months' }, data, { form: 'bar-vertical' })?.form).toBe(
+      'bar-vertical',
+    )
+    expect(buildChartPayload({ kind: 'months' }, data, { form: 'donut' })?.form).toBe('line')
   })
 
   it('months 跨年时标签带年份，避免两个「3月」', () => {
@@ -224,6 +260,7 @@ describe('buildChartPayload', () => {
     expect(payload?.form).toBe('bar-horizontal')
     expect(payload?.labels).toEqual(['天豪', '（无对方）'])
     expect(payload?.series).toEqual([[1180, 500]])
+    expect(payload?.pill).toBe('前 2 家占 34.3%')
   })
 
   it('merchants 全为非正数时返回 null', () => {
@@ -242,7 +279,7 @@ describe('buildChartPayload', () => {
       summary({ expenseCents: 500_000, refundCents: 10_000, incomeCents: 900_000 }),
     )
 
-    expect(payload?.form).toBe('donut')
+    expect(payload?.form).toBe('bar-horizontal')
     expect(payload?.labels).toEqual(['支出', '收入', '退款'])
     expect(payload?.series).toEqual([[5000, 9000, 100]])
   })

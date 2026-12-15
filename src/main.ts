@@ -1370,6 +1370,7 @@ export default class BzBillPlugin extends Plugin {
     history: LedgerTurn[] = [],
     onDelta?: (delta: string) => void,
     signal?: AbortSignal,
+    options: { recap?: boolean } = {},
   ): Promise<AskLedgerResult> {
     // AI 问答（含认商户、复核整批）是高级版能力（设计 §25.5）。
     // 拦在发请求前：基础版用户不会白等一次网络往返才被拒。
@@ -1390,6 +1391,7 @@ export default class BzBillPlugin extends Plugin {
       history,
       categoryNames,
       ...(onDelta === undefined ? {} : { onDelta }),
+      ...(options.recap === true ? { recap: true } : {}),
     })
   }
 

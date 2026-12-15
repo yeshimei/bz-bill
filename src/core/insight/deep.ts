@@ -1,9 +1,11 @@
 /**
  * 深度分析（纯核心，无 IO）。
  *
- * 和 `summary.ts` 分开的原因：这份结果只给「高级版」的分析页用，
- * 不进 AI 对话的 prompt。塞进 `InsightSummary` 会让每次问话多烧一截 token，
- * 而用户可能根本没开 AI、也没买高级版。
+ * 这份结果两处用：
+ * - 高级版的分析页：8 个维度直接渲染；
+ * - AI 对话的 prompt：`chat.ts` 把它的关键数字压成紧凑摘要行（不是整份结构体），
+ *   让 AI 能回答结构 / 节律 / 预测 / 账龄这类问题，同时不把 token 撑爆。
+ * 仍不进 `InsightSummary`——那个结构是基础统计的唯一来源，塞大了会拖慢离线页面。
  *
  * 所有金额仍是整数分。所有「日均」都用自然日算，不用「有支出的日子」——
  * 后者会让月中某天没花钱反而把日巴拉高，外推时严重失真。
@@ -42,6 +44,8 @@ export interface Forecast {
   spentCents: number
   /** 按已过天数的日均外推到月底 */
   projectedCents: number
+  /** 本月 1 号到今天的逐日累计净支出（分），长度 = daysElapsed；给预测折线当实线 */
+  dailyCents: number[]
   /** 近三个完整月的净支出中位数；一个月记录都没有时不存在 */
   recentMedianCents?: number
 }
@@ -225,6 +229,23 @@ function buildForecast(entries: Entry[], now: string): Forecast {
   // 净支出为负（本月退的是上个月的钱）时按 0 外推：负数的「预测」没有意义
   const spent = Math.max(0, monthNet(entries, month).netCents)
 
+  // 逐日累计（到已过天数为止）：预测卡的实线用，口径与「已花」一致
+  const dailyNet = new Map<number, number>()
+  for (const entry of entries) {
+    if (entry.date.slice(0, 7) !== month) continue
+    if (entry.flowType !== 'expense' && entry.flowType !== 'refund') continue
+    const dayIndex = Number(entry.date.slice(8, 10))
+    if (!Number.isFinite(dayIndex) || dayIndex < 1 || dayIndex > daysElapsed) continue
+    const delta = entry.flowType === 'refund' ? -entry.amountCents : entry.amountCents
+    dailyNet.set(dayIndex, (dailyNet.get(dayIndex) ?? 0) + delta)
+  }
+  const dailyCents: number[] = []
+  let running = 0
+  for (let dayIndex = 1; dayIndex <= daysElapsed; dayIndex += 1) {
+    running += dailyNet.get(dayIndex) ?? 0
+    dailyCents.push(Math.max(0, running))
+  }
+
   const forecast: Forecast = {
     month,
     daysInMonth: total,
@@ -232,6 +253,7 @@ function buildForecast(entries: Entry[], now: string): Forecast {
     remainingDays: total - daysElapsed,
     spentCents: spent,
     projectedCents: Math.round((spent / daysElapsed) * total),
+    dailyCents,
   }
 
   // 近三个完整月：只取有记录的月，空月不参与——把「没记账」当成「没花钱」
@@ -678,6 +700,7 @@ function buildExtraAnomalies(
     if (beforeAvg > 0 && nowAvg >= beforeAvg * SPIKE_RATIO) {
       items.push({
         kind: 'merchant_spike',
+        amountCents: current.total,
         text: t('anomaly.merchantUp', {
           merchant: current.merchant,
           before: centsToYuan(Math.round(beforeAvg)),
@@ -701,6 +724,7 @@ function buildExtraAnomalies(
   if (total > 0 && weekend >= WEEKEND_MIN_CENTS && weekend / total >= WEEKEND_SHARE) {
     items.push({
       kind: 'weekend_heavy',
+      amountCents: weekend,
       text: t('anomaly.weekend', {
         amount: centsToYuan(weekend),
         percent: Math.round((weekend / total) * 100),
@@ -712,6 +736,7 @@ function buildExtraAnomalies(
   if (aging.count > 0 && aging.oldestDays > OVERDUE_DAYS) {
     items.push({
       kind: 'reimbursement_overdue',
+      amountCents: aging.totalCents,
       text: t('anomaly.reimburse', {
         amount: centsToYuan(aging.totalCents),
         days: aging.oldestDays,
@@ -720,14 +745,22 @@ function buildExtraAnomalies(
   }
 
   // 4. 同一天买太多次
-  const perDay = new Map<string, number>()
+  const perDay = new Map<string, { count: number; total: number }>()
   for (const entry of scoped) {
     if (entry.flowType !== 'expense') continue
-    perDay.set(entry.date, (perDay.get(entry.date) ?? 0) + 1)
+    const stat = perDay.get(entry.date) ?? { count: 0, total: 0 }
+    stat.count += 1
+    stat.total += entry.amountCents
+    perDay.set(entry.date, stat)
   }
-  for (const [date, count] of perDay) {
-    if (count < BURST_DAY_COUNT) continue
-    items.push({ kind: 'same_day_burst', text: t('anomaly.burst', { date, n: count }) })
+  for (const [date, stat] of perDay) {
+    if (stat.count < BURST_DAY_COUNT) continue
+    items.push({
+      kind: 'same_day_burst',
+      date,
+      amountCents: stat.total,
+      text: t('anomaly.burst', { date, n: stat.count }),
+    })
     break
   }
 
@@ -750,6 +783,7 @@ function buildExtraAnomalies(
   ) {
     items.push({
       kind: 'small_frequent',
+      amountCents: smallTotal,
       text: t('anomaly.small', {
         n: smallCount,
         amount: centsToYuan(smallTotal),
@@ -779,6 +813,7 @@ function buildExtraAnomalies(
     if (paydayTotal >= SPIKE_MIN_CENTS && daily > 0 && paydayTotal >= daily * PAYDAY_MULTIPLE) {
       items.push({
         kind: 'payday_splurge',
+        amountCents: paydayTotal,
         text: t('anomaly.payday', {
           amount: centsToYuan(paydayTotal),
           ratio: (paydayTotal / daily).toFixed(1),

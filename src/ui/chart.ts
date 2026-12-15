@@ -2,10 +2,13 @@
  * 图表渲染：Chartist 2.4 的薄封装。
  *
  * 为什么封装而不是各处直接调：
- * 1. 三张图（横条 / 折线 / 环形）的轴距、截断、图例必须长得一样；
+ * 1. 几种图（横条 / 竖柱 / 折线 / 环形）的轴距、截断、图例必须长得一样；
  * 2. Chartist 会挂 ResizeObserver，视图重绘时必须显式 `destroy()`，
  *    否则每刷新一次就多一个观察器；
  * 3. 配色走 CSS 变量，明暗主题自动跟随，JS 里不出现任何色值。
+ *
+ * 标注层（环形中心数、药丸、均值参考线、末点高亮、脚注）都是纯 DOM 叠在画布上，
+ * 数字全部来自 `ChartPayload`（也就是账本摘要），不在这里算数。
  *
  * 这里只画。数据从 `core/chart` 来，模型碰不到。
  */
@@ -22,10 +25,14 @@ const MAX_LABEL_CHARS = 5
 /** 各形态的默认高度（px） */
 const DEFAULT_HEIGHT: Record<string, number> = {
   'bar-horizontal': 168,
+  'bar-vertical': 168,
   line: 176,
   // 和 CSS 里的 flex 宽度对齐，才是正圆
   donut: 168,
 }
+
+/** 折线的内边距：参考线 / 末点标注要用同一套数字算 y 坐标 */
+const LINE_PADDING = { top: 18, right: 14, bottom: 4, left: 0 } as const
 
 /** 只要 `destroy()`，不引 Chartist 的泛型 */
 interface ChartInstance {
@@ -47,7 +54,30 @@ function money(yuan: number): string {
   })
 }
 
-function draw(payload: ChartPayload, plot: HTMLElement): ChartInstance {
+/** 把最大值抬到一个好读的上限（1 / 2 / 5 × 10ⁿ），给折线留出顶部余量 */
+function niceHigh(value: number): number {
+  if (!(value > 0)) return 1
+  const padded = value * 1.05
+  const pow = 10 ** Math.floor(Math.log10(padded))
+  const normalized = padded / pow
+  const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10
+  return step * pow
+}
+
+function lineHigh(payload: ChartPayload): number {
+  const values = payload.series.flat()
+  const max = Math.max(...values, payload.reference?.value ?? 0, 0)
+  return niceHigh(max)
+}
+
+/** 值 → 画布内 y 百分比（0 = 顶，100 = 底）：只用于折线标注层定位 */
+function yPercent(value: number, high: number, height: number): number {
+  const plotHeight = height - LINE_PADDING.top - LINE_PADDING.bottom
+  const y = LINE_PADDING.top + (1 - value / high) * plotHeight
+  return (y / height) * 100
+}
+
+function draw(payload: ChartPayload, plot: HTMLElement, height: number): ChartInstance {
   if (payload.form === 'line') {
     return lineChart(
       plot,
@@ -55,7 +85,9 @@ function draw(payload: ChartPayload, plot: HTMLElement): ChartInstance {
       {
         showPoint: true,
         showArea: true,
-        chartPadding: { top: 18, right: 14, bottom: 4, left: 0 },
+        low: 0,
+        high: lineHigh(payload),
+        chartPadding: { ...LINE_PADDING },
         axisY: { offset: 40 },
       },
     )
@@ -67,10 +99,23 @@ function draw(payload: ChartPayload, plot: HTMLElement): ChartInstance {
       { labels: payload.labels, series: payload.series[0] ?? [] },
       {
         donut: true,
-        donutWidth: 30,
+        donutWidth: 26,
         // 环上不出字：1% 的退款扇区放不下标签，挤在一起谁也读不了。
         // 数字和图例由下面自己画。
         showLabel: false,
+      },
+    )
+  }
+
+  if (payload.form === 'bar-vertical') {
+    return barChart(
+      plot,
+      { labels: payload.labels, series: payload.series },
+      {
+        horizontalBars: false,
+        seriesBarDistance: 10,
+        chartPadding: { top: 14, right: 8, bottom: 0, left: 0 },
+        axisY: { offset: 40 },
       },
     )
   }
@@ -94,21 +139,51 @@ function draw(payload: ChartPayload, plot: HTMLElement): ChartInstance {
   )
 }
 
-/**
- * 图例。
- *
- * 折线不画：横轴已经是月份，再加一行图例只是重复。
- * 横条要画：轴上的标签被截断了，完整名字和金额得有个地方落。
- * 环形要画：环上没有字，不看图例等于没信息。
- */
-/**
- * 图例百分比：最大余数法凑成整 100。
- *
- * 各自 `Math.round` 时，95 + 1 + 5 = 101，同一张图上三块加起来超过整体，
- * 用户会以为金额算错了。实现放在 core 里，测试直接打它。
- */
+/** 图上的标注：环形中心、均值参考线、末点高亮 */
+function adorn(plot: HTMLElement, payload: ChartPayload, height: number): void {
+  if (payload.center !== undefined) {
+    const center = plot.createDiv({ cls: 'bz-chart-center' })
+    center.createEl('b', { text: money(payload.center.value) })
+    const sub = [payload.center.label, payload.center.unit].filter(
+      (part): part is string => part !== undefined && part !== '',
+    )
+    if (sub.length > 0) center.createSpan({ text: sub.join(' · ') })
+  }
+
+  if (payload.form === 'line') {
+    const high = lineHigh(payload)
+
+    if (payload.reference !== undefined) {
+      const ref = plot.createDiv({ cls: 'bz-chart-ref' })
+      ref.style.top = `${yPercent(payload.reference.value, high, height)}%`
+      ref.createSpan({ text: payload.reference.label })
+    }
+
+    if (payload.highlightLast === true) {
+      const points = plot.querySelectorAll('.ct-point')
+      const lastPoint = points[points.length - 1]
+      if (lastPoint !== undefined) lastPoint.classList.add('is-current')
+
+      const values = payload.series[0] ?? []
+      const last = values[values.length - 1]
+      if (last !== undefined) {
+        const tag = plot.createDiv({ cls: 'bz-chart-last' })
+        tag.style.top = `${yPercent(last, high, height)}%`
+        tag.setText(money(last))
+      }
+    }
+  }
+
+  if (payload.form === 'bar-vertical' && payload.highlightLast === true) {
+    const bars = plot.querySelectorAll('.ct-bar')
+    const lastBar = bars[bars.length - 1]
+    if (lastBar !== undefined) lastBar.classList.add('is-current')
+  }
+}
+
+/** 图例百分比：最大余数法凑成整 100（实现在 core，测试直接打它） */
 function renderLegend(wrap: HTMLElement, payload: ChartPayload): void {
-  if (payload.form === 'line') return
+  if (payload.form === 'line' || payload.form === 'bar-vertical') return
 
   const values = payload.series[0] ?? []
   const total = values.reduce((sum, value) => sum + Math.max(0, value), 0)
@@ -146,21 +221,26 @@ export function renderChart(
 ): () => void {
   const wrap = host.createDiv({ cls: 'bz-chart' })
   wrap.dataset.form = payload.form
+  if (payload.highlightLast === true) wrap.dataset.highlight = 'last'
 
   const head = wrap.createDiv({ cls: 'bz-chart-head' })
   head.createSpan({ cls: 'bz-chart-title', text: payload.title })
   head.createSpan({ cls: 'bz-chart-unit', text: payload.unit })
+  if (payload.pill !== undefined && payload.pill !== '') {
+    head.createSpan({ cls: 'bz-chart-pill', text: payload.pill })
+  }
 
   // 画布和图例包一层：环形图要左右并排（一个 188px 高的圆 + 三行图例
   // 上下摆起来能吃掉半屏），横条则保持上下
   const body = wrap.createDiv({ cls: 'bz-chart-body' })
 
   const plot = body.createDiv({ cls: 'bz-chart-plot' })
-  plot.style.height = `${options.height ?? DEFAULT_HEIGHT[payload.form] ?? 168}px`
+  const height = options.height ?? DEFAULT_HEIGHT[payload.form] ?? 168
+  plot.style.height = `${height}px`
 
   let instance: ChartInstance | null = null
   try {
-    instance = draw(payload, plot)
+    instance = draw(payload, plot, height)
   } catch {
     // 画不出来就留一块说明，别让整条消息跟着炸
     plot.addClass('is-error')
@@ -168,7 +248,11 @@ export function renderChart(
     return () => undefined
   }
 
+  adorn(plot, payload, height)
   renderLegend(body, payload)
+  if (payload.footnote !== undefined && payload.footnote !== '') {
+    wrap.createDiv({ cls: 'bz-chart-footnote', text: payload.footnote })
+  }
 
   return () => {
     try {

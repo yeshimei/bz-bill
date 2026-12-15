@@ -10,7 +10,7 @@
 
 import { buildChartPayload } from '../core/chart'
 import { summarizeEntries } from '../core/insight'
-import { analyzeDeep, type DeepInsight, type MerchantDepthItem } from '../core/insight/deep'
+import { analyzeDeep, type DeepInsight, type Forecast, type MerchantDepthItem } from '../core/insight/deep'
 import { detectSubscriptions } from '../core/insight/subscriptions'
 import type { SubscriptionCadence } from '../core/insight/subscriptions'
 import type { InsightRange, InsightSummary } from '../core/insight'
@@ -67,10 +67,6 @@ export function presetRange(preset: RangePreset, now = new Date()): InsightRange
     return { from: `${year}-01-01`, to: `${year}-12-31` }
   }
   return {}
-}
-
-function shareText(share: number): string {
-  return `${Math.round(share * 100)}%`
 }
 
 function cadenceLabel(cadence: SubscriptionCadence): string {
@@ -289,7 +285,10 @@ export class InsightPane extends Pane {
    */
   private renderTrend(page: HTMLElement, summary: InsightSummary): void {
     if (summary.months.length < 2) return
-    const payload = buildChartPayload({ kind: 'months', limit: 12 }, summary)
+    // 分析页的走势是竖柱（本月那根高亮 + 图下脚注）；AI 回答里的月度图仍是带均线的折线
+    const payload = buildChartPayload({ kind: 'months', limit: 12 }, summary, {
+      form: 'bar-vertical',
+    })
     if (payload === null) return
     this.disposeCharts.push(renderChart(page, payload))
   }
@@ -302,30 +301,15 @@ export class InsightPane extends Pane {
   }
 
   private renderCategories(page: HTMLElement, summary: InsightSummary): void {
-    const items = summary.categories.filter((item) => item.amountCents > 0).slice(0, 8)
-    const block = section(page, { title: t('insight.cat.title'), hint: t('insight.cat.hint') })
-
-    if (items.length === 0) {
+    const categoryNames: Record<string, string> = {}
+    for (const category of this.plugin.allCategories()) categoryNames[category.id] = category.name
+    const payload = buildChartPayload({ kind: 'categories', limit: 8 }, summary, { categoryNames })
+    if (payload === null) {
+      const block = section(page, { title: t('insight.cat.title'), hint: t('insight.cat.hint') })
       block.createDiv({ cls: 'bz-muted', text: t('insight.cat.empty') })
       return
     }
-
-    const max = items[0]?.amountCents ?? 1
-    for (const item of items) {
-      const row = block.createDiv({ cls: 'bz-bar-row' })
-      const head = row.createDiv({ cls: 'bz-bar-top' })
-      head.createDiv({
-        cls: 'bz-bar-name',
-        text: this.plugin.categoryById(item.categoryId)?.name ?? t('bills.month.other'),
-      })
-      head.createDiv({
-        cls: 'bz-bar-val',
-        text: `${formatCents(item.amountCents)} · ${shareText(item.share)}`,
-      })
-      const track = row.createDiv({ cls: 'bz-bar-track' })
-      const fill = track.createDiv({ cls: 'bz-bar-fill' })
-      fill.style.width = `${Math.max(2, Math.round((item.amountCents / max) * 100))}%`
-    }
+    this.disposeCharts.push(renderChart(page, payload))
   }
 
   private renderMerchants(page: HTMLElement, summary: InsightSummary): void {
@@ -340,6 +324,7 @@ export class InsightPane extends Pane {
       return
     }
 
+    const max = items[0]?.netCents ?? 1
     items.forEach((item, index) => {
       const row = block.createDiv({ cls: 'bz-merchant' })
       row.createDiv({ cls: 'bz-merchant-rank', text: String(index + 1).padStart(2, '0') })
@@ -349,6 +334,10 @@ export class InsightPane extends Pane {
         text: t('insight.merchant.count', { n: item.count }),
       })
       row.createDiv({ cls: 'bz-merchant-amount', text: formatCents(item.netCents) })
+      const bar = row.createDiv({ cls: 'bz-merchant-bar' })
+      const track = bar.createDiv({ cls: 'bz-bar-track' })
+      const fill = track.createDiv({ cls: 'bz-bar-fill' })
+      fill.style.width = `${Math.max(2, Math.round((item.netCents / max) * 100))}%`
     })
   }
 
@@ -419,7 +408,17 @@ export class InsightPane extends Pane {
     for (const anomaly of items) {
       const row = block.createDiv({ cls: 'bz-anomaly' })
       row.createDiv({ cls: 'bz-anomaly-icon', text: '!' })
-      row.createDiv({ cls: 'bz-anomaly-text', text: anomaly.text })
+      const body = row.createDiv({ cls: 'bz-anomaly-body' })
+      body.createDiv({ cls: 'bz-anomaly-text', text: anomaly.text })
+      if (anomaly.amountCents !== undefined || anomaly.date !== undefined) {
+        const tags = body.createDiv({ cls: 'bz-anomaly-tags' })
+        if (anomaly.amountCents !== undefined) {
+          tags.createSpan({ cls: 'bz-anomaly-tag is-amount', text: formatCents(anomaly.amountCents) })
+        }
+        if (anomaly.date !== undefined) {
+          tags.createSpan({ cls: 'bz-anomaly-tag is-date', text: anomaly.date })
+        }
+      }
     }
   }
 
@@ -482,12 +481,73 @@ export class InsightPane extends Pane {
       cls: 'bz-pro-scale',
       text: t('insight.forecast.elapsed', { elapsed: forecast.daysElapsed }),
     })
+    this.renderForecastChart(main, forecast)
 
     if (forecast.recentMedianCents !== undefined) {
       const side = wrap.createDiv({ cls: 'bz-pro-forecast-side' })
       side.createDiv({ cls: 'bz-pro-kicker', text: t('insight.forecast.median') })
       side.createDiv({ cls: 'bz-pro-side-num', text: formatCents(forecast.recentMedianCents) })
     }
+  }
+
+  /** 预测折线：已过日子的逐日累计实线 + 到月底的外推虚线（数据来自 forecast.dailyCents） */
+  private renderForecastChart(host: HTMLElement, forecast: Forecast): void {
+    const box = host.createDiv({ cls: 'bz-pro-forecast-chart' })
+    const NS = 'http://www.w3.org/2000/svg'
+    const W = 320
+    const H = 108
+    const pad = { top: 10, right: 10, bottom: 10, left: 10 }
+    const totalDays = Math.max(1, forecast.daysInMonth)
+    const elapsed = Math.max(1, forecast.daysElapsed)
+    const maxCents = Math.max(...forecast.dailyCents, forecast.projectedCents, 1)
+    const xOf = (day: number): number =>
+      totalDays <= 1
+        ? W / 2
+        : pad.left + ((day - 1) / (totalDays - 1)) * (W - pad.left - pad.right)
+    const yOf = (cents: number): number =>
+      pad.top + (1 - cents / maxCents) * (H - pad.top - pad.bottom)
+
+    const svg = document.createElementNS(NS, 'svg')
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
+    svg.setAttribute('role', 'img')
+    svg.setAttribute(
+      'aria-label',
+      t('insight.forecast.chartLabel', { projected: formatCents(forecast.projectedCents) }),
+    )
+
+    const base = document.createElementNS(NS, 'line')
+    base.setAttribute('x1', String(pad.left))
+    base.setAttribute('x2', String(W - pad.right))
+    base.setAttribute('y1', String(H - pad.bottom))
+    base.setAttribute('y2', String(H - pad.bottom))
+    base.setAttribute('class', 'is-base')
+    svg.appendChild(base)
+
+    const actualPoints = forecast.dailyCents
+      .map((cents, index) => `${xOf(index + 1).toFixed(1)},${yOf(cents).toFixed(1)}`)
+      .join(' ')
+    const actual = document.createElementNS(NS, 'polyline')
+    actual.setAttribute('points', actualPoints)
+    actual.setAttribute('class', 'is-actual')
+    svg.appendChild(actual)
+
+    const lastCents = forecast.dailyCents[forecast.dailyCents.length - 1] ?? forecast.spentCents
+    const projected = document.createElementNS(NS, 'line')
+    projected.setAttribute('x1', xOf(Math.min(elapsed, totalDays)).toFixed(1))
+    projected.setAttribute('y1', yOf(lastCents).toFixed(1))
+    projected.setAttribute('x2', xOf(totalDays).toFixed(1))
+    projected.setAttribute('y2', yOf(forecast.projectedCents).toFixed(1))
+    projected.setAttribute('class', 'is-projected')
+    svg.appendChild(projected)
+
+    const endDot = document.createElementNS(NS, 'circle')
+    endDot.setAttribute('cx', xOf(totalDays).toFixed(1))
+    endDot.setAttribute('cy', yOf(forecast.projectedCents).toFixed(1))
+    endDot.setAttribute('r', '3')
+    endDot.setAttribute('class', 'is-projected-dot')
+    svg.appendChild(endDot)
+
+    box.appendChild(svg)
   }
 
   /** 两列网格：前两行成对，商户深度通栏，最后一行再成对 */
@@ -765,7 +825,10 @@ export class InsightPane extends Pane {
       const track = row.createDiv({ cls: 'bz-pro-aging-track' })
       const bar = track.createDiv({ cls: `bz-pro-aging-bar is-${bucket.key}` })
       bar.style.width = `${Math.max(0, Math.round((bucket.cents / max) * 100))}%`
-      row.createDiv({ cls: 'bz-pro-aging-val', text: formatCents(bucket.cents) })
+      row.createDiv({
+        cls: 'bz-pro-aging-val',
+        text: t('insight.aging.bucketValue', { n: bucket.count, amount: formatCents(bucket.cents) }),
+      })
     }
 
     body.createDiv({

@@ -1981,6 +1981,46 @@ button.bz-refund-picker-item {
   font-variant-numeric: tabular-nums;
 }
 
+/* 商户占比横条：挂在商户名下面一行，和金额列对齐到行尾 */
+.bz-merchant-bar {
+  grid-column: 2 / -1;
+  margin-top: -5px;
+}
+
+.bz-merchant-bar .bz-bar-track {
+  height: 5px;
+}
+
+.bz-anomaly-body {
+  min-width: 0;
+}
+
+.bz-anomaly-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.bz-anomaly-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--bz-line, var(--background-modifier-border));
+  background: var(--bz-surface);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--bz-muted, var(--text-muted));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bz-anomaly-tag.is-amount {
+  color: var(--bz-ink, var(--text-normal));
+  font-weight: 600;
+}
+
 .bz-anomaly {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr);
@@ -4551,6 +4591,92 @@ button.bz-year-month-enter {
   color: var(--bz-faint, var(--text-faint));
 }
 
+/* 标题右侧的小药丸：笔数 / 前 N 家占比，只做标注不加戏 */
+.bz-chart-pill {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--bz-line, var(--background-modifier-border));
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--bz-muted, var(--text-muted));
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 环形中心：合计 + 标签，纯 DOM 叠在画布正中 */
+.bz-chart-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 96px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.bz-chart-center b {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--bz-ink, var(--text-normal));
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-chart-center span {
+  font-size: 10px;
+  color: var(--bz-faint, var(--text-faint));
+}
+
+/* 折线标注层：均值参考线 + 末点数值 */
+.bz-chart-ref {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--bz-line-soft, var(--background-modifier-border));
+  pointer-events: none;
+}
+
+.bz-chart-ref span {
+  position: absolute;
+  right: 0;
+  top: -15px;
+  font-size: 10px;
+  color: var(--bz-muted, var(--text-muted));
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-chart-last {
+  position: absolute;
+  right: 4px;
+  transform: translateY(-145%);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--bz-accent-deep, var(--bz-chart-a));
+  background: var(--bz-surface, var(--background-primary));
+  border: 1px solid var(--bz-line, var(--background-modifier-border));
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.bz-chart-footnote {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--bz-muted, var(--text-muted));
+  font-variant-numeric: tabular-nums;
+}
+
 .bz-chart-plot {
   position: relative;
   width: 100%;
@@ -4580,6 +4706,11 @@ button.bz-year-month-enter {
   stroke-width: 7px;
 }
 
+.bz-chart[data-form='line'] .ct-point.is-current {
+  stroke-width: 10px;
+  stroke: var(--bz-accent-deep, var(--bz-chart-a));
+}
+
 .bz-chart[data-form='line'] .ct-area {
   fill-opacity: 0.14;
   stroke: none;
@@ -4588,6 +4719,19 @@ button.bz-year-month-enter {
 /* 横条：方头，读起来像纸上的刻度条而不是胶囊 */
 .bz-chart[data-form='bar-horizontal'] .ct-bar {
   stroke-linecap: butt;
+}
+
+/* 竖柱（月度走势）：本月那根实色，其余压淡 */
+.bz-chart[data-form='bar-vertical'] .ct-bar {
+  stroke-linecap: butt;
+}
+
+.bz-chart[data-form='bar-vertical'][data-highlight='last'] .ct-bar {
+  opacity: 0.38;
+}
+
+.bz-chart[data-form='bar-vertical'][data-highlight='last'] .ct-bar.is-current {
+  opacity: 1;
 }
 
 /* 环形：环宽由变量给，别写死在 stroke-width 上 */
@@ -10518,6 +10662,43 @@ button.bz-year-month-enter {
 
 .bz-pro-forecast-main {
   padding: 18px 20px;
+}
+
+.bz-pro-forecast-chart {
+  margin-top: 10px;
+}
+
+.bz-pro-forecast-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.bz-pro-forecast-chart .is-base {
+  stroke: var(--bz-line);
+  stroke-width: 1;
+}
+
+.bz-pro-forecast-chart .is-actual {
+  fill: none;
+  stroke: var(--bz-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bz-pro-forecast-chart .is-projected {
+  fill: none;
+  stroke: var(--bz-accent);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 4;
+  stroke-linecap: round;
+  opacity: 0.75;
+}
+
+.bz-pro-forecast-chart .is-projected-dot {
+  fill: var(--bz-accent);
 }
 
 .bz-pro-forecast-side {

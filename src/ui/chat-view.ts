@@ -46,11 +46,12 @@ async function copyText(text: string): Promise<void> {
 }
 
 /** 存文案 key，用时再取：模块级 t() 会把初始语言固化，切英文后仍是中文 */
-const SUGGESTION_KEYS: MsgKey[] = [
-  'chat.suggest.spend',
-  'chat.suggest.subs',
-  'chat.suggest.compare',
-  'chat.suggest.review',
+const SUGGESTION_CHIPS: { key: MsgKey; recap?: boolean }[] = [
+  { key: 'chat.suggest.recap', recap: true },
+  { key: 'chat.suggest.spend' },
+  { key: 'chat.suggest.subs' },
+  { key: 'chat.suggest.compare' },
+  { key: 'chat.suggest.review' },
 ]
 
 /** 历史浮层的分组：不按自然周，按「离现在多久」分，跨周也不会出现空组 */
@@ -538,14 +539,14 @@ export class ChatPane extends Pane {
     })
 
     const chips = box.createDiv({ cls: 'bz-chat-hello-chips' })
-    for (const key of SUGGESTION_KEYS) {
-      const question = t(key)
+    for (const entry of SUGGESTION_CHIPS) {
+      const question = t(entry.key)
       const chip = chips.createEl('button', { cls: 'bz-chip', text: question })
       chip.type = 'button'
       chip.addEventListener('click', () => {
         if (this.inputEl === null) return
         this.inputEl.value = question
-        void this.send(question)
+        void this.send(question, entry.recap === true)
       })
     }
 
@@ -695,7 +696,7 @@ export class ChatPane extends Pane {
   // 发送 / 流式
   // ============================================================
 
-  private async send(question: string): Promise<void> {
+  private async send(question: string, recap = false): Promise<void> {
     const log = this.logEl
     if (log === null || this.current === null || this.busy || this.run !== null) return
 
@@ -710,7 +711,11 @@ export class ChatPane extends Pane {
     const placeholder: ChatMessageRecord = { role: 'assistant', content: '', at: nowIso() }
     this.current.messages.push(placeholder)
     this.streamEl = this.appendMessage(log, placeholder, true)
-    this.streamEl.setText('')
+    // 首字到达前先告诉用户本地在算什么；paintStream 收到第一个字后会覆盖它
+    const entryCount = this.summary?.entryCount ?? 0
+    this.streamEl.setText(
+      entryCount > 0 ? t('chat.thinking', { n: entryCount }) : t('chat.thinkingEmpty'),
+    )
 
     this.current.title = sessionTitle(this.current.messages)
     this.current.updatedAt = nowIso()
@@ -729,7 +734,13 @@ export class ChatPane extends Pane {
     const run = new ChatRun({
       // 信号在创建通道时绑定，core/insight 的 askLedger 不需要知道取消这回事
       request: async (signal, onDelta) => {
-        const result = await this.plugin.askLedgerAi(question, history, onDelta, signal)
+        const result = await this.plugin.askLedgerAi(
+          question,
+          history,
+          onDelta,
+          signal,
+          recap ? { recap: true } : undefined,
+        )
         // 摘要跟着回答一起回来：图上的数字用它，不必再扫一遍账本
         this.summary = result.summary
         return { answer: result.answer }

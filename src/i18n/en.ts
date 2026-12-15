@@ -685,6 +685,7 @@ export const EN: Record<MsgKey, string> = {
   'insight.forecast.remaining': '{days} days left, about {perDay} a day.',
   'insight.forecast.median': 'Median of the last three full months',
   'insight.forecast.elapsed': '{elapsed} days in',
+  'insight.forecast.chartLabel': 'Daily running total this month with month-end projection of {projected}',
 
   'insight.structure.title': 'Amount structure',
   'insight.structure.hint': '{n} expenses',
@@ -732,6 +733,7 @@ export const EN: Record<MsgKey, string> = {
   'insight.aging.month': '8 – 30 days',
   'insight.aging.older': 'Over 30 days',
   'insight.aging.oldest': 'Oldest is {days} days',
+  'insight.aging.bucketValue': '{n} entries · {amount}',
   'insight.aging.empty': 'Nothing waiting to be reimbursed',
 
   'insight.heat.title': 'A year of spending density',
@@ -774,6 +776,9 @@ export const EN: Record<MsgKey, string> = {
   'chat.suggest.subs': 'Which subscriptions or fixed costs could I cut?',
   'chat.suggest.compare': 'Which category rose the most versus last month?',
   'chat.suggest.review': 'Which few entries deserve a second look?',
+  'chat.suggest.recap': 'Review this month for me',
+  'chat.thinking': 'Reading {n} entries · tallying categories and merchants…',
+  'chat.thinkingEmpty': 'Reading the ledger…',
   'insight.ask.anomaly': 'Are any of these unusual entries worth a look?',
 
   // ── add entry ───────────────────────────────────────────
@@ -1583,6 +1588,12 @@ export const EN: Record<MsgKey, string> = {
   'chart.unit': '{cur}',
   'chart.month': '{n}',
   'chart.crossMonth': '{year}-{month}',
+  'chart.center.net': 'Net spend',
+  'chart.pill.entries': '{n} entries',
+  'chart.pill.merchants': 'Top {n} = {pct}%',
+  'chart.reference.avg': 'Avg {amount}',
+  'chart.footnote.mom': '{pct} vs last month',
+  'chart.footnote.avg': '{pct} vs avg',
 
   // ── anomalies (the numbers are computed by deterministic code) ──
   'anomaly.large': '"{merchant}" on {date} came to {amount} — about {times}x a usual single purchase',

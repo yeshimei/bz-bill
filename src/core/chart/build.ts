@@ -16,6 +16,8 @@ import type { ChartForm, ChartKind, ChartPayload, ChartSpec } from './types'
 export interface BuildChartOptions {
   /** 分类 id → 中文名。缺了就用 id，不吞数据 */
   categoryNames?: Record<string, string>
+  /** 个别调用点（分析页）指定形状；不在该图种允许集合里就按默认形状走 */
+  form?: ChartForm
 }
 
 /** 各图种的默认条数 */
@@ -26,12 +28,20 @@ const DEFAULT_LIMIT: Record<ChartKind, number> = {
   flow: 3,
 }
 
-/** 图种 → 形状。模型不能改这个映射 */
+/** 图种 → 默认形状。模型不能改这个映射，调用点只能从允许集合里挑 */
 const FORM: Record<ChartKind, ChartForm> = {
-  categories: 'bar-horizontal',
+  categories: 'donut',
   merchants: 'bar-horizontal',
   months: 'line',
-  flow: 'donut',
+  flow: 'bar-horizontal',
+}
+
+/** 每个图种允许被调用点指定的形状 */
+const ALLOWED_FORMS: Record<ChartKind, ChartForm[]> = {
+  categories: ['donut', 'bar-horizontal'],
+  merchants: ['bar-horizontal'],
+  months: ['line', 'bar-vertical'],
+  flow: ['bar-horizontal', 'donut'],
 }
 
 const TITLE_KEYS: Record<ChartKind, MsgKey> = {
@@ -51,14 +61,31 @@ function toYuan(cents: number): number {
   return Math.round(cents) / 100
 }
 
+/** 千分位整数：3,000 */
+function intText(value: number): string {
+  return Math.round(value).toLocaleString('en-US')
+}
+
+/** 带正负号的百分比：+12.4% */
+function signedPct(ratio: number): string {
+  const pct = ratio * 100
+  return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`
+}
+
 function limitOf(spec: ChartSpec): number {
   return spec.limit ?? DEFAULT_LIMIT[spec.kind]
+}
+
+function formOf(kind: ChartKind, override: ChartForm | undefined): ChartForm {
+  if (override !== undefined && ALLOWED_FORMS[kind].includes(override)) return override
+  return FORM[kind]
 }
 
 function buildCategories(
   spec: ChartSpec,
   summary: InsightSummary,
   names: Record<string, string> | undefined,
+  form: ChartForm,
 ): ChartPayload | null {
   const items = summary.categories
     .filter((item) => item.amountCents > 0)
@@ -67,20 +94,27 @@ function buildCategories(
 
   if (items.length === 0) return null
 
+  // 中心合计与笔数只算「画出来的那几块」，不拿全账本总数冒充
+  const plottedCents = items.reduce((sum, item) => sum + item.amountCents, 0)
+  const plottedCount = items.reduce((sum, item) => sum + item.count, 0)
+  const unit = unitText()
+
   return {
     kind: 'categories',
-    form: FORM.categories,
+    form,
     title: spec.title ?? t(TITLE_KEYS.categories),
     labels: items.map((item) => names?.[item.categoryId] ?? item.categoryId),
     series: [items.map((item) => toYuan(item.amountCents))],
-    unit: unitText(),
+    unit,
+    pill: t('chart.pill.entries', { n: plottedCount }),
+    center: { value: toYuan(plottedCents), label: t('chart.center.net'), unit },
   }
 }
 
 /**
  * 月份标签。
  *
- * 同一年里只写「3月」——横轴上「2026-03」太长了，五个点就挤爆；
+ * 同一年里只写「3月」——横轴上「2026-03」太长了，五个点就挤爆。
  * 跨年才补上年份，否则两个「3月」并排，用户根本分不清哪年是哪年。
  */
 function monthLabels(months: { month: string }[]): string[] {
@@ -95,22 +129,48 @@ function monthLabels(months: { month: string }[]): string[] {
   })
 }
 
-function buildMonths(spec: ChartSpec, summary: InsightSummary): ChartPayload | null {
+function buildMonths(
+  spec: ChartSpec,
+  summary: InsightSummary,
+  form: ChartForm,
+): ChartPayload | null {
   const items = summary.months.slice(-limitOf(spec))
   // design §22：少于 2 个月不出图——单点折线比没有图更误导，看不出走势
   if (items.length < 2) return null
 
-  return {
+  const avgCents = Math.round(items.reduce((sum, item) => sum + item.netCents, 0) / items.length)
+
+  const footnoteParts: string[] = []
+  if (summary.momRatio !== undefined) {
+    footnoteParts.push(t('chart.footnote.mom', { pct: signedPct(summary.momRatio) }))
+  }
+  if (summary.currentMonth !== undefined && avgCents > 0) {
+    const ratio = (summary.currentMonth.netCents - avgCents) / avgCents
+    footnoteParts.push(t('chart.footnote.avg', { pct: signedPct(ratio) }))
+  }
+
+  const payload: ChartPayload = {
     kind: 'months',
-    form: FORM.months,
+    form,
     title: spec.title ?? t(TITLE_KEYS.months),
     labels: monthLabels(items),
     series: [items.map((item) => toYuan(item.netCents))],
     unit: unitText(),
+    reference: {
+      value: toYuan(avgCents),
+      label: t('chart.reference.avg', { amount: intText(toYuan(avgCents)) }),
+    },
+    highlightLast: true,
   }
+  if (footnoteParts.length > 0) payload.footnote = footnoteParts.join(' · ')
+  return payload
 }
 
-function buildMerchants(spec: ChartSpec, summary: InsightSummary): ChartPayload | null {
+function buildMerchants(
+  spec: ChartSpec,
+  summary: InsightSummary,
+  form: ChartForm,
+): ChartPayload | null {
   const items = summary.merchants
     .filter((item) => item.netCents > 0)
     .sort((a, b) => b.netCents - a.netCents)
@@ -118,17 +178,29 @@ function buildMerchants(spec: ChartSpec, summary: InsightSummary): ChartPayload 
 
   if (items.length === 0) return null
 
-  return {
+  const payload: ChartPayload = {
     kind: 'merchants',
-    form: FORM.merchants,
+    form,
     title: spec.title ?? t(TITLE_KEYS.merchants),
     labels: items.map((item) => (item.merchant.trim() === '' ? t('exp.report.noParty') : item.merchant)),
     series: [items.map((item) => toYuan(item.netCents))],
     unit: unitText(),
   }
+
+  // 前 N 家占净支出多少：和摘要同一口径，没有净支出就不写
+  if (summary.netExpenseCents > 0) {
+    const topCents = items.reduce((sum, item) => sum + item.netCents, 0)
+    const pct = (Math.round((topCents / summary.netExpenseCents) * 1000) / 10).toFixed(1)
+    payload.pill = t('chart.pill.merchants', { n: items.length, pct })
+  }
+  return payload
 }
 
-function buildFlow(spec: ChartSpec, summary: InsightSummary): ChartPayload | null {
+function buildFlow(
+  spec: ChartSpec,
+  summary: InsightSummary,
+  form: ChartForm,
+): ChartPayload | null {
   const parts = [
     { label: t('flow.expense'), cents: summary.expenseCents },
     { label: t('flow.income'), cents: summary.incomeCents },
@@ -139,7 +211,7 @@ function buildFlow(spec: ChartSpec, summary: InsightSummary): ChartPayload | nul
 
   return {
     kind: 'flow',
-    form: FORM.flow,
+    form,
     title: spec.title ?? t(TITLE_KEYS.flow),
     labels: parts.map((part) => part.label),
     series: [parts.map((part) => toYuan(part.cents))],
@@ -158,15 +230,16 @@ export function buildChartPayload(
   summary: InsightSummary,
   options: BuildChartOptions = {},
 ): ChartPayload | null {
+  const form = formOf(spec.kind, options.form)
   switch (spec.kind) {
     case 'categories':
-      return buildCategories(spec, summary, options.categoryNames)
+      return buildCategories(spec, summary, options.categoryNames, form)
     case 'months':
-      return buildMonths(spec, summary)
+      return buildMonths(spec, summary, form)
     case 'merchants':
-      return buildMerchants(spec, summary)
+      return buildMerchants(spec, summary, form)
     case 'flow':
-      return buildFlow(spec, summary)
+      return buildFlow(spec, summary, form)
     default:
       return null
   }
