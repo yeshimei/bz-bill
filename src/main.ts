@@ -530,7 +530,10 @@ export default class BzBillPlugin extends Plugin {
   async loadCustomCategories(): Promise<void> {
     try {
       const stored = await this.repo.listCategories()
-      this.customCategories = stored.filter((category) => !category.builtin && !category.hidden)
+      // 停用（hidden）的自定义分类也留在 allCategories 里：历史账目还要靠它
+      // 显示分类名，设置页也要列出它们好重新启用；可选中的地方各自按
+      // hidden 过滤（见 entry-modal / bill-detail-modal / bills-view / review-view）。
+      this.customCategories = stored.filter((category) => !category.builtin)
     } catch {
       this.customCategories = []
     }
@@ -1320,7 +1323,8 @@ export default class BzBillPlugin extends Plugin {
       const outcome = await aiClassifyTxns(pool, {
         port,
         model,
-        categories: this.allCategories(),
+        // 停用的分类不给 AI 选：它不该被「建议」进已停用的分类里
+        categories: this.allCategories().filter((category) => !category.hidden),
         cache,
         ...(onProgress === undefined ? {} : { onProgress }),
       })
@@ -1331,8 +1335,8 @@ export default class BzBillPlugin extends Plugin {
       const applied = applySuggestions(result.txns, result.decisions, outcome.suggestions, {
         mode: scope === 'all' ? 'review' : 'unknown',
         // 分类树要带自定义分类：菜单按 allCategories() 生成，落地却只认内置的话，
-        // 用户自建的分类会被当成「模型编造」丢掉
-        categories: this.allCategories(),
+        // 用户自建的分类会被当成「模型编造」丢掉；停用的不可选
+        categories: this.allCategories().filter((category) => !category.hidden),
       })
       result.txns = applied.txns
       result.decisions = applied.decisions

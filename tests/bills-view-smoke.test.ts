@@ -47,6 +47,7 @@ vi.mock('obsidian', () => {
 
 import type { Category, Entry } from '../src/core/model/types';
 import { BillsPane } from '../src/ui/bills-view';
+import { normalizeSettings } from '../src/ui/settings-schema';
 
 const categories: Category[] = [
   { id: 'food', name: '餐饮', kind: 'expense', parentId: undefined, order: 1, builtin: false, hidden: false },
@@ -96,7 +97,7 @@ function richEntries(): Entry[] {
 function harness(entries: Entry[], dropped: unknown[] = []) {
   const plugin = {
     manifest: { version: '1.2.3' },
-    settings: { defaultExportFormat: 'csv', language: 'zh' },
+    settings: normalizeSettings({ defaultExportFormat: 'csv' }),
     app: { vault: { adapter: {} } },
     repo: {
       listEntries: vi.fn(async () => entries),
@@ -105,6 +106,7 @@ function harness(entries: Entry[], dropped: unknown[] = []) {
       listAccounts: vi.fn(async () => accounts),
       updateEntries: vi.fn(async () => undefined),
       updateEntry: vi.fn(async () => undefined),
+      putAccount: vi.fn(async () => undefined),
     },
     allCategories: vi.fn(() => categories),
     categoryById: vi.fn((id: string) => categories.find((c) => c.id === id)),
@@ -201,6 +203,45 @@ describe('BillsPane 渲染冒烟', () => {
     view.dim = 'day';
     await view.render();
     clickAll(h.root);
+  });
+
+  it('批量修改：换成「批量修改」入口，可批量改付款方式并按来源重算账户', async () => {
+    const h = harness(richEntries());
+    await h.pane.onOpen();
+    const enter = Array.from(h.root.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent === '批量修改',
+    );
+    expect(enter).toBeTruthy();
+    enter!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const checkbox = h.root.querySelector<HTMLInputElement>('.bz-batch-check');
+    expect(checkbox).toBeTruthy();
+    checkbox!.checked = true;
+    checkbox!.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const select = h.root.querySelector<HTMLSelectElement>('.bz-batch-pm');
+    expect(select).toBeTruthy();
+    expect(Array.from(select!.options).map((option) => option.textContent)).toContain('支付宝');
+    select!.value = '支付宝';
+
+    const apply = Array.from(h.root.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent === '应用到选中',
+    );
+    expect(apply).toBeTruthy();
+    apply!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const calls = (h.plugin.repo.updateEntries as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls.length).toBeGreaterThan(0);
+    const patches = calls[0]?.[0] as { id: string; patch: Record<string, unknown> }[];
+    expect(patches[0]?.patch.payMethod).toBe('支付宝');
+    expect(patches[0]?.patch.fromAccountId).toBe('acct_alipay_wallet');
+    expect(patches[0]?.patch.accountOrigin).toBe('rule');
+    expect(h.plugin.repo.putAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'acct_alipay_wallet' }),
+    );
   });
 });
 

@@ -158,21 +158,21 @@ describe('toMarkdown：按月分文件', () => {
     expect([...files.keys()]).toEqual(['账单/2026-03.md', '账单/2026-04.md'])
   })
 
-  it('每行一列数据，列顺序固定：日期 | 金额 | 分类 | 商户 | 账户 | 来源 | 备注', () => {
+  it('每行一列数据，列顺序固定：日期 | 金额 | 分类 | 商户 | 账户 | 付款方式 | 来源 | 备注', () => {
     const rows = tableRows(fileAt(files, '账单/2026-03.md'))
-    expect(rows[0]).toEqual(['日期', '金额', '分类', '商户', '账户', '来源', '备注'])
-    expect(rows[1]).toEqual(['---', '---', '---', '---', '---', '---', '---'])
+    expect(rows[0]).toEqual(['日期', '金额', '分类', '商户', '账户', '付款方式', '来源', '备注'])
+    expect(rows[1]).toEqual(['---', '---', '---', '---', '---', '---', '---', '---'])
   })
 
   it('金额带符号，refund 后加（退款），transfer 后加（转账）', () => {
     expect(rowsOf(fileAt(files, '账单/2026-03.md'))).toEqual([
-      ['2026-03-01', '-128.00', '餐饮', '麦当劳', '支付宝余额', '支付宝', '午餐'],
-      ['2026-03-05', '+100.00', '工资', '某公司', '招商银行', '微信', ''],
-      ['2026-03-20', '+20.00', '餐饮（退款）', '麦当劳', '支付宝余额', '支付宝', '退款'],
+      ['2026-03-01', '-128.00', '餐饮', '麦当劳', '支付宝余额', '', '支付宝', '午餐'],
+      ['2026-03-05', '+100.00', '工资', '某公司', '招商银行', '', '微信', ''],
+      ['2026-03-20', '+20.00', '餐饮（退款）', '麦当劳', '支付宝余额', '', '支付宝', '退款'],
     ])
 
     expect(rowsOf(fileAt(files, '账单/2026-04.md'))).toEqual([
-      ['2026-04-02', '50.00', '转账', '自我转账', '支付宝余额', '支付宝（转账）', ''],
+      ['2026-04-02', '50.00', '转账', '自我转账', '支付宝余额', '', '支付宝（转账）', ''],
     ])
   })
 
@@ -230,7 +230,7 @@ describe('toMarkdown：单文件', () => {
 // ============================================================
 
 describe('toMarkdown：Dataview 可识别', () => {
-  it('每行都能解析回固定 7 列，表头固定', () => {
+  it('每行都能解析回固定 8 列，表头固定', () => {
     const content = fileAt(
       toMarkdown(allEntries, { monthFiles: true, categoryNameMap, accountNameMap }),
       '账单/2026-03.md',
@@ -239,9 +239,9 @@ describe('toMarkdown：Dataview 可识别', () => {
 
     expect(rows.length).toBe(5)
     for (const row of rows) {
-      expect(row).toHaveLength(7)
+      expect(row).toHaveLength(8)
     }
-    expect(rows[0]).toEqual(['日期', '金额', '分类', '商户', '账户', '来源', '备注'])
+    expect(rows[0]).toEqual(['日期', '金额', '分类', '商户', '账户', '付款方式', '来源', '备注'])
   })
 
   it('单元格里的竖线和换行会转义，不会把表格拆坏', () => {
@@ -329,7 +329,7 @@ describe('toCsv', () => {
   it('以 UTF-8 BOM 开头，表头列顺序固定', () => {
     const csv = toCsv(allEntries, { categoryNameMap, accountNameMap })
     expect(csv.startsWith('\uFEFF')).toBe(true)
-    expect(csv.slice(1).split('\n')[0]).toBe('日期,金额,收支,分类,商户,账户,来源,备注')
+    expect(csv.slice(1).split('\n')[0]).toBe('日期,金额,收支,分类,商户,账户,付款方式,来源,备注')
   })
 
   it('金额与收支列正确（支出为负、收入/退款为正、转账不带符号）', () => {
@@ -338,10 +338,10 @@ describe('toCsv', () => {
       { categoryNameMap, accountNameMap },
     )
     const lines = csv.slice(1).split('\n').filter((line) => line !== '')
-    expect(lines[1]).toBe('2026-03-01,-128.00,支出,餐饮,麦当劳,支付宝余额,支付宝,午餐')
-    expect(lines[2]).toBe('2026-03-05,+100.00,收入,工资,某公司,招商银行,微信,')
-    expect(lines[3]).toBe('2026-03-20,+20.00,退款,餐饮,麦当劳,支付宝余额,支付宝,退款')
-    expect(lines[4]).toBe('2026-04-02,50.00,转账,转账,自我转账,支付宝余额,支付宝,')
+    expect(lines[1]).toBe('2026-03-01,-128.00,支出,餐饮,麦当劳,支付宝余额,,支付宝,午餐')
+    expect(lines[2]).toBe('2026-03-05,+100.00,收入,工资,某公司,招商银行,,微信,')
+    expect(lines[3]).toBe('2026-03-20,+20.00,退款,餐饮,麦当劳,支付宝余额,,支付宝,退款')
+    expect(lines[4]).toBe('2026-04-02,50.00,转账,转账,自我转账,支付宝余额,,支付宝,')
   })
 
   it('含逗号/引号/换行的字段用双引号包裹，内部引号翻倍', () => {
@@ -374,7 +374,7 @@ describe('toCsv', () => {
     })
 
     const lines = csv.slice(1).split('\n').filter((line) => line !== '')
-    expect(lines[1]).toBe('2026-03-01,-128.00,支出,餐饮,麦当劳,未识别,支付宝,午餐')
+    expect(lines[1]).toBe('2026-03-01,-128.00,支出,餐饮,麦当劳,未识别,,支付宝,午餐')
     expect(csv).not.toContain('external')
   })
 })
@@ -383,13 +383,45 @@ describe('toCsv', () => {
 // 空输入
 // ============================================================
 
+describe('付款方式列', () => {
+  it('CSV 与 Markdown 都输出 entry.payMethod', () => {
+    const withPay = entry({ id: 'entry_pay', payMethod: '微信' })
+
+    const csv = toCsv([withPay], { categoryNameMap, accountNameMap })
+    expect(csv.slice(1).split('\n')[1]).toBe(
+      '2026-03-01,-128.00,支出,餐饮,麦当劳,支付宝余额,微信,支付宝,午餐',
+    )
+
+    const markdown = fileAt(
+      toMarkdown([withPay], { monthFiles: false, categoryNameMap, accountNameMap }),
+      '账单.md',
+    )
+    expect(rowsOf(markdown)[0]).toEqual([
+      '2026-03-01',
+      '-128.00',
+      '餐饮',
+      '麦当劳',
+      '支付宝余额',
+      '微信',
+      '支付宝',
+      '午餐',
+    ])
+  })
+
+  it('带逗号的付款方式在 CSV 里照常转义', () => {
+    const withPay = entry({ id: 'entry_pay2', payMethod: 'A,B' })
+    const csv = toCsv([withPay], { categoryNameMap, accountNameMap })
+    expect(csv).toContain('"A,B"')
+  })
+})
+
 describe('空数组输入', () => {
   it('Markdown 单文件仍产出表头与小计零值', () => {
     const files = toMarkdown([], { monthFiles: false })
     expect([...files.keys()]).toEqual(['账单.md'])
 
     const content = fileAt(files, '账单.md')
-    expect(tableRows(content)[0]).toEqual(['日期', '金额', '分类', '商户', '账户', '来源', '备注'])
+    expect(tableRows(content)[0]).toEqual(['日期', '金额', '分类', '商户', '账户', '付款方式', '来源', '备注'])
     expect(subtotalOf(content, '净支出')).toBe('0.00')
   })
 
@@ -402,7 +434,7 @@ describe('空数组输入', () => {
   })
 
   it('CSV 只有 BOM 和表头', () => {
-    expect(toCsv([])).toBe('\uFEFF日期,金额,收支,分类,商户,账户,来源,备注\n')
+    expect(toCsv([])).toBe('\uFEFF日期,金额,收支,分类,商户,账户,付款方式,来源,备注\n')
   })
 })
 

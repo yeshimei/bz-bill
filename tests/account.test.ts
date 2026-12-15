@@ -22,6 +22,23 @@ describe('resolveAccount', () => {
     expect(account.tail4).toBe('1234')
   })
 
+  it('支付宝 / 微信 / 微信支付归到对应的钱包账户', () => {
+    const alipay = resolveAccount('支付宝', 'manual')
+    expect(alipay.id).toBe('acct_alipay_wallet')
+    expect(alipay.kind).toBe('wallet')
+    expect(alipay.name).toBe('支付宝余额')
+
+    expect(resolveAccount('微信', 'manual').id).toBe('acct_wechat_wallet')
+    expect(resolveAccount('微信支付', 'manual').id).toBe('acct_wechat_wallet')
+    expect(resolveAccount('微信支付', 'manual').kind).toBe('wallet')
+  })
+
+  it('更具体的规则优先：「支付宝花呗」仍归花呗，「微信零钱通」仍归零钱通', () => {
+    expect(resolveAccount('支付宝花呗', 'manual').id).toBe('acct_credit_huabei')
+    expect(resolveAccount('微信零钱通', 'manual').id).toBe('acct_wechat_lingqiantong')
+    expect(resolveAccount('支付宝余额宝', 'manual').id).toBe('acct_alipay_yuebao')
+  })
+
   it('现金单独一类', () => {
     expect(resolveAccount('现金', 'manual').kind).toBe('cash')
   })

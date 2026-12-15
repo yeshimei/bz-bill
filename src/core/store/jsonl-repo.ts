@@ -1192,4 +1192,17 @@ export class JsonlRepo implements Repo {
       cats.map((category) => toJsonLine(category)).join(''),
     )
   }
+
+  async deleteCategories(ids: string[]): Promise<void> {
+    if (ids.length === 0) return
+    await this.ensureRecovery()
+    const drop = new Set(ids)
+    // 分类文件是追加式的（同 id 后写覆盖先写），真要删除只能整份重写
+    const remaining = (await this.listCategories()).filter((category) => !drop.has(category.id))
+    await this.port.mkdirp(this.root)
+    await this.writeAtomicText(
+      this.categoriesPath(),
+      remaining.map((category) => toJsonLine(category)).join(''),
+    )
+  }
 }

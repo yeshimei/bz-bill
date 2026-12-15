@@ -8,6 +8,11 @@
 import type { LanguagePref } from '../i18n/strings'
 import { isCurrencyCode } from '../core/ledger/currency'
 import type { CustomSourceProfile } from '../core/ingest/profile'
+import {
+  defaultPaymentMethods,
+  normalizePaymentMethods,
+  type PaymentMethod,
+} from '../core/payment/methods'
 import { normalizeHomeHidden, type HomeModuleId } from './home-modules'
 import {
   DEFAULT_DATA_ROOT,
@@ -21,6 +26,10 @@ export interface BzBillSettings {
   currency: string
   /** 用户自建的导入来源（识别 + 解析规则），不进账本 */
   customSources: CustomSourceProfile[]
+  /** 手动记账可选的付款方式（顺序即显示顺序；空数组 = 用户全删了） */
+  paymentMethods: PaymentMethod[]
+  /** 上一次在记账表单选过的付款方式（空串 = 没选过 / 已失效） */
+  lastPaymentMethod: string
   defaultExportFormat: 'markdown' | 'json' | 'csv'
   keepRawDays: number
   /** 发薪日（1-31）；0 = 不设，让分析页自己从收入记录里猜 */
@@ -80,6 +89,8 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   language: 'auto',
   currency: 'CNY',
   customSources: [],
+  paymentMethods: defaultPaymentMethods(),
+  lastPaymentMethod: '',
   defaultExportFormat: 'markdown',
   keepRawDays: 90,
   payday: 0,
@@ -281,6 +292,11 @@ export function normalizeSettings(raw: unknown): BzBillSettings {
     language: oneOf(d.language, ['auto', 'zh', 'en'] as const, DEFAULT_SETTINGS.language),
     currency: isCurrencyCode(d.currency) ? d.currency : DEFAULT_SETTINGS.currency,
     customSources: customSourcesOf(d.customSources),
+    // 缺字段（老 data.json）才补默认预设；显式写成 `[]` 表示用户删光了，尊重它
+    paymentMethods: Array.isArray(d.paymentMethods)
+      ? normalizePaymentMethods(d.paymentMethods)
+      : defaultPaymentMethods(),
+    lastPaymentMethod: str(d.lastPaymentMethod, ''),
     defaultExportFormat: oneOf(
       d.defaultExportFormat,
       ['markdown', 'json', 'csv'] as const,

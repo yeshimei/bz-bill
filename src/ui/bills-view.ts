@@ -18,7 +18,10 @@ import {
   yearsOf,
 } from '../core/ledger/stats'
 import type { MonthBucket, Totals } from '../core/ledger/stats'
-import type { DroppedRecord, Entry, FlowType, Rule } from '../core/model/types'
+import type { Account, DroppedRecord, Entry, FlowType, Rule } from '../core/model/types'
+import { entryMatchesKeyword } from '../core/ledger/search'
+import { resolveAccount } from '../core/account/resolve'
+import { enabledPaymentMethodNames } from '../core/payment/methods'
 import {
   buildBillUnits,
   buildMonthUnits,
@@ -894,15 +897,7 @@ export class BillsPane extends Pane {
 
   /** 单条账目是否命中关键词与分类筛选（方向筛选在单元级判断） */
   private entryPassesFilters(entry: Entry): boolean {
-    const keyword = this.keyword.trim().toLowerCase()
-    if (keyword !== '') {
-      // 搜索框承诺「商户、备注、金额」，就真的把金额和日期也算进去：
-      // 用户搜「128」多半是想找那笔 128 元的账，不是找名字里带 128 的商户
-      const haystack =
-        `${entry.merchant} ${entry.description ?? ''} ${entry.note ?? ''} ${entry.categoryId ?? ''} ` +
-        `${entry.date} ${formatCents(entry.amountCents)} ${entry.amountCents / 100}`
-      if (!haystack.toLowerCase().includes(keyword)) return false
-    }
+    if (!entryMatchesKeyword(entry, this.keyword)) return false
     if (this.categoryFilter === null) return true
     if (this.categoryFilter === 'income') return entry.flowType === 'income'
     return entry.categoryId === this.categoryFilter
@@ -1069,6 +1064,7 @@ export class BillsPane extends Pane {
       checkbox.addEventListener('change', () => {
         if (checkbox.checked) this.selected.add(entry.id)
         else this.selected.delete(entry.id)
+        this.syncBatchBar()
       })
     }
 
@@ -1559,7 +1555,17 @@ export class BillsPane extends Pane {
   // 批量
   // ============================================================
 
-  /** 批量操作条：勾了几笔、挪到哪个分类 */
+  /** 勾选变化只刷新批量条上的计数与按钮可用态，不整页重绘（保留滚动位置） */
+  private syncBatchBar(): void {
+    const bar = this.page?.querySelector<HTMLElement>('.bz-batch-ops')
+    if (bar === null || bar === undefined) return
+    const count = bar.querySelector<HTMLElement>('.bz-batch-count')
+    if (count !== null) count.setText(t('bills.batch.selected', { n: this.selected.size }))
+    const apply = bar.querySelector<HTMLButtonElement>('.bz-batch-apply')
+    if (apply !== null) apply.disabled = this.selected.size === 0
+  }
+
+  /** 批量操作条：勾了几笔、挪到哪个分类 / 改哪个付款方式 */
   private renderBatchOps(page: HTMLElement, periodEntries: Entry[]): void {
     if (!this.selectMode) return
 
@@ -1567,6 +1573,7 @@ export class BillsPane extends Pane {
       // 已挂到支出下的退款跟着父行走，不单独进批量选择
       unit.kind === 'expense' ? [unit.expense] : unitEntries(unit),
     )
+    const byId = new Map(rows.map((entry) => [entry.id, entry]))
     const bar = page.createDiv({ cls: 'bz-batch-ops' })
     const count = bar.createSpan({ cls: 'bz-batch-count', text: t('bills.batch.selected', { n: this.selected.size }) })
 
@@ -1598,6 +1605,15 @@ export class BillsPane extends Pane {
       }).open()
     })
 
+    // 批量改付款方式：只列启用项；和分类二选一或同时改，共用「应用到选中」
+    const batchPaySelect = bar.createEl('select', { cls: 'bz-input bz-batch-pm' })
+    const nonePay = batchPaySelect.createEl('option', { text: t('bills.batch.payMethod') })
+    nonePay.value = ''
+    for (const name of enabledPaymentMethodNames(this.plugin.settings.paymentMethods)) {
+      const option = batchPaySelect.createEl('option', { text: name })
+      option.value = name
+    }
+
     button(bar, {
       label: t('bills.batch.selectAll'),
       size: 'sm',
@@ -1611,28 +1627,62 @@ export class BillsPane extends Pane {
 
     button(bar, {
       label: t('bills.batch.apply'),
+      cls: 'bz-batch-apply',
       size: 'sm',
       variant: 'ink',
       disabled: this.selected.size === 0,
       onClick: () => {
-        const patch = categoryPatch(pickedBatch)
-        if (patch === null) {
-          new Notice(t('bills.batch.noCategory'))
+        const categoryPart = categoryPatch(pickedBatch)
+        const payMethod = batchPaySelect.value.trim()
+        if (categoryPart === null && payMethod === '') {
+          new Notice(t('bills.batch.noTarget'))
           return
         }
-        const renamed = categoryLabelOf(
-          this.plugin.allCategories(),
-          patch.categoryId,
-          patch.subCategoryId,
-        ) ?? ''
+
+        const patches: { id: string; patch: Partial<Entry> }[] = []
+        const accounts = new Map<string, Account>()
+        for (const id of this.selected) {
+          const entry = byId.get(id)
+          if (entry === undefined) continue
+          const patch: Partial<Entry> = {}
+          if (categoryPart !== null) {
+            patch.categoryId = categoryPart.categoryId
+            if (categoryPart.subCategoryId !== undefined) {
+              patch.subCategoryId = categoryPart.subCategoryId
+            }
+          }
+          if (payMethod !== '') {
+            const resolved = resolveAccount(payMethod, entry.sourceRef.source)
+            patch.payMethod = payMethod
+            patch.fromAccountId = resolved.id
+            patch.accountOrigin = resolved.origin === 'fallback' ? 'fallback' : 'rule'
+            if (resolved.id !== 'acct_external') {
+              const { origin: _origin, ...account } = resolved
+              accounts.set(account.id, account)
+            }
+          }
+          patches.push({ id, patch })
+        }
 
         void (async () => {
-          // 批量改分类：按分片合并写，逐条 updateEntry 会把同一个月重写 N 次
-          await this.plugin.repo.updateEntries(
-            [...this.selected].map((id) => ({ id, patch })),
-          )
+          // 批量改分类 / 付款方式：按分片合并写，逐条 updateEntry 会把同一个月重写 N 次
+          for (const account of accounts.values()) await this.plugin.repo.putAccount(account)
+          await this.plugin.repo.updateEntries(patches)
           this.refundCache.invalidate()
-          new Notice(t('bills.batch.renamed', { n: this.selected.size, name: renamed }))
+          const n = patches.length
+          if (categoryPart !== null && payMethod === '') {
+            const renamed =
+              categoryLabelOf(
+                this.plugin.allCategories(),
+                categoryPart.categoryId,
+                categoryPart.subCategoryId,
+              ) ?? ''
+            new Notice(t('bills.batch.renamed', { n, name: renamed }))
+          } else if (payMethod !== '' && categoryPart === null) {
+            new Notice(t('bills.batch.renamed', { n, name: payMethod }))
+          } else {
+            new Notice(t('bills.batch.updated', { n }))
+          }
           this.selected.clear()
           this.selectMode = false
           await this.render()

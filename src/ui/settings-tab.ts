@@ -28,6 +28,9 @@ import { fetchProviderModels, testAiConnection } from '../platform/ai-service'
 import { resetReaderAiCache } from '../platform/reader-ai-share'
 import { computeAccountBalance } from '../core/account/balance'
 import { renderSourceList } from './settings-sources'
+import { renderPaymentMethods } from './settings-payments'
+import { NamePromptModal, listNameProblem } from './name-prompt-modal'
+import { checkListName, MAX_LIST_NAME_LENGTH } from '../core/util/list-name'
 import { orderedBatches } from './batch-history'
 import {
   HOME_ACTION_MODULE_IDS,
@@ -172,6 +175,11 @@ function onOff(value: boolean): string {
   return value ? t('settings.fold.sum.on') : t('settings.fold.sum.off')
 }
 
+/** 列表组的统一组头摘要：启用 x / 共 y */
+function enabledOfText(on: number, total: number): string {
+  return t('settings.fold.sum.enabledOf', { on: String(on), total: String(total) })
+}
+
 /** 概括页组头摘要：全部显示 / 已隐藏 N 个 */
 function homeGroupSummary(plugin: BzBillPlugin): string {
   const n = plugin.settings.homeHidden.length
@@ -197,17 +205,17 @@ function refreshSummaries(container: HTMLElement, plugin: BzBillPlugin): void {
   setGroupSummary(page, 'inbox', onOff(plugin.settings.inboxEnabled))
   setGroupSummary(page, 'lic', licenseTierText())
   setGroupSummary(page, 'data', plugin.settings.dataRoot || 'bz-bill')
-  const all = plugin.allCategories()
-  const custom = all.filter((category) => !category.builtin).length
-  setGroupSummary(
-    page,
-    'categories',
-    t('settings.fold.sum.categories', { builtin: String(all.length - custom), custom: String(custom) }),
-  )
+  const sources = plugin.settings.customSources
   setGroupSummary(
     page,
     'sources',
-    t('settings.fold.sum.items', { n: String(plugin.settings.customSources.length) }),
+    enabledOfText(sources.filter((item) => item.enabled).length, sources.length),
+  )
+  const methods = plugin.settings.paymentMethods
+  setGroupSummary(
+    page,
+    'payment',
+    enabledOfText(methods.filter((item) => item.enabled).length, methods.length),
   )
 }
 
@@ -321,29 +329,45 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
       })
     })
 
-  new Setting(general)
+  const paydaySetting = new Setting(general)
     .setName(t('settings.payday.name'))
     .setDesc(t('settings.payday.desc'))
-    .addText((text) => {
-      text.inputEl.type = 'number'
-      text.inputEl.min = '1'
-      text.inputEl.max = '31'
-      text
-        .setPlaceholder(t('settings.payday.placeholder'))
-        .setValue(plugin.settings.payday > 0 ? String(plugin.settings.payday) : '')
-        .onChange(async (value) => {
-          const day = Number(value)
-          // 留空 = 让分析页自己猜；填了就越界归到 1–31
-          plugin.settings.payday = Number.isFinite(day) && day >= 1 && day <= 31 ? Math.floor(day) : 0
+  const paydayNote = paydaySetting.settingEl.createDiv({ cls: 'bz-set-note is-error bz-hidden' })
+  paydaySetting.addText((text) => {
+    text.inputEl.type = 'number'
+    text.inputEl.min = '1'
+    text.inputEl.max = '31'
+    text
+      .setPlaceholder(t('settings.payday.placeholder'))
+      .setValue(plugin.settings.payday > 0 ? String(plugin.settings.payday) : '')
+      .onChange(async (value) => {
+        const raw = value.trim()
+        const previous = plugin.settings.payday
+        if (raw === '') {
+          // 留空 = 让分析页自己猜
+          paydayNote.addClass('bz-hidden')
+          plugin.settings.payday = 0
           await plugin.saveSettings()
-        })
-    })
+          return
+        }
+        const day = Number(raw)
+        if (!Number.isInteger(day) || day < 1 || day > 31) {
+          // 填错行内提示并退回原值，不静默改成 0
+          paydayNote.setText(t('settings.payday.invalid'))
+          paydayNote.removeClass('bz-hidden')
+          text.setValue(previous > 0 ? String(previous) : '')
+          return
+        }
+        paydayNote.addClass('bz-hidden')
+        plugin.settings.payday = day
+        await plugin.saveSettings()
+      })
+  })
 
   const keepRawSetting = new Setting(general)
     .setName(t('settings.keepRaw.name'))
     .setDesc(t('settings.keepRaw.desc'))
-  const keepRawNote = keepRawSetting.settingEl.createDiv({ cls: 'bz-set-note' })
-  keepRawNote.addClass('bz-hidden')
+  const keepRawNote = keepRawSetting.settingEl.createDiv({ cls: 'bz-set-note is-error bz-hidden' })
   keepRawSetting.addText((text) => {
     text.inputEl.type = 'number'
     text.inputEl.min = '0'
@@ -367,29 +391,35 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
       })
   })
 
-  new Setting(general)
+  const reviewBatchSetting = new Setting(general)
     .setName(t('settings.reviewBatch.name'))
     .setDesc(t('settings.reviewBatch.desc'))
-    .addText((text) => {
-      text.inputEl.type = 'number'
-      text.inputEl.min = '50'
-      text.inputEl.max = '200'
-      text.inputEl.step = '10'
-      text
-        .setPlaceholder('100')
-        .setValue(String(plugin.settings.reviewBatchSize))
-        .onChange(async (value) => {
-          const size = Number(value)
-          // 留空或非法回默认；填了就越界夹到 50–200（后端 schema 同口径）
-          plugin.settings.reviewBatchSize =
-            Number.isInteger(size) && size > 0 ? Math.min(200, Math.max(50, size)) : 100
-          // 清空 / 越界后把夹取结果写回输入框，别让用户对着空框猜存了什么
-          if (value.trim() === '' || size < 50 || size > 200) {
-            text.setValue(String(plugin.settings.reviewBatchSize))
-          }
-          await plugin.saveSettings()
-        })
-    })
+  const reviewBatchNote = reviewBatchSetting.settingEl.createDiv({
+    cls: 'bz-set-note is-error bz-hidden',
+  })
+  reviewBatchSetting.addText((text) => {
+    text.inputEl.type = 'number'
+    text.inputEl.min = '50'
+    text.inputEl.max = '200'
+    text.inputEl.step = '10'
+    text
+      .setPlaceholder('100')
+      .setValue(String(plugin.settings.reviewBatchSize))
+      .onChange(async (value) => {
+        const raw = value.trim()
+        const size = Number(raw)
+        // 填错行内提示并退回原值；不静默夹到边界，也不改成默认 100
+        if (raw === '' || !Number.isInteger(size) || size < 50 || size > 200) {
+          reviewBatchNote.setText(t('settings.reviewBatch.invalid'))
+          reviewBatchNote.removeClass('bz-hidden')
+          text.setValue(String(plugin.settings.reviewBatchSize))
+          return
+        }
+        reviewBatchNote.addClass('bz-hidden')
+        plugin.settings.reviewBatchSize = size
+        await plugin.saveSettings()
+      })
+  })
 
   // ── 概括页 ──
   const home = settingsGroup(folds, 'home', t('settings.section.home'), {
@@ -638,34 +668,46 @@ export function renderSettings(container: HTMLElement, plugin: BzBillPlugin): vo
         })
     })
 
-  // ── 分类规则 / 分类 ──
+  // ── 分类规则 / 分类 / 付款方式 ──
+  // 这三组与「我的来源」统一：组头都是「启用 x / 共 y」，行控件顺序都是
+  // 开关 → 改名 / 编辑 → 删除，空态都用 .bz-set-note。
   const rules = settingsGroup(folds, 'rules', t('settings.section.rules'), {
     icon: 'filter',
+    count: 0,
   })
-  void renderRules(rules, container, plugin).then(() => {
-    const n = rules.findAll('.setting-item').length
-    setGroupSummary(page, 'rules', t('settings.fold.sum.items', { n: String(n) }))
+  void renderRules(rules, container, plugin).then(({ enabled, total }) => {
+    setGroupSummary(page, 'rules', enabledOfText(enabled, total))
     const num = page.querySelector<HTMLElement>('#bz-set-rules .bzs-foldnum')
-    if (num) num.textContent = String(n)
-    refreshGroupCounts(page)
+    if (num) num.textContent = String(total)
   })
 
-  const allCategories = plugin.allCategories()
-  const customCategories = allCategories.filter((category) => !category.builtin).length
   const categories = settingsGroup(folds, 'categories', t('settings.section.categories'), {
     icon: 'tags',
-    summary: t('settings.fold.sum.categories', {
-      builtin: String(allCategories.length - customCategories),
-      custom: String(customCategories),
-    }),
-    count: allCategories.length,
+    count: 0,
   })
-  void renderCategories(categories, container, plugin).then(() => refreshGroupCounts(page))
+  void renderCategories(categories, container, plugin).then(({ enabled, total }) => {
+    setGroupSummary(page, 'categories', enabledOfText(enabled, total))
+    const num = page.querySelector<HTMLElement>('#bz-set-categories .bzs-foldnum')
+    if (num) num.textContent = String(total)
+  })
+
+  const payment = settingsGroup(folds, 'payment', t('settings.section.paymentMethods'), {
+    icon: 'credit-card',
+    summary: enabledOfText(
+      plugin.settings.paymentMethods.filter((method) => method.enabled).length,
+      plugin.settings.paymentMethods.length,
+    ),
+    count: plugin.settings.paymentMethods.length,
+  })
+  renderPaymentMethods(payment, plugin, () => renderSettings(container, plugin))
 
   // ── 我的来源 ──
   const sources = settingsGroup(folds, 'sources', t('src.listTitle'), {
     icon: 'rss',
-    summary: t('settings.fold.sum.items', { n: String(plugin.settings.customSources.length) }),
+    summary: enabledOfText(
+      plugin.settings.customSources.filter((source) => source.enabled).length,
+      plugin.settings.customSources.length,
+    ),
     count: plugin.settings.customSources.length,
   })
   renderSourceList(sources, plugin, () => renderSettings(container, plugin))
@@ -1138,9 +1180,10 @@ function ruleActionLabel(action: Rule['action']): string {
 /** 分类下拉的平铺选项：一级 + 缩进的二级 */
 function flatCategoryOptions(plugin: BzBillPlugin): { value: string; label: string }[] {
   const out: { value: string; label: string }[] = []
-  for (const top of plugin.allCategories().filter((category) => category.parentId === undefined)) {
+  const visible = plugin.allCategories().filter((category) => !category.hidden)
+  for (const top of visible.filter((category) => category.parentId === undefined)) {
     out.push({ value: top.id, label: top.name })
-    for (const child of plugin.allCategories().filter((category) => category.parentId === top.id)) {
+    for (const child of visible.filter((category) => category.parentId === top.id)) {
       out.push({ value: child.id, label: `  ${child.name}` })
     }
   }
@@ -1303,34 +1346,44 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin, rerender: H
  *
  * 规则是「记住这个商户」写下的，之前只能写不能管；记错一次（把「星巴克」
  * 记成购物）就永久错下去。这里至少能改回来。
+ *
+ * 行列与分类 / 付款方式 / 我的来源统一：开关 → 编辑（改分类下拉）→ 删除。
  */
 async function renderRules(
   host: HTMLElement,
-  page: HTMLElement,
+  container: HTMLElement,
   plugin: BzBillPlugin,
-): Promise<void> {
+): Promise<{ enabled: number; total: number }> {
   const rules = (await plugin.repo.listRules()).sort((a, b) => b.priority - a.priority)
-  if (!host.isConnected) return
+  const stats = { enabled: rules.filter((rule) => rule.enabled).length, total: rules.length }
+  if (!host.isConnected) return stats
 
   if (rules.length === 0) {
     host.createDiv({
       cls: 'bz-set-note',
       text: t('settings.rules.empty'),
     })
-    return
+    return stats
   }
 
   const options = flatCategoryOptions(plugin)
   for (const rule of rules) {
-    if (!host.isConnected) return
+    if (!host.isConnected) return stats
     const row = new Setting(host)
     row.setName(ruleScopeText(rule))
 
     const categoryName = plugin.categoryById(rule.categoryId)?.name
     row.setDesc(
       `${ruleActionLabel(rule.action)}${categoryName === undefined ? '' : ` → ${categoryName}`}` +
-        (rule.enabled ? '' : ` · ${t('settings.rules.disabled')}`),
+        (rule.enabled ? '' : ` · ${t('settings.list.disabled')}`),
     )
+
+    row.addToggle((toggle) => {
+      toggle.setValue(rule.enabled).onChange(async (value) => {
+        await plugin.repo.putRule({ ...rule, enabled: value })
+        renderSettings(container, plugin)
+      })
+    })
 
     if (rule.action === 'categorize') {
       row.addDropdown((dropdown) => {
@@ -1343,130 +1396,217 @@ async function renderRules(
             categoryId: value === '' ? undefined : value,
             subCategoryId: undefined,
           })
-          renderSettings(page, plugin)
+          renderSettings(container, plugin)
         })
       })
     }
 
-    row.addToggle((toggle) => {
-      toggle.setValue(rule.enabled).onChange(async (value) => {
-        await plugin.repo.putRule({ ...rule, enabled: value })
-        renderSettings(page, plugin)
+    row.addButton((btn) => {
+      btn.setButtonText(t('common.delete'))
+      btn.setClass('mod-warning')
+      btn.onClick(async () => {
+        const ok = await confirmAction(plugin.app, {
+          title: t('confirm.ruleDelete.title'),
+          body: t('settings.rules.deleteConfirm', { scope: ruleScopeText(rule) }),
+          confirmLabel: t('common.delete'),
+          danger: true,
+          icon: 'trash',
+        })
+        if (!ok) return
+        await plugin.repo.deleteRule(rule.id)
+        renderSettings(container, plugin)
       })
     })
+  }
+  return stats
+}
 
-    row.addButton((btn) => {
-      btn.buttonEl.addClass('mod-warning')
-      btn
-        .setButtonText(t('common.delete'))
-        .onClick(async () => {
-          const ok = await confirmAction(plugin.app, {
-            title: t('confirm.ruleDelete.title'),
-            body: t('settings.rules.deleteConfirm', { scope: ruleScopeText(rule) }),
-            confirmLabel: t('common.delete'),
-            danger: true,
-            icon: 'trash',
-          })
-          if (!ok) return
-          await plugin.repo.deleteRule(rule.id)
-          renderSettings(page, plugin)
-        })
-    })
+/** 设置页要列出全部自定义分类（含已停用的 hidden 项），失败时退回内存里的可见项 */
+async function loadCustomCategories(plugin: BzBillPlugin): Promise<Category[]> {
+  try {
+    const stored = await plugin.repo.listCategories()
+    return stored.filter((category) => !category.builtin)
+  } catch {
+    return plugin.allCategories().filter((category) => !category.builtin)
   }
 }
 
+function categoryKindText(category: Category): string {
+  return t(
+    category.kind === 'expense'
+      ? 'settings.categories.kind.expense'
+      : category.kind === 'income'
+        ? 'settings.categories.kind.income'
+        : 'settings.categories.kind.transfer',
+  )
+}
+
 /**
- * 分类管理：内置只读，自定义可增可删。
+ * 分类管理：内置只读，自建分类可新增、改名、停用 / 启用、删除。
  *
- * 删除用 hidden=true 而不是真删：历史账目里的 categoryId 还指着它，
- * 真删了那些账目就会显示成一串 ID。
+ * 停用写 `hidden: true`（可在本列表重新启用，选择器 / 记账表单不再出现）；
+ * 删除是真删（连同它的二级分类），历史账目里的 categoryId 仍在，只是名字
+ * 取不到了——与确认文案一致。
  */
 async function renderCategories(
   host: HTMLElement,
-  page: HTMLElement,
+  container: HTMLElement,
   plugin: BzBillPlugin,
-): Promise<void> {
-  const all = plugin.allCategories()
-  const custom = all.filter((category) => !category.builtin)
-  if (!host.isConnected) return
+): Promise<{ enabled: number; total: number }> {
+  const custom = await loadCustomCategories(plugin)
+  const stats = { enabled: custom.filter((category) => !category.hidden).length, total: custom.length }
+  if (!host.isConnected) return stats
+
+  if (custom.length === 0) {
+    host.createDiv({ cls: 'bz-set-note', text: t('settings.categories.emptyCustom') })
+  }
+
+  // 重名检查覆盖内置分类、全部自建分类（含已停用）；改名时可保留自己的原名
+  const allNames = [
+    ...new Set([...plugin.allCategories().map((category) => category.name), ...custom.map((category) => category.name)]),
+  ]
 
   for (const category of custom) {
-    if (!host.isConnected) return
+    if (!host.isConnected) return stats
     const row = new Setting(host)
     row.setName(category.name)
     row.setDesc(
-      `${t(category.parentId === undefined ? 'settings.categories.level.top' : 'settings.categories.level.sub')} · ${t(
-        category.kind === 'expense'
-          ? 'settings.categories.kind.expense'
-          : category.kind === 'income'
-            ? 'settings.categories.kind.income'
-            : 'settings.categories.kind.transfer',
-      )}`,
+      `${t(
+        category.parentId === undefined
+          ? 'settings.categories.level.top'
+          : 'settings.categories.level.sub',
+      )} · ${categoryKindText(category)}${category.hidden ? ` · ${t('settings.list.disabled')}` : ''}`,
     )
-    row.addButton((btn) => {
-      btn.buttonEl.addClass('mod-warning')
-      btn
-        .setButtonText(t('common.delete'))
-        .onClick(async () => {
-          const ok = await confirmAction(plugin.app, {
-            title: t('confirm.categoryHide.title'),
-            body: t('settings.categories.hideConfirm', { name: category.name }),
-            confirmLabel: t('confirm.categoryHide.ok'),
-            danger: true,
-            icon: 'trash',
-          })
-          if (!ok) return
-          await plugin.repo.putCategories([{ ...category, hidden: true }])
+
+    row.addToggle((toggle) => {
+      toggle.setValue(!category.hidden).onChange((value) => {
+        void (async () => {
+          await plugin.repo.putCategories([{ ...category, hidden: !value }])
           await plugin.refreshCategories()
-          renderSettings(page, plugin)
+          renderSettings(container, plugin)
+        })()
+      })
+    })
+
+    row.addButton((btn) => {
+      btn.setButtonText(t('settings.list.rename')).onClick(() => {
+        new NamePromptModal(plugin.app, {
+          title: t('settings.categories.renameTitle'),
+          label: t('settings.categories.nameLabel'),
+          hint: t('settings.categories.nameHint'),
+          initial: category.name,
+          placeholder: t('settings.categories.namePlaceholder'),
+          saveLabel: t('common.save'),
+          validate: (value) =>
+            listNameProblem(
+              checkListName(
+                value,
+                allNames.filter((name) => name !== category.name),
+                MAX_LIST_NAME_LENGTH,
+              ),
+              t('settings.categories.subject'),
+            ),
+          onSave: (value) => {
+            void (async () => {
+              await plugin.repo.putCategories([{ ...category, name: value }])
+              await plugin.refreshCategories()
+              new Notice(t('settings.list.renamed', { name: value }))
+              renderSettings(container, plugin)
+            })()
+          },
+        }).open()
+      })
+    })
+
+    row.addButton((btn) => {
+      btn.setButtonText(t('common.delete'))
+      btn.setClass('mod-warning')
+      btn.onClick(async () => {
+        const ok = await confirmAction(plugin.app, {
+          title: t('settings.categories.deleteTitle'),
+          body: t('settings.categories.deleteConfirm', { name: category.name }),
+          confirmLabel: t('common.delete'),
+          danger: true,
+          icon: 'trash',
         })
+        if (!ok) return
+        const stored = await loadCustomCategories(plugin)
+        // 连同它下面的二级分类一起删，避免留下没有父级的孤儿分类
+        const ids = new Set<string>([category.id])
+        let grew = true
+        while (grew) {
+          grew = false
+          for (const item of stored) {
+            if (item.parentId !== undefined && ids.has(item.parentId) && !ids.has(item.id)) {
+              ids.add(item.id)
+              grew = true
+            }
+          }
+        }
+        await plugin.repo.deleteCategories([...ids])
+        await plugin.refreshCategories()
+        new Notice(t('settings.list.deleted', { name: category.name }))
+        renderSettings(container, plugin)
+      })
     })
   }
 
-  const form = host.createDiv({ cls: 'bz-cat-form' })
-  const nameInput = form.createEl('input', {
-    cls: 'bz-input',
-    type: 'text',
-    placeholder: t('settings.categories.placeholder'),
+  // 添加：组底按钮 + 小弹窗（与付款方式、来源一致）
+  new Setting(host).addButton((btn) => {
+    btn.setButtonText(t('settings.categories.addTitle'))
+    btn.setCta()
+    btn.onClick(() => {
+      let parentId = ''
+      new NamePromptModal(plugin.app, {
+        title: t('settings.categories.addTitle'),
+        label: t('settings.categories.nameLabel'),
+        hint: t('settings.categories.nameHint'),
+        placeholder: t('settings.categories.namePlaceholder'),
+        saveLabel: t('common.add'),
+        validate: (value) =>
+          listNameProblem(
+            checkListName(value, allNames, MAX_LIST_NAME_LENGTH),
+            t('settings.categories.subject'),
+          ),
+        extra: (extraHost) => {
+          const head = extraHost.createDiv({ cls: 'bz-field-head' })
+          head.createSpan({ cls: 'bz-field-label', text: t('settings.categories.parentLabel') })
+          const select = extraHost.createEl('select', { cls: 'bz-input' })
+          const top = select.createEl('option', { text: t('settings.categories.asTop') })
+          top.value = ''
+          for (const topCategory of plugin
+            .allCategories()
+            .filter((item) => item.parentId === undefined && item.kind !== 'transfer')) {
+            const option = select.createEl('option', { text: topCategory.name })
+            option.value = topCategory.id
+          }
+          select.addEventListener('change', () => {
+            parentId = select.value
+          })
+        },
+        onSave: (value) => {
+          void (async () => {
+            const parent = plugin.categoryById(parentId)
+            const category: Category = {
+              id: `cat_user_${sha1Hex(`${value}\u0000${parentId}`).slice(0, 8)}`,
+              name: value,
+              kind: parent?.kind ?? 'expense',
+              builtin: false,
+              hidden: false,
+              order: 100,
+            }
+            if (parentId !== '') category.parentId = parentId
+            await plugin.repo.putCategories([category])
+            await plugin.refreshCategories()
+            new Notice(t('settings.list.added', { name: value }))
+            renderSettings(container, plugin)
+          })()
+        },
+      }).open()
+    })
   })
 
-  const parentSelect = form.createEl('select', { cls: 'bz-input' })
-  const topOption = parentSelect.createEl('option', { text: t('settings.categories.asTop') })
-  topOption.value = ''
-  for (const top of all.filter(
-    (category) => category.parentId === undefined && category.kind !== 'transfer',
-  )) {
-    const option = parentSelect.createEl('option', { text: top.name })
-    option.value = top.id
-  }
-
-  const add = form.createEl('button', { cls: 'bz-btn bz-btn-ink', text: t('settings.categories.add') })
-  add.type = 'button'
-  add.addEventListener('click', () => {
-    const name = nameInput.value.trim()
-    if (name === '') {
-      new Notice(t('settings.categories.needName'))
-      return
-    }
-
-    const parentId = parentSelect.value
-    const parent = plugin.categoryById(parentId)
-    const category: Category = {
-      id: `cat_user_${sha1Hex(`${name}\u0000${parentId}`).slice(0, 8)}`,
-      name,
-      kind: parent?.kind ?? 'expense',
-      builtin: false,
-      hidden: false,
-      order: 100,
-    }
-    if (parentId !== '') category.parentId = parentId
-
-    void (async () => {
-      await plugin.repo.putCategories([category])
-      await plugin.refreshCategories()
-      renderSettings(page, plugin)
-    })()
-  })
+  return stats
 }
 
 /** 规则作用域的可读文本；金额规则没有 value 字段 */

@@ -217,3 +217,46 @@ describe('保留天数输入校验', () => {
     expect(resolveKeepRawDays('', 30)).toEqual({ ok: false, value: 30 })
   })
 })
+
+// ============================================================
+// 付款方式列表（2026-12-15）
+// 老 data.json 没有这个字段 → 补 6 条常用预设；显式 `[]` 是删光了，
+// 不能每次启动又偷偷把预设塞回来。
+// ============================================================
+
+describe('付款方式设置', () => {
+  it('缺字段时补 6 条预置，全部启用', () => {
+    const out = normalizeSettings({})
+    expect(out.paymentMethods).toHaveLength(6)
+    expect(out.paymentMethods.every((item) => item.enabled && item.preset)).toBe(true)
+    expect(out.paymentMethods.map((item) => item.name)).toEqual([
+      '现金',
+      '银行卡',
+      '信用卡',
+      '支付宝',
+      '微信',
+      '花呗',
+    ])
+  })
+
+  it('显式空数组保留为空，不补回预设', () => {
+    expect(normalizeSettings({ paymentMethods: [] }).paymentMethods).toEqual([])
+  })
+
+  it('列表里的脏项被剔除，合法项原样保留', () => {
+    const out = normalizeSettings({
+      paymentMethods: [
+        { name: '饭卡', enabled: false, preset: false },
+        { name: '饭卡', enabled: true, preset: false },
+        { name: '  ', enabled: true, preset: false },
+      ],
+    })
+    expect(out.paymentMethods).toEqual([{ name: '饭卡', enabled: false, preset: false }])
+  })
+
+  it('lastPaymentMethod 只收字符串并去空白', () => {
+    expect(normalizeSettings({}).lastPaymentMethod).toBe('')
+    expect(normalizeSettings({ lastPaymentMethod: ' 现金 ' }).lastPaymentMethod).toBe('现金')
+    expect(normalizeSettings({ lastPaymentMethod: 42 }).lastPaymentMethod).toBe('')
+  })
+})

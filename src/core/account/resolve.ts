@@ -94,6 +94,10 @@ export function resolveAccount(payMethod: string | undefined, source: SourceId):
   if (text.includes('零钱')) return wallet('acct_wechat_wallet', '微信零钱', 'wallet', 'rule')
   if (text.includes('余额')) return wallet('acct_alipay_wallet', '支付宝余额', 'wallet', 'rule')
   if (text.includes('现金')) return wallet('acct_cash', '现金', 'cash', 'rule')
+  // 付款方式下拉里的通用写法：支付宝 → 支付宝余额，微信 / 微信支付 → 微信零钱。
+  // 必须放在「花呗 / 余额宝 / 零钱通 / 零钱 / 余额」之后，更具体的渠道名优先。
+  if (text.includes('支付宝')) return wallet('acct_alipay_wallet', '支付宝余额', 'wallet', 'rule')
+  if (text.includes('微信')) return wallet('acct_wechat_wallet', '微信零钱', 'wallet', 'rule')
 
   const tail4 = tail4Of(primary)
   if (tail4 !== undefined) {
