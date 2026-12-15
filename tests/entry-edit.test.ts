@@ -92,6 +92,36 @@ describe('buildEntryPatch', () => {
     const result = buildEntryPatch(entry(), draft({ tags: ['出差', '出差', ' 客户 '] }))
     expect(result.patch?.tags).toEqual(['出差', '客户'])
   })
+
+  it('不传 payMethod 时不动付款方式与账户（旧调用方不受影响）', () => {
+    const result = buildEntryPatch(entry(), draft())
+    expect('payMethod' in (result.patch ?? {})).toBe(false)
+    expect('fromAccountId' in (result.patch ?? {})).toBe(false)
+    expect('accountOrigin' in (result.patch ?? {})).toBe(false)
+  })
+
+  it('改付款方式：写入 payMethod 并按规则重算账户，指纹不变', () => {
+    const base = entry({ sourceRef: { source: 'manual', batchId: 'batch_1', rowNo: 2 } })
+    const result = buildEntryPatch(base, draft({ payMethod: ' 支付宝 ' }))
+    expect(result.ok).toBe(true)
+    expect(result.patch?.payMethod).toBe('支付宝')
+    expect(result.patch?.fromAccountId).toBe('acct_alipay_wallet')
+    expect(result.patch?.accountOrigin).toBe('rule')
+    // payMethod 不参与指纹：改它不能改指纹，否则重导同账单会被判重复
+    expect(result.patch?.fingerprint).toBe(buildEntryPatch(base, draft()).patch?.fingerprint)
+  })
+
+  it('清空付款方式：payMethod 置空，账户回落到来源默认', () => {
+    const wechat = entry({ payMethod: '招商银行(1234)', fromAccountId: 'acct_bank_x' })
+    const result = buildEntryPatch(wechat, draft({ payMethod: '' }))
+    expect(result.patch?.payMethod).toBeUndefined()
+    expect(result.patch?.fromAccountId).toBe('acct_wechat_wallet')
+
+    const manual = entry({ sourceRef: { source: 'manual', batchId: 'batch_1', rowNo: 2 } })
+    const cleared = buildEntryPatch(manual, draft({ payMethod: '  ' }))
+    expect(cleared.patch?.fromAccountId).toBe('acct_external')
+    expect(cleared.patch?.accountOrigin).toBe('fallback')
+  })
 })
 
 describe('parseTagText', () => {

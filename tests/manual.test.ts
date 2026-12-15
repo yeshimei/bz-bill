@@ -72,6 +72,13 @@ describe('buildManualRecord', () => {
     expect(record?.fields['备注']).toBe('同事请客')
   })
 
+  it('选了付款方式就写进通用字段「支付方式」；不选不写', () => {
+    expect(buildManualRecord(entry({ payMethod: ' 支付宝 ' }))?.fields['支付方式']).toBe('支付宝')
+    const blank = buildManualRecord(entry())
+    expect(blank?.fields['支付方式']).toBeUndefined()
+    expect(buildManualRecord(entry({ payMethod: '   ' }))?.fields['支付方式']).toBeUndefined()
+  })
+
   it('退款带「已退款」状态，否则归一化会判成收入', () => {
     const record = buildManualRecord(entry({ flow: 'refund' }))
     expect(record?.fields['收/支']).toBe('收入')
@@ -145,6 +152,35 @@ describe('importManualEntry 重复判定', () => {
     const second = await importManualEntry(entry({ merchant: 'Manner' }), repo, { now: () => NOW })
     expect(second.added).toBe(1)
     expect(await repo.listEntries()).toHaveLength(2)
+  })
+
+  it('手动记账选了付款方式：写入 payMethod，并按规则归档账户', async () => {
+    const repo = new MemoryRepo()
+    const result = await importManualEntry(entry({ payMethod: '支付宝' }), repo, { now: () => NOW })
+    expect(result.added).toBe(1)
+    const entries = await repo.listEntries()
+    expect(entries[0]?.payMethod).toBe('支付宝')
+    expect(entries[0]?.fromAccountId).toBe('acct_alipay_wallet')
+    expect(entries[0]?.accountOrigin).toBe('rule')
+    expect((await repo.listAccounts()).some((account) => account.id === 'acct_alipay_wallet')).toBe(true)
+  })
+
+  it('付款方式认不出时落未识别账户，不影响入账', async () => {
+    const repo = new MemoryRepo()
+    await importManualEntry(entry({ payMethod: '某某钱包' }), repo, { now: () => NOW })
+    const entries = await repo.listEntries()
+    expect(entries[0]?.payMethod).toBe('某某钱包')
+    expect(entries[0]?.fromAccountId).toBe('acct_external')
+    expect(entries[0]?.accountOrigin).toBe('fallback')
+  })
+
+  it('不选付款方式时账户仍是 external', async () => {
+    const repo = new MemoryRepo()
+    await importManualEntry(entry(), repo, { now: () => NOW })
+    const entries = await repo.listEntries()
+    expect(entries[0]?.payMethod).toBeUndefined()
+    expect(entries[0]?.fromAccountId).toBe('acct_external')
+    expect(entries[0]?.accountOrigin).toBe('fallback')
   })
 
   it('手动转账照常入账，不被「不计收支」规则拦掉', async () => {

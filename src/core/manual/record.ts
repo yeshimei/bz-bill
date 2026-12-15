@@ -34,6 +34,8 @@ export interface ManualEntryInput {
   /** 用户主动选的分类；不填则由规则/词典自动判断 */
   categoryId?: string
   subCategoryId?: string
+  /** 用户选的付款方式名称（来自设置里的启用项）；不填不写 */
+  payMethod?: string
   /**
    * 退款挂到哪笔支出（Entry id）。
    *
@@ -164,6 +166,9 @@ export function buildManualRecord(
 
   const note = (input.note ?? '').trim()
   if (note !== '') fields['备注'] = note
+
+  const payMethod = (input.payMethod ?? '').trim()
+  if (payMethod !== '') fields['支付方式'] = payMethod
 
   const externalId = (input.externalId ?? '').trim()
   if (externalId !== '') fields['交易号'] = externalId

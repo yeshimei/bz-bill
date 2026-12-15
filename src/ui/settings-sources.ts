@@ -21,9 +21,10 @@ const SHAPE_KEYS: Record<CustomSourceProfile['amountShape'], MsgKey> = {
   'outflow-inflow': 'src.shape.outflow-inflow',
 }
 
+/** 行说明：金额形态 · 符号约定；停用的在末尾补「已停用」（状态统一靠开关表达） */
 function describe(profile: CustomSourceProfile): string {
-  const state = profile.enabled ? t('src.enabled') : t('src.disabled')
-  return `${state} · ${t(SHAPE_KEYS[profile.amountShape])} · ${t(`src.sign.${profile.amountSign}`)}`
+  const base = `${t(SHAPE_KEYS[profile.amountShape])} · ${t(`src.sign.${profile.amountSign}`)}`
+  return profile.enabled ? base : `${base} · ${t('settings.list.disabled')}`
 }
 
 export function renderSourceList(
@@ -33,8 +34,7 @@ export function renderSourceList(
 ): void {
   const list = plugin.settings.customSources
   if (list.length === 0) {
-    const empty = container.createDiv({ cls: 'bz-preview-note' })
-    empty.createSpan({ cls: 'bz-preview-note-text', text: t('src.listEmpty') })
+    container.createDiv({ cls: 'bz-set-note', text: t('src.listEmpty') })
   }
 
   const save = async (next: CustomSourceProfile[]): Promise<void> => {
@@ -54,17 +54,17 @@ export function renderSourceList(
     new Setting(container)
       .setName(profile.name)
       .setDesc(describe(profile))
-      .addButton((button) => {
-        button.setButtonText(t('src.edit')).onClick(() => openEditor(profile))
-      })
-      .addButton((button) => {
-        button.setButtonText(profile.enabled ? t('src.disable') : t('src.enable'))
-        button.onClick(() => {
+      // 行控件顺序与分类规则 / 分类 / 付款方式一致：开关 → 编辑 → 删除
+      .addToggle((toggle) => {
+        toggle.setValue(profile.enabled).onChange((value) => {
           const next = list.map((item) =>
-            item.id === profile.id ? { ...item, enabled: !item.enabled } : item,
+            item.id === profile.id ? { ...item, enabled: value } : item,
           )
           void save(next)
         })
+      })
+      .addButton((button) => {
+        button.setButtonText(t('src.edit')).onClick(() => openEditor(profile))
       })
       .addButton((button) => {
         button.setButtonText(t('common.delete'))

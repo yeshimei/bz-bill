@@ -342,4 +342,8 @@ export class MemoryRepo implements Repo {
   async putCategories(cats: Category[]): Promise<void> {
     for (const category of cats) this.categories.set(category.id, clone(category))
   }
+
+  async deleteCategories(ids: string[]): Promise<void> {
+    for (const id of ids) this.categories.delete(id)
+  }
 }

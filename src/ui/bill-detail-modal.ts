@@ -12,15 +12,17 @@
 import { Modal, Notice, type App } from 'obsidian'
 
 import { isImageAttachment } from '../core/attachments/paths'
+import { resolveAccount } from '../core/account/resolve'
 import { buildEntryPatch, parseTagText } from '../core/entry/edit'
 import type { EntryEditDraft } from '../core/entry/edit'
+import { enabledPaymentMethodNames } from '../core/payment/methods'
 import { displayCentsOf } from '../core/ledger/currency'
 import { centsToYuan } from '../core/normalize/money'
 import type { Account, Entry, FlowType } from '../core/model/types'
 import { categoryLabelOf, categoryPatch, type PickedCategory } from '../core/classify/category-tree'
 import type BzBillPlugin from '../main'
 import { t, type MsgKey } from '../i18n/strings'
-import { accountLabelOf } from '../i18n/labels'
+import { accountDisplayName, accountLabelOf } from '../i18n/labels'
 import { confirmAction } from './confirm-modal'
 import {
   entryAmountEditPatch,
@@ -182,6 +184,28 @@ export class BillDetailModal extends Modal {
       flowButtons.push(segButton)
     }
 
+    // 付款方式：选项来自设置里启用的项；当前值已停用 / 已删除 / 来自导入账单时
+    // 仍保留为可选项并标「未启用」，不因为打开详情就把原值弄丢。
+    const enabledMethods = enabledPaymentMethodNames(this.plugin.settings.paymentMethods)
+    const currentPayMethod = entry.payMethod ?? ''
+    const payOptions = [...enabledMethods]
+    if (currentPayMethod !== '' && !payOptions.includes(currentPayMethod)) {
+      payOptions.push(currentPayMethod)
+    }
+    const payField = field(t('detail.field.payMethod'), t('detail.field.payMethodHint'), true)
+    const paySelect = payField.createEl('select', { cls: 'bz-input' })
+    const nonePay = paySelect.createEl('option', { text: t('entry.payMethod.none') })
+    nonePay.value = ''
+    for (const name of payOptions) {
+      const option = paySelect.createEl('option', {
+        text: enabledMethods.includes(name)
+          ? name
+          : t('detail.payMethod.disabledOption', { name }),
+      })
+      option.value = name
+    }
+    paySelect.value = currentPayMethod
+
     const noteInput = field(t('detail.field.note'), t('detail.field.noteHint'), true).createEl('textarea', {      cls: 'bz-input bz-textarea',
     })
     noteInput.rows = 2
@@ -218,7 +242,29 @@ export class BillDetailModal extends Modal {
     }
 
     this.renderAttachments(root, entry)
-    this.renderMeta(root, entry)
+    const accountCell = this.renderMeta(root, entry)
+
+    // 改付款方式时，折叠区里的「账户」即时按新值重算，保存前就能看到归到哪
+    const accountNameOf = (value: string): string => {
+      const resolved = resolveAccount(
+        value.trim() === '' ? undefined : value.trim(),
+        entry.sourceRef.source,
+      )
+      return resolved.id === 'acct_external'
+        ? t('settings.account.kind.external')
+        : accountDisplayName(resolved)
+    }
+    let payMethodTouched = false
+    if (accountCell !== null) {
+      paySelect.addEventListener('change', () => {
+        payMethodTouched = true
+        accountCell.setText(accountNameOf(paySelect.value))
+      })
+    } else {
+      paySelect.addEventListener('change', () => {
+        payMethodTouched = true
+      })
+    }
 
     const errors = root.createDiv({ cls: 'bz-form-errors bz-hidden' })
 
@@ -252,6 +298,8 @@ export class BillDetailModal extends Modal {
           tags: parseTagText(tagsInput.value),
           reimbursement,
           flow: flowValue,
+          // 只改了别的字段时不动付款方式与账户（旧调用方语义不变）
+          ...(payMethodTouched ? { payMethod: paySelect.value.trim() } : {}),
         }
 
         const pickedPatch = categoryPatch(pickedCategory)
@@ -279,6 +327,18 @@ export class BillDetailModal extends Modal {
         save.setText(t('detail.btn.saving'))
         void (async () => {
           try {
+            // 改完付款方式后归类到的账户可能还不存在：先补建账户记录，
+            // 设置里的账户列表和详情里的「账户」才跟得上
+            if (payMethodTouched) {
+              const resolved = resolveAccount(
+                paySelect.value.trim() === '' ? undefined : paySelect.value.trim(),
+                entry.sourceRef.source,
+              )
+              if (resolved.id !== 'acct_external') {
+                const { origin: _origin, ...account } = resolved
+                await this.plugin.repo.putAccount(account)
+              }
+            }
             await this.plugin.repo.updateEntry(entry.id, patch)
             new Notice(t('detail.notice.saved'))
             this.close()
@@ -324,7 +384,7 @@ export class BillDetailModal extends Modal {
    * 来源、账户、批次这类信息不是每笔账都要看，折起来；
    * 但保留在页面上——去重、对账、报 bug 都要靠它。
    */
-  private renderMeta(root: HTMLElement, entry: Entry): void {
+  private renderMeta(root: HTMLElement, entry: Entry): HTMLElement | null {
     const rows: [string, string][] = [
       [t('detail.meta.source'), sourceName(entry.sourceRef.source)],
       [t('detail.meta.account'), accountLabelOf(this.accounts, entry.fromAccountId)],
@@ -360,10 +420,13 @@ export class BillDetailModal extends Modal {
       text: t('detail.metaCount', { n: rows.length }),
     })
     const grid = meta.createEl('dl', { cls: 'bz-detail-meta-grid' })
+    let accountCell: HTMLElement | null = null
     for (const [label, value] of rows) {
       grid.createEl('dt', { text: label })
-      grid.createEl('dd', { text: value })
+      const dd = grid.createEl('dd', { text: value })
+      if (label === t('detail.meta.account')) accountCell = dd
     }
+    return accountCell
   }
 
   private async remove(): Promise<void> {

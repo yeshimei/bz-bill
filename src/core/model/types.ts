@@ -614,6 +614,8 @@ export interface Repo {
   deleteRule(id: string): Promise<void>
   listCategories(): Promise<Category[]>
   putCategories(cats: Category[]): Promise<void>
+  /** 删除分类（按 id）；不存在的 id 静默跳过 */
+  deleteCategories(ids: string[]): Promise<void>
 }
 
 // ============================================================

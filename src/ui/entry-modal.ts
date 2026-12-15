@@ -16,6 +16,7 @@ import { Modal, Notice, type App } from 'obsidian'
 import type { Category, Entry } from '../core/model/types'
 import type { ManualEntryInput, ManualFlow } from '../core/manual/record'
 import { validateManualEntry } from '../core/manual/record'
+import { enabledPaymentMethodNames } from '../core/payment/methods'
 import { categoryLabelOf, categoryPatch, type PickedCategory } from '../core/classify/category-tree'
 import type BzBillPlugin from '../main'
 import { t, type MsgKey } from '../i18n/strings'
@@ -411,6 +412,24 @@ export class EntryModal extends Modal {
       if (needsRefund) loadRefundOptions()
     })
 
+    // 付款方式：选项来自设置里启用的项；一条启用的都没有时整栏隐藏。
+    // 选填，默认带出上次用过的（仍启用时），否则「不填」。
+    const enabledMethods = enabledPaymentMethodNames(this.plugin.settings.paymentMethods)
+    let payMethodSelect: HTMLSelectElement | null = null
+    if (enabledMethods.length > 0) {
+      const payField = field(t('entry.field.payMethod'), t('entry.field.payMethodHint'), true)
+      payMethodSelect = payField.createEl('select', { cls: 'bz-input' })
+      const none = payMethodSelect.createEl('option', { text: t('entry.payMethod.none') })
+      none.value = ''
+      const last = this.plugin.settings.lastPaymentMethod
+      const preferred = enabledMethods.includes(last) ? last : ''
+      for (const name of enabledMethods) {
+        const option = payMethodSelect.createEl('option', { text: name })
+        option.value = name
+      }
+      payMethodSelect.value = preferred
+    }
+
     const noteInput = field(t('entry.field.note'), t('entry.field.noteHint'), true).createEl(
       'textarea',
       {
@@ -452,12 +471,14 @@ export class EntryModal extends Modal {
                 : { subCategoryId: pickedPatch.subCategoryId }),
             }
 
+      const payMethod = payMethodSelect?.value ?? ''
       const input: ManualEntryInput = {
         date: dateInput.value.trim(),
         time: timeInput.value.trim(),
         merchant: this.merchantCombo?.getValue() ?? '',
         amount: amountInput.value.trim(),
         flow: flowSelect.value as ManualFlow,
+        ...(payMethod === '' ? {} : { payMethod }),
         ...(noteInput.value.trim() === '' ? {} : { note: noteInput.value.trim() }),
         ...(flowSelect.value === 'refund' && refundOfId !== '' ? { refundOf: refundOfId } : {}),
         ...categoryFields,
@@ -478,6 +499,15 @@ export class EntryModal extends Modal {
           if (result.added === 0) {
             new Notice(t('entry.notice.duplicate'))
           } else {
+            // 记住这次选过的付款方式，下次记账默认带出
+            if (payMethod !== '' && this.plugin.settings.lastPaymentMethod !== payMethod) {
+              this.plugin.settings.lastPaymentMethod = payMethod
+              try {
+                await this.plugin.saveSettings()
+              } catch {
+                /* 账已记下，设置落盘失败不阻断 */
+              }
+            }
             new Notice(t('entry.notice.saved'))
           }
           this.close()

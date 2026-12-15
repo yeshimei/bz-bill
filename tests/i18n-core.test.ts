@@ -61,9 +61,9 @@ describe('核心层的语言', () => {
   it('CSV 表头跟着界面语言', () => {
     setLocale('en')
     const csv = toCsv([])
-    expect(csv).toContain('Date,Amount,Type,Category,Merchant,Account,Source,Note')
+    expect(csv).toContain('Date,Amount,Type,Category,Merchant,Account,Payment method,Source,Note')
     setLocale('zh')
-    expect(toCsv([])).toContain('日期,金额,收支,分类,商户,账户,来源,备注')
+    expect(toCsv([])).toContain('日期,金额,收支,分类,商户,账户,付款方式,来源,备注')
   })
 
   it('内置分类与账户名跟着界面语言', () => {

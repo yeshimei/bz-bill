@@ -14063,3 +14063,51 @@ button.bz-rv-cat-trigger,
 .bz-rv-tabs.is-all-clear .bz-rv-tab.is-on b {
   color: var(--bz-accent);
 }
+
+
+/* ============================================================
+   付款方式 / 设置列表统一（2026-12-15）
+   ============================================================ */
+
+/* 设置项行内校验提示（保留天数 / 发薪日 / 审核条数 / 分类与付款方式的名称） */
+.bz-settings .bzs-setgrp .bz-set-note.is-error,
+.bz-settings .bzs-setgrp .bz-form-error {
+  color: var(--bz-danger);
+}
+
+/* 只有名称一项的小弹窗（付款方式、分类的新增 / 改名） */
+.modal.bz-pm-modal {
+  width: min(420px, 92vw);
+  max-width: min(420px, 92vw);
+  padding: 0;
+  border-radius: 18px;
+  border: 1px solid var(--background-modifier-border);
+  overflow: hidden;
+}
+
+.modal.bz-pm-modal .modal-content {
+  padding: 0;
+  background: transparent;
+}
+
+.modal.bz-pm-modal .modal-content.bz-pm {
+  padding: 20px 22px 20px;
+  background: var(--background-primary);
+  color: var(--bz-ink);
+}
+
+.bz-pm-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.bz-pm-extra .bz-field-head {
+  margin-top: 2px;
+}
+
+/* 账单页批量修改里的付款方式下拉 */
+.bz-batch-ops .bz-batch-pm {
+  max-width: 180px;
+}

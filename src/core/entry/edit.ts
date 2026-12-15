@@ -12,6 +12,7 @@ import { parseDateTime } from '../normalize/datetime'
 import { buildFingerprint } from '../normalize/fingerprint'
 import { normalizeMerchant } from '../normalize/merchant'
 import { parseAmountToCents } from '../normalize/money'
+import { resolveAccount } from '../account/resolve'
 import { t } from '../../i18n/strings'
 
 import type { Entry, FlowType, Txn } from '../model/types'
@@ -39,6 +40,11 @@ export interface EntryEditDraft {
    * 指纹一起重算。
    */
   flow?: FlowType
+  /**
+   * 付款方式：`undefined` 表示这次编辑不改它（旧调用方保持不动）；
+   * 空串表示清空成「不填」。改了会按规则重算账户归类（`fromAccountId`）。
+   */
+  payMethod?: string
 }
 
 export interface EntryEditResult {
@@ -105,6 +111,19 @@ export function buildEntryPatch(entry: Entry, draft: EntryEditDraft): EntryEditR
   const direction: 'in' | 'out' =
     nextFlow === 'expense' ? 'out' : nextFlow === 'income' || nextFlow === 'refund' ? 'in' : entry.direction
 
+  // 付款方式：payMethod 不参与指纹，但账户归类跟着它走。
+  // 清空按「没有付款方式」处理（导入来源有默认钱包时回落到来源钱包）。
+  let payMethodPatch: Partial<Entry> = {}
+  if (draft.payMethod !== undefined) {
+    const payMethod = draft.payMethod.trim()
+    const account = resolveAccount(payMethod === '' ? undefined : payMethod, entry.sourceRef.source)
+    payMethodPatch = {
+      payMethod: payMethod === '' ? undefined : payMethod,
+      fromAccountId: account.id,
+      accountOrigin: account.origin === 'fallback' ? 'fallback' : 'rule',
+    }
+  }
+
   const patch: Partial<Entry> = {
     amountCents: amountCents as number,
     date,
@@ -112,6 +131,7 @@ export function buildEntryPatch(entry: Entry, draft: EntryEditDraft): EntryEditR
     merchant,
     merchantKey,
     tags,
+    ...payMethodPatch,
     ...(flowChanged ? { flowType: nextFlow, direction } : {}),
     // 分类：二级带父级；一级直接落；空则两个都清掉
     categoryId: categoryId === '' ? undefined : categoryId,

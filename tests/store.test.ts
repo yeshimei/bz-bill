@@ -581,6 +581,16 @@ describe.each(repoCases)('$name', ({ make }) => {
 
     expect(await repo.listCategories()).toEqual([food, travel])
   })
+
+  it('分类删除：按 id 删掉，不存在的 id 静默跳过', async () => {
+    const repo = await make()
+    const food = makeCategory({ id: 'cat-del-food', name: '餐饮', order: 1 })
+    const travel = makeCategory({ id: 'cat-del-travel', name: '交通', order: 2 })
+    await repo.putCategories([food, travel])
+
+    await repo.deleteCategories(['cat-del-food', 'cat-not-there'])
+    expect(await repo.listCategories()).toEqual([travel])
+  })
 })
 
 // ============================================================

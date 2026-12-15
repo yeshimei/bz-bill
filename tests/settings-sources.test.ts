@@ -13,7 +13,15 @@ type FakeButton = {
   click: () => void;
 };
 
+type FakeToggle = {
+  value: boolean;
+  setValue: (v: boolean) => FakeToggle;
+  onChange: (fn: (v: boolean) => void) => FakeToggle;
+  flip: (v: boolean) => void;
+};
+
 const buttons: FakeButton[] = [];
+const toggles: FakeToggle[] = [];
 
 vi.mock('obsidian', () => ({
   Setting: class {
@@ -27,6 +35,17 @@ vi.mock('obsidian', () => ({
     }
     setDesc(desc: string): this {
       this.settingEl.dataset.desc = desc;
+      return this;
+    }
+    addToggle(cb: (t: FakeToggle) => void): this {
+      const toggle: FakeToggle = {
+        value: false,
+        setValue(v: boolean) { this.value = v; return this; },
+        onChange(fn: (v: boolean) => void) { this.flip = fn; return this; },
+        flip: () => undefined,
+      };
+      toggles.push(toggle);
+      cb(toggle);
       return this;
     }
     addButton(cb: (b: FakeButton) => void): this {
@@ -99,6 +118,7 @@ function harness(list: ReturnType<typeof profile>[] = []) {
 beforeEach(() => {
   document.body.innerHTML = '';
   buttons.length = 0;
+  toggles.length = 0;
   editorOpen.mockReset();
   confirmAction.mockReset();
   confirmAction.mockResolvedValue(true);
@@ -107,7 +127,7 @@ beforeEach(() => {
 describe('设置 · 我的来源', () => {
   it('空列表提示 + 预设库 + 新增入口', () => {
     const h = harness([]);
-    expect(h.container.querySelector('.bz-preview-note')).toBeTruthy();
+    expect(h.container.querySelector('.bz-set-note')).toBeTruthy();
     expect(h.container.querySelector('details.bz-presets')).toBeTruthy();
 
     const add = buttons.find((b) => b.text === t('src.add'))!;
@@ -115,15 +135,17 @@ describe('设置 · 我的来源', () => {
     expect(editorOpen).toHaveBeenCalledOnce();
   });
 
-  it('编辑、启停与删除都落到 settings', async () => {
+  it('编辑、启停与删除都落到 settings（启停是开关，不是文字按钮）', async () => {
     const p = profile('p1', '我的银行');
     const h = harness([p]);
     const edit = buttons.find((b) => b.text === t('src.edit'))!;
     edit.click();
     expect(editorOpen).toHaveBeenCalledOnce();
 
-    const toggle = buttons.find((b) => b.text === t('src.disable'))!;
-    toggle.click();
+    expect(buttons.some((b) => b.text === t('src.disable') || b.text === t('src.enable'))).toBe(false);
+    const toggle = toggles[0]!;
+    expect(toggle.value).toBe(true);
+    toggle.flip(false);
     await Promise.resolve();
     expect(h.plugin.settings.customSources[0]!.enabled).toBe(false);
     expect(h.plugin.saveSettings).toHaveBeenCalled();

@@ -48,6 +48,7 @@ function tableHeader(): string[] {
     t('exp.col.category'),
     t('exp.col.merchant'),
     t('exp.col.account'),
+    t('exp.col.payMethod'),
     t('exp.col.source'),
     t('exp.col.note'),
   ]
@@ -126,6 +127,7 @@ function renderFile(
         entry.flowType === 'refund' ? t('exp.md.refundTag', { category }) : category,
         entry.merchant,
         accountLabel(entry.fromAccountId, accountNameMap),
+        entry.payMethod ?? '',
         entry.flowType === 'transfer' ? t('exp.md.transferTag', { source }) : source,
         entry.note ?? '',
       ]),

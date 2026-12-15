@@ -33,6 +33,7 @@ function headerRow(): string[] {
     t('exp.col.category'),
     t('exp.col.merchant'),
     t('exp.col.account'),
+    t('exp.col.payMethod'),
     t('exp.col.source'),
     t('exp.col.note'),
   ]
@@ -52,6 +53,7 @@ export function toCsv(entries: Entry[], opts: CsvExportOptions = {}): string {
         categoryLabel(entry.categoryId, categoryNameMap),
         entry.merchant,
         accountLabel(entry.fromAccountId, accountNameMap),
+        entry.payMethod ?? '',
         sourceLabel(entry.sourceRef.source),
         entry.note ?? '',
       ]
