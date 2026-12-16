@@ -87,50 +87,69 @@
 bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净**。
 
 - **跨源归一**：支付宝、微信、银行、美团京东等平台的字段先归到同一套模型，再谈统计。
-- **增量不重复**：同一笔账单反复导入不会变成三份，跨平台重复也能认出来。
+- **增量不重复**：同一笔账单反复导入不会变成三份，重复导入会被拦下。
 - **可回滚**：每次导入是一批，可以整批撤销；账目可以删，重新导入同一份还能补回来。
 
 ## 功能
 
-| 类别 | 功能 |
-|---|---|
-| **导入** | 支付宝 CSV / ZIP（GBK 与 UTF-8 都认） |
-|  | 微信 CSV / XLSX / ZIP |
-|  | 银行流水 CSV / XLSX |
-|  | 美团、京东、淘宝、抖音等通用 CSV / XLSX，按表头猜列 |
-|  | 拖进视图、选文件，或把文件丢进「账单信箱」目录自动导入 |
-|  | 导入预览：列映射可改，没看懂的行单独列出，不拖垮整批 |
-|  | 截图记一笔：付款截图交给视觉模型认金额、日期、商户 |
-|  | 手动记一笔：商户从账本里搜，不用从头打 |
-| **查重** | 平台单号强匹配 → 内容指纹 → 相似度模糊匹配 |
-|  | 跨平台同一笔也能认出来，反复导入不会翻倍 |
-|  | 退款与原消费自动配对，统计时按净额算 |
-|  | 与已入库数据冲突的笔标红，不静默覆盖 |
-| **审核** | 每笔给出「录入 / 合并 / 删除」建议与置信度，按绿黄橙红分档 |
-|  | 绿区自动确认，黄区逐笔定分类，橙区合并与删除必须看一眼 |
-|  | 整组确认、按当前选择全部确认、切到别的待审批次 |
-|  | 勾「记住这个商户」写一条规则，下次直接分类 |
-|  | AI 认商户：按商户名问一次，不按笔数花钱 |
-|  | AI 复核整批：只标出分类分歧，不覆盖你已经选的 |
-|  | 坏行列表：哪些行没看懂、为什么，原样可查 |
-| **账单** | 日 / 月 / 年三种视图，年视图按月折叠 |
-|  | 搜索商户、备注、金额；按收入 / 支出 / 不计收支 / 待报销筛 |
-|  | 点分类条筛一类，多选批量改分类 |
-|  | 详情页改金额、日期、时间、商户、分类、备注、标签、报销状态 |
-|  | 删除二次确认；删掉的账重新导入同一份账单可以补回来 |
-|  | 导出 Markdown（按月分文件）、JSON、CSV；按月生成月报 |
-| **分析** | 任意期间：本月 / 上月 / 近 30 天 / 今年 / 全部 / 自定义 |
-|  | 净支出、支出与收入、日均（只按有支出的日子算） |
-|  | 花在哪：分类占比；花给谁：商户排行 |
-|  | 固定支出与订阅：同商户、固定间隔、金额波动 ≤10% |
-|  | 收支构成环形图；值得注意：退款找不到对应消费、某类占比异常 |
-|  | AI 对话：数字先由本地代码算好，模型只解释 |
-| **数据** | 账本存在库根 `bz-bill/` 目录，一行一笔 JSONL，可以自己备份、自己看 |
-|  | 备份成 zip / 从 zip 恢复；恢复前二次确认 |
-|  | 最近 8 次导入可逐批撤销；清空全部账目也有二次确认 |
-|  | 原始账单保留天数可调，到期自动清理，已入库的账不受影响 |
-|  | 支付方式自动归档成账户，填一次实际余额之后按流水推算 |
-|  | 分类：内置 69 个，可加自定义；规则可改分类、停用、删除 |
+| 类别 | 功能 | 基础版 | 高级版 |
+|---|:---|:---:|:---:|
+| **导入与清洗** | 支付宝 / 微信 / 银行 / CSV·XLSX·OFX<br><sub>支付宝交易明细与记账本、微信、银行，及通用表格</sub> | ✓ | ✓ |
+|  | 导入预览与列映射<br><sub>可改列映射、日期顺序、正负号、小数逗号与分隔符</sub> | ✓ | ✓ |
+|  | 自定义来源与列映射<br><sub>保存列映射与日期、正负号、小数规则，下次自动识别</sub> | ✓ | ✓ |
+|  | 账单信箱自动导入<br><sub>监听文件夹，可接 AI 认商户</sub> | ✓ | ✓ |
+|  | 三级查重与重复导入防护<br><sub>重复导入会提示并挡下，不重复入账</sub> | ✓ | ✓ |
+|  | 重导变更审阅<br><sub>金额、方向、状态变更逐条应用或忽略；状态变退款补冲销</sub> | ✓ | ✓ |
+|  | 退款配对与净额统计<br><sub>平台单号 + 商家/商户单号强配；跨月、多笔部分退款自动冲销</sub> | ✓ | ✓ |
+|  | 冲突笔标红 | ✓ | ✓ |
+|  | 外币不混算<br><sub>原币展示，未折算金额不计入本位币合计</sub> | ✓ | ✓ |
+| **审核** | 四档分色与置信度 | ✓ | ✓ |
+|  | 整组确认与逐笔改分类<br><sub>一组只看一次，展开仍可逐笔改</sub> | ✓ | ✓ |
+|  | 自动判定绿区<br><sub>账户划转、平台噪音、收款码、单边小额往来自动归类</sub> | ✓ | ✓ |
+|  | 往来分组卡片<br><sub>账户划转、红包、收款码、个人往来按组给口径</sub> | ✓ | ✓ |
+|  | 审核时改字段<br><sub>入库前改金额、日期、商户、流向、分类、备注</sub> | ✓ | ✓ |
+|  | 记住这个商户<br><sub>分类 / 删留 / 改商户名；基础版 50 条 · 高级版不限</sub> | 部分 | ✓ |
+|  | 坏行列表：哪行没看懂 | ✓ | ✓ |
+|  | AI 认商户<br><sub>按商户聚合批量问，结果缓存</sub> | — | ✓ |
+|  | AI 复核整批<br><sub>只标分歧，不覆盖已选</sub> | — | ✓ |
+| **账单** | 日 / 月 / 年三视图 | ✓ | ✓ |
+|  | 搜索与多条件筛选<br><sub>方向、分类、报销、付款方式等</sub> | ✓ | ✓ |
+|  | 详情编辑与批量改分类<br><sub>含批量改付款方式</sub> | ✓ | ✓ |
+|  | 删除二次确认、重新导入补回 | ✓ | ✓ |
+|  | 已忽略账单可恢复<br><sub>可搜索、按原因查看、批量恢复</sub> | ✓ | ✓ |
+|  | 报销垫付标记<br><sub>待报销 / 已报销与筛选；账龄分析在高级版</sub> | ✓ | ✓ |
+|  | 备注与标签<br><sub>给账单加备注、标签</sub> | ✓ | ✓ |
+| **分析** | 统计区间 | ✓ | ✓ |
+|  | 净支出 / 支出 / 收入 / 日均 | ✓ | ✓ |
+|  | 分类占比 | ✓ | ✓ |
+|  | 商户排行 | ✓ | ✓ |
+|  | 月度走势与收支构成 | ✓ | ✓ |
+|  | 订阅识别<br><sub>基础版列前 3 条 · 高级版完整清单</sub> | 部分 | ✓ |
+|  | 值得注意<br><sub>基础版 4 类 · 高级版 10 类</sub> | 部分 | ✓ |
+|  | 本月预测<br><sub>月底会花到多少</sub> | — | ✓ |
+|  | 金额结构<br><sub>笔数分布、中位数、大额占比</sub> | — | ✓ |
+|  | 周内与月内节律<br><sub>周几、发薪日前后</sub> | — | ✓ |
+|  | 商户深度<br><sub>均价、复购间隔、趋势</sub> | — | ✓ |
+|  | 分类漂移<br><sub>同比结构变了什么</sub> | — | ✓ |
+|  | 消费集中度 | — | ✓ |
+|  | 报销账龄 | — | ✓ |
+|  | 全年日历热力图 | — | ✓ |
+| **录入** | 手动记一笔<br><sub>商户历史联想，可关联原支出记退款</sub> | ✓ | ✓ |
+|  | 截图记一笔<br><sub>多图识别、原图留档，草稿仍进审核</sub> | — | ✓ |
+| **数据** | 本地 JSONL 账本<br><sub>自己的文件，自己看</sub> | ✓ | ✓ |
+|  | 备份与恢复<br><sub>zip 备份恢复，自动轮换</sub> | ✓ | ✓ |
+|  | 按批撤销最近 8 次导入 | ✓ | ✓ |
+|  | 账户余额推算<br><sub>按付款方式归档，期初基准推算余额</sub> | ✓ | ✓ |
+|  | 数据目录可迁移<br><sub>账本与附件目录可改，支持迁移</sub> | ✓ | ✓ |
+|  | 分类与付款方式管理<br><sub>自建二级分类、付款方式增改停删</sub> | ✓ | ✓ |
+|  | 首页模块开关<br><sub>首页概览与模块显隐可配置</sub> | ✓ | ✓ |
+|  | 账目可追溯<br><sub>来源、批次、原始单号、退款关联</sub> | ✓ | ✓ |
+| **输出与 AI** | CSV / JSON / Markdown 导出<br><sub>当前视图或全库导出</sub> | ✓ | ✓ |
+|  | 月报生成<br><sub>最近一个月写成 Markdown 月报，落 账单/报告</sub> | ✓ | ✓ |
+|  | 多模型接入<br><sub>DeepSeek / OpenAI / Claude / Gemini / Ollama / LM Studio / 自定义端点</sub> | — | ✓ |
+|  | 账本问答<br><sub>流式回答、会话历史、内嵌图表；数字本地算</sub> | — | ✓ |
+
+合计：基础版 38 项，高级版 54 项（「部分」不计入合计）。
 
 ## 付费说明
 
@@ -147,7 +166,7 @@ bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净
 2. **指纹**：没有单号时，用「时间 + 金额 + 收支方向 + 归一化后的商户」算一个指纹。
 3. **模糊**：时间在同一窗口、金额相同、商户名相似，列为候选交给审核页判断。
 
-同一笔在支付宝和微信各导一次，会命中跨源规则；退款单独成行，但会与原消费配对，统计时冲减。
+同一笔账单反复导入不会重复入账；退款单独成行，但会与原消费配对，统计时冲减。
 
 ## 数据存在哪
 
@@ -309,50 +328,69 @@ While the review is pending, install with [BRAT](https://github.com/TfTHacker/ob
 Platform exports are raw transaction lists, and the same payment shows up in Alipay, WeChat and your bank. bz bill does not try to be a bookkeeping app; it cleans the stream:
 
 - **Normalise across sources** — every platform's columns map onto one model before any stats are computed.
-- **Incremental, never duplicated** — re-importing the same export does not double your ledger; cross-platform duplicates are recognised too.
+- **Incremental, never duplicated** — re-importing the same export does not double your ledger; duplicate imports are caught.
 - **Rollback by design** — each import is a batch you can undo, and a deleted entry comes back when you re-import the same bill.
 
 ### Features
 
-| Group | Feature |
-|---|---|
-| **Import** | Alipay CSV / ZIP (GBK and UTF-8) |
-|  | WeChat CSV / XLSX / ZIP |
-|  | Bank statements CSV / XLSX |
-|  | Generic CSV / XLSX from Meituan, JD, Taobao, Douyin — columns guessed from headers |
-|  | Drag into the view, pick a file, or drop files into an inbox folder for automatic import |
-|  | Import preview: remap columns, see unreadable rows without failing the whole batch |
-|  | Snapshot entry: let a vision model read amount, date and merchant from a payment screenshot |
-|  | Manual entry: search merchants from your ledger instead of retyping |
-| **Dedupe** | Platform ID → content fingerprint → fuzzy match |
-|  | The same payment across platforms is recognised; re-imports never double |
-|  | Refunds pair with their original purchase and count net |
-|  | Conflicts with stored entries are flagged, never silently overwritten |
-| **Review** | Every row gets an accept / merge / drop suggestion with confidence, grouped green / yellow / orange / red |
-|  | Green is confirmed automatically; yellow needs a category; orange (merge / drop) always needs a look |
-|  | Confirm a group, confirm the current selection, switch between pending batches |
-|  | "Remember this merchant" writes a rule for next time |
-|  | AI merchant lookup: one question per merchant, not per transaction |
-|  | AI batch review: flags category disagreements without overwriting your choices |
-|  | Failed-row list: what could not be read, and why |
-| **Bills** | Day / month / year views, months fold in the year view |
-|  | Search merchant, note and amount; filter by income / expense / not counted / pending reimbursement |
-|  | Tap a category chip to filter; multi-select for batch recategorise |
-|  | Detail page edits amount, date, time, merchant, category, note, tags and reimbursement |
-|  | Deleting asks twice; re-importing the same bill brings the entry back |
-|  | Export Markdown (one file per month), JSON, CSV; monthly report |
-| **Insights** | Any range: this month / last month / last 30 days / this year / all / custom |
-|  | Net spend, expense and income, daily average over days with spending |
-|  | Where it went (categories) and who got it (merchants) |
-|  | Recurring and subscriptions: same merchant, fixed interval, amount variance ≤10% |
-|  | Composition donut; notices such as a refund with no matching purchase |
-|  | AI chat: numbers are computed locally first, the model only explains them |
-| **Data** | Ledger lives in `bz-bill/` at the vault root as line-delimited JSONL you can inspect and back up |
-|  | Backup to zip / restore from zip, both behind a confirmation |
-|  | Undo any of the last 8 imports; clearing every entry asks first |
-|  | Raw-row retention in days, pruned automatically without touching stored entries |
-|  | Payment methods grouped into accounts; enter one real balance and the rest is derived |
-|  | 69 built-in categories plus your own; rules can be retargeted, disabled or deleted |
+| Group | Feature | Free | Pro |
+|---|:---|:---:|:---:|
+| **Import & cleanup** | Alipay / WeChat / bank / CSV·XLSX·OFX<br><sub>Alipay transaction details and cashbook, WeChat, banks, generic sheets</sub> | ✓ | ✓ |
+|  | Import preview and column mapping<br><sub>edit column mapping, date order, signs, decimal comma, delimiter</sub> | ✓ | ✓ |
+|  | Custom sources and column mapping<br><sub>saves column mapping plus date, sign and decimal rules for next time</sub> | ✓ | ✓ |
+|  | Auto-import from the inbox folder<br><sub>watches a folder; optional AI merchant naming</sub> | ✓ | ✓ |
+|  | Three-tier dedupe and duplicate-import guard<br><sub>repeat imports are flagged instead of added twice</sub> | ✓ | ✓ |
+|  | Re-import change review<br><sub>apply or ignore amount, direction and status changes; refund status adds an offset</sub> | ✓ | ✓ |
+|  | Refund pairing and net totals<br><sub>platform order ID + merchant order ID matching; cross-month and partial refunds offset automatically</sub> | ✓ | ✓ |
+|  | Conflicting rows flagged in red | ✓ | ✓ |
+|  | No mixing currencies<br><sub>shown in original currency; unconverted amounts stay out of base-currency totals</sub> | ✓ | ✓ |
+| **Review** | Four-tier colouring and confidence | ✓ | ✓ |
+|  | Confirm a whole group, recategorise per row<br><sub>one review per group, still editable row by row</sub> | ✓ | ✓ |
+|  | Auto-reviewed green zone<br><sub>transfers, platform noise, payment QR codes and small one-sided items classified automatically</sub> | ✓ | ✓ |
+|  | Counterparty group cards<br><sub>transfers, red packets, payment QR codes and personal flows grouped with one decision</sub> | ✓ | ✓ |
+|  | Edit fields during review<br><sub>change amount, date, merchant, direction, category or note before import</sub> | ✓ | ✓ |
+|  | Remember this merchant<br><sub>category / keep or drop / merchant rename; Free: 50 rules, Pro: unlimited</sub> | Partial | ✓ |
+|  | Bad-row list: which line we could not read | ✓ | ✓ |
+|  | AI merchant naming<br><sub>batched per merchant, results cached</sub> | — | ✓ |
+|  | AI review of a whole batch<br><sub>flags disagreements only</sub> | — | ✓ |
+| **Bills** | Day / month / year views | ✓ | ✓ |
+|  | Search and multi-condition filters<br><sub>direction, category, reimbursement, payment method and more</sub> | ✓ | ✓ |
+|  | Detail editing and batch recategorising<br><sub>includes batch payment-method editing</sub> | ✓ | ✓ |
+|  | Delete confirmation, re-import to restore | ✓ | ✓ |
+|  | Restore ignored bills<br><sub>searchable, view by reason, restore in bulk</sub> | ✓ | ✓ |
+|  | Reimbursement markers<br><sub>pending / reimbursed and filtering; ageing analysis is Pro</sub> | ✓ | ✓ |
+|  | Notes and tags<br><sub>add notes and tags to bills</sub> | ✓ | ✓ |
+| **Analysis** | Date range | ✓ | ✓ |
+|  | Net spend / expense / income / daily average | ✓ | ✓ |
+|  | Category share | ✓ | ✓ |
+|  | Merchant ranking | ✓ | ✓ |
+|  | Monthly trend and income/expense mix | ✓ | ✓ |
+|  | Subscription detection<br><sub>free: top 3 · Pro: full list</sub> | Partial | ✓ |
+|  | Worth a look<br><sub>free: 4 kinds · Pro: 10 kinds</sub> | Partial | ✓ |
+|  | Month forecast<br><sub>where this month is heading</sub> | — | ✓ |
+|  | Amount structure<br><sub>count buckets, median, largest share</sub> | — | ✓ |
+|  | Weekly and monthly rhythm<br><sub>weekday, before/after payday</sub> | — | ✓ |
+|  | Merchant depth<br><sub>average ticket, repurchase gap, trend</sub> | — | ✓ |
+|  | Category drift<br><sub>what changed against last year</sub> | — | ✓ |
+|  | Spend concentration | — | ✓ |
+|  | Reimbursement ageing | — | ✓ |
+|  | Year-long calendar heatmap | — | ✓ |
+| **Entry** | Add one by hand<br><sub>merchant history suggestions; link an original expense as a refund</sub> | ✓ | ✓ |
+|  | Add one from a screenshot<br><sub>multi-image recognition, original image kept, drafts still go to review</sub> | — | ✓ |
+| **Data** | Local JSONL ledger<br><sub>your own plain files</sub> | ✓ | ✓ |
+|  | Backup and restore<br><sub>zip backup and restore, automatic rotation</sub> | ✓ | ✓ |
+|  | Undo the last 8 imports, batch by batch | ✓ | ✓ |
+|  | Account balance projection<br><sub>grouped by payment method; opening balances project balances</sub> | ✓ | ✓ |
+|  | Movable data folder<br><sub>ledger and attachment folders can be changed and moved</sub> | ✓ | ✓ |
+|  | Category and payment-method management<br><sub>create subcategories; add, edit, disable or delete payment methods</sub> | ✓ | ✓ |
+|  | Home module toggles<br><sub>home overview and module visibility configurable</sub> | ✓ | ✓ |
+|  | Traceable records<br><sub>source, batch, original order ID, refund link</sub> | ✓ | ✓ |
+| **Output & AI** | CSV / JSON / Markdown export<br><sub>export the current view or the whole ledger</sub> | ✓ | ✓ |
+|  | Monthly report<br><sub>writes the last month as a Markdown report into the reports folder</sub> | ✓ | ✓ |
+|  | Multiple AI providers<br><sub>DeepSeek / OpenAI / Claude / Gemini / Ollama / LM Studio / custom endpoint</sub> | — | ✓ |
+|  | Ask the ledger<br><sub>streaming answers, chat history, inline charts; numbers computed locally</sub> | — | ✓ |
+
+Total: Free 38 items, Pro 54 items (partial rows count toward neither total).
 
 ### Paid features
 
