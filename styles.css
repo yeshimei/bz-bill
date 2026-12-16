@@ -10242,6 +10242,8 @@ button.bz-year-month-enter {
 }
 
 .bz-plan-row > .bz-plan-name {
+  flex-wrap: wrap;
+  row-gap: 2px;
   padding-left: 22px;
   padding-right: 12px;
   font-size: 12.5px;
@@ -10250,9 +10252,17 @@ button.bz-year-month-enter {
   opacity: 0.92;
 }
 
+/* 功能名不许被副标挤成两三个字一行：挤不下时让副标换行 */
+.bz-plan-row > .bz-plan-name > span {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
 .bz-plan-row > .bz-plan-name em {
   font-style: normal;
   margin-left: 6px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 10.5px;
   color: var(--bz-faint);
 }
@@ -10486,6 +10496,12 @@ button.bz-year-month-enter {
 
   .bz-plan-row > .bz-plan-name {
     padding-left: 16px;
+  }
+
+  /* 手机窄屏：副标独占第二行，带副标的行上下对齐成两段，不再和名字抢宽度 */
+  .bz-plan-row > .bz-plan-name em {
+    flex-basis: 100%;
+    margin-left: 0;
   }
 
   .bz-plan-row.is-group > .bz-plan-name {
