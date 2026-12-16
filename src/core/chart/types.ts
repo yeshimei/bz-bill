@@ -37,6 +37,17 @@ export interface ChartReference {
   label: string
 }
 
+import type { MerchantClassKey } from '../util/category-rule'
+
+export type { MerchantClassKey }
+
+export interface ChartClassLegendItem {
+  key: MerchantClassKey
+  label: string
+  /** 元 */
+  value: number
+}
+
 export interface ChartPayload {
   kind: ChartKind
   form: ChartForm
@@ -55,4 +66,8 @@ export interface ChartPayload {
   highlightLast?: boolean
   /** 图下的一行脚注（如「较上月 +12.4% · 较月均 +23%」） */
   footnote?: string
+  /** 横向条逐条上色（商户图用） */
+  barClasses?: MerchantClassKey[]
+  /** 分色图例：三列的名称与合计 */
+  classLegend?: ChartClassLegendItem[]
 }

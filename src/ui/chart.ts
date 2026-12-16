@@ -234,6 +234,15 @@ export function renderChart(
     head.createSpan({ cls: 'bz-chart-pill', text: payload.pill })
   }
 
+  if (payload.classLegend !== undefined && payload.classLegend.length > 0) {
+    const key = wrap.createDiv({ cls: 'bz-chart-key' })
+    for (const item of payload.classLegend) {
+      const span = key.createSpan()
+      span.createEl('i', { cls: `is-${item.key}` })
+      span.createSpan({ text: `${item.label} ${money(item.value)}` })
+    }
+  }
+
   // 画布和图例包一层：环形图要左右并排（一个 188px 高的圆 + 三行图例
   // 上下摆起来能吃掉半屏），横条则保持上下
   const body = wrap.createDiv({ cls: 'bz-chart-body' })
@@ -253,6 +262,14 @@ export function renderChart(
   }
 
   adorn(plot, payload, height)
+  if (payload.form === 'bar-horizontal' && payload.barClasses !== undefined) {
+    // 横条开了 reverseData：DOM 里第一根画在最下面，颜色要按标签顺序反过来对
+    const bars = plot.findAll('.ct-bar').slice().reverse()
+    bars.forEach((bar, index) => {
+      const key = payload.barClasses?.[index]
+      if (key !== undefined) bar.classList.add(`is-${key}`)
+    })
+  }
   renderLegend(body, payload)
   if (payload.footnote !== undefined && payload.footnote !== '') {
     wrap.createDiv({ cls: 'bz-chart-footnote', text: payload.footnote })
@@ -265,6 +282,93 @@ export function renderChart(
       // 容器已经先被移除时 destroy 会抛，忽略即可
     }
   }
+}
+
+/** 分类漂移折线的一条序列（今年逐月；新增类画虚线） */
+export interface DriftChartSeries {
+  values: number[]
+  isNew: boolean
+}
+
+/**
+ * 分类漂移多线折线：每条线一个分类的逐月净支出，最近 3 个变化最大的分类。
+ *
+ * 和预测折线一样不走 Chartist：三条线共用一条基线，颜色靠 CSS class，
+ * 数字全部来自 `CategoryDrift.nowSeries`（纯核心算好）。
+ */
+export function renderDriftChart(
+  host: HTMLElement,
+  months: string[],
+  series: DriftChartSeries[],
+): void {
+  const box = host.createDiv({ cls: 'bz-pro-drift-chart' })
+  const NS = 'http://www.w3.org/2000/svg'
+  const W = 320
+  const H = 132
+  const pad = { top: 10, right: 8, bottom: 24, left: 8 }
+  const count = months.length
+  const high = niceHigh(Math.max(...series.flatMap((line) => line.values), 1))
+  const xOf = (index: number): number =>
+    count <= 1
+      ? W / 2
+      : pad.left + (index / (count - 1)) * (W - pad.left - pad.right)
+  const yOf = (value: number): number =>
+    pad.top + (1 - value / high) * (H - pad.top - pad.bottom)
+
+  const svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
+  svg.setAttribute('class', 'bz-drift-svg')
+  svg.setAttribute('aria-hidden', 'true')
+
+  const base = document.createElementNS(NS, 'line')
+  base.setAttribute('x1', String(pad.left))
+  base.setAttribute('x2', String(W - pad.right))
+  base.setAttribute('y1', String(H - pad.bottom))
+  base.setAttribute('y2', String(H - pad.bottom))
+  base.setAttribute('class', 'is-base')
+  svg.appendChild(base)
+
+  series.forEach((line, index) => {
+    const cls = `bz-drift-series is-s${index}${line.isNew ? ' is-new' : ''}`
+    if (line.values.length === 1) {
+      const dot = document.createElementNS(NS, 'circle')
+      dot.setAttribute('cx', xOf(0).toFixed(1))
+      dot.setAttribute('cy', yOf(line.values[0] ?? 0).toFixed(1))
+      dot.setAttribute('r', '3')
+      dot.setAttribute('class', cls)
+      svg.appendChild(dot)
+      return
+    }
+    const lineEl = document.createElementNS(NS, 'polyline')
+    lineEl.setAttribute(
+      'points',
+      line.values.map((value, i) => `${xOf(i).toFixed(1)},${yOf(value).toFixed(1)}`).join(' '),
+    )
+    lineEl.setAttribute('class', cls)
+    svg.appendChild(lineEl)
+  })
+
+  // 横轴只标首 / 中 / 尾三个月：12 个点全标会挤成一团
+  const crossYear = new Set(months.map((month) => month.slice(0, 4))).size > 1
+  const ticks = [...new Set(count <= 1 ? [0] : [0, Math.floor((count - 1) / 2), count - 1])]
+  for (const index of ticks) {
+    const month = months[index]
+    if (month === undefined) continue
+    const label = document.createElementNS(NS, 'text')
+    label.setAttribute('x', xOf(index).toFixed(1))
+    label.setAttribute('y', String(H - 6))
+    label.setAttribute(
+      'text-anchor',
+      index === 0 ? 'start' : index === count - 1 ? 'end' : 'middle',
+    )
+    label.setAttribute('class', 'bz-drift-axis')
+    label.textContent = crossYear
+      ? t('chart.crossMonth', { year: month.slice(2, 4), month: month.slice(5, 7) })
+      : t('chart.month', { n: Number(month.slice(5, 7)) })
+    svg.appendChild(label)
+  }
+
+  box.appendChild(svg)
 }
 
 /**

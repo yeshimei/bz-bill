@@ -90,4 +90,45 @@ describe('detectSubscriptions', () => {
     )
     expect(items[0]?.expired).toBe(false)
   })
+
+  it('月化金额：周订阅按 52/12 折算，年订阅除以 12，月订阅原额', () => {
+    const weekly = detectSubscriptions(
+      [
+        entry('1', '2026-10-01', 1500),
+        entry('2', '2026-10-08', 1500),
+        entry('3', '2026-10-15', 1500),
+        entry('4', '2026-10-22', 1500),
+      ],
+      { now: '2026-10-25' },
+    )
+    expect(weekly[0]?.monthlyCents).toBe(6500)
+
+    const monthly = detectSubscriptions(
+      [entry('1', '2026-08-05', 2500), entry('2', '2026-09-05', 2500), entry('3', '2026-10-05', 2500)],
+      { now: '2026-11-01' },
+    )
+    expect(monthly[0]?.monthlyCents).toBe(2500)
+
+    const yearly = detectSubscriptions(
+      [
+        entry('1', '2024-08-05', 12000),
+        entry('2', '2025-08-05', 12000),
+        entry('3', '2026-08-05', 12000),
+      ],
+      { now: '2026-11-01' },
+    )
+    expect(yearly[0]?.monthlyCents).toBe(1000)
+  })
+
+  it('带上主导分类（按笔数最多），供方案引擎排除居住类固定扣款', () => {
+    const items = detectSubscriptions(
+      [
+        { ...entry('1', '2026-08-05', 250000, '房东'), categoryId: 'cat_housing' },
+        { ...entry('2', '2026-09-05', 250000, '房东'), categoryId: 'cat_housing' },
+        { ...entry('3', '2026-10-05', 250000, '房东'), categoryId: 'cat_housing' },
+      ],
+      { now: '2026-11-01' },
+    )
+    expect(items[0]?.categoryId).toBe('cat_housing')
+  })
 })

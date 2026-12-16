@@ -16,6 +16,8 @@ export interface SubscriptionItem {
   count: number
   /** 中位金额（分） */
   avgCents: number
+  /** 折成每月的金额（分）：周订阅 ×52/12、年订阅 ÷12 */
+  monthlyCents: number
   cadence: SubscriptionCadence
   /** 间隔天数，展示用 */
   cadenceDays: number
@@ -23,6 +25,8 @@ export interface SubscriptionItem {
   nextDate: string
   /** 下次扣款已早于参考「今天」：已停扣 / 过期，界面不再显示「下次扣款」 */
   expired: boolean
+  /** 这组扣款里出现最多的分类；方案引擎靠它把居住类固定扣款排除掉 */
+  categoryId?: string
 }
 
 export interface SubscriptionOptions {
@@ -36,6 +40,37 @@ export interface SubscriptionOptions {
 const DAY_MS = 24 * 60 * 60 * 1000
 const DEFAULT_MIN_COUNT = 3
 const DEFAULT_TOLERANCE = 0.1
+
+/** 按周期折成每月的金额（分）：周订阅按 52/12 折算 */
+export function monthlyCentsOf(avgCents: number, cadence: SubscriptionCadence): number {
+  if (cadence === 'weekly') return Math.round((avgCents * 52) / 12)
+  if (cadence === 'yearly') return Math.round(avgCents / 12)
+  return avgCents
+}
+
+/** 一组扣款里出现最多的分类；并列时取金额更大的那个 */
+function dominantCategory(group: Entry[]): string | undefined {
+  const stat = new Map<string, { count: number; total: number }>()
+  for (const entry of group) {
+    const id = entry.categoryId
+    if (id === undefined || id === '') continue
+    const item = stat.get(id) ?? { count: 0, total: 0 }
+    item.count += 1
+    item.total += entry.amountCents
+    stat.set(id, item)
+  }
+  let best: string | undefined
+  let bestCount = 0
+  let bestTotal = 0
+  for (const [id, item] of stat) {
+    if (item.count > bestCount || (item.count === bestCount && item.total > bestTotal)) {
+      best = id
+      bestCount = item.count
+      bestTotal = item.total
+    }
+  }
+  return best
+}
 
 function pad2(value: number): string {
   return String(value).padStart(2, '0')
@@ -113,16 +148,19 @@ export function detectSubscriptions(
     const nextDate = addDays(last.date, cadence.days)
     // 过期订阅不丢弃：收进「已过期」一组，标最后扣款日，而不是继续报一个过去的「下次扣款」
     const expired = opts.now !== undefined && nextDate < opts.now
+    const categoryId = dominantCategory(sorted)
     items.push({
       merchantKey,
       merchant: last.merchant || merchantKey,
       count: sorted.length,
       avgCents: avg,
+      monthlyCents: monthlyCentsOf(avg, cadence.cadence),
       cadence: cadence.cadence,
       cadenceDays: cadence.days,
       lastDate: last.date,
       nextDate,
       expired,
+      ...(categoryId === undefined ? {} : { categoryId }),
     })
   }
 

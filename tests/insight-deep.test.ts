@@ -320,6 +320,21 @@ describe('消费集中度', () => {
     expect(conc.topShare).toBeCloseTo(0.1, 4)
   })
 
+  it('给出每家商户的占比序列（降序）供点阵使用', () => {
+    const entries: Entry[] = [
+      entry('2026-03-02', 60_000, 'expense', '甲'),
+      entry('2026-03-03', 10_000, 'expense', '乙'),
+      entry('2026-03-04', 10_000, 'expense', '丙'),
+      entry('2026-03-05', 10_000, 'expense', '丁'),
+      entry('2026-03-06', 10_000, 'expense', '戊'),
+    ]
+    const conc = analyzeDeep(entries, { now: NOW }).concentration
+    expect(conc.shares).toHaveLength(5)
+    expect(conc.shares[0]).toBeCloseTo(0.6, 4)
+    expect(conc.shares[4]).toBeCloseTo(0.1, 4)
+    expect(analyzeDeep([], { now: NOW }).concentration.shares).toEqual([])
+  })
+
   it('一笔都没有时全为零', () => {
     const conc = analyzeDeep([], { now: NOW }).concentration
     expect(conc.merchantCount).toBe(0)
@@ -430,12 +445,57 @@ describe('分类漂移', () => {
     expect(analyzeDeep(entries, { now: NOW, ...RANGE }).drift).toEqual([])
   })
 
-  it('没给区间就不做同比——没有区间就没有「同期」这回事', () => {
+  it('不给区间时取最近 12 个完整自然月逐月对比去年同月（本月未走完不算）', () => {
     const entries: Entry[] = [
-      entry('2026-03-02', 60_000, 'expense', '星巴克', 'cat_food'),
-      entry('2025-03-02', 40_000, 'expense', '星巴克', 'cat_food'),
+      entry('2026-02-02', 60_000, 'expense', '星巴克', 'cat_food'),
+      entry('2026-01-10', 20_000, 'expense', '星巴克', 'cat_food'),
+      entry('2026-03-05', 99_000, 'expense', '星巴克', 'cat_food'),
+      entry('2025-02-02', 40_000, 'expense', '星巴克', 'cat_food'),
+      entry('2025-01-10', 10_000, 'expense', '星巴克', 'cat_food'),
+      // 更早（去年窗口之外）不计
+      entry('2024-01-10', 99_000, 'expense', '星巴克', 'cat_food'),
+      entry('2024-02-10', 99_000, 'expense', '星巴克', 'cat_food'),
     ]
-    expect(analyzeDeep(entries, { now: NOW }).drift).toEqual([])
+    const deep = analyzeDeep(entries, { now: NOW })
+    expect(deep.driftMonths).toHaveLength(12)
+    expect(deep.driftMonths[0]).toBe('2025-03')
+    expect(deep.driftMonths[11]).toBe('2026-02')
+    const food = deep.drift.find((item) => item.categoryId === 'cat_food')
+    expect(food?.nowCents).toBe(80_000)
+    expect(food?.beforeCents).toBe(50_000)
+    expect(food?.nowSeries[10]).toBe(20_000)
+    expect(food?.nowSeries[11]).toBe(60_000)
+    expect(food?.beforeSeries[10]).toBe(10_000)
+    expect(food?.beforeSeries[11]).toBe(40_000)
+  })
+
+  it('今天就是月末时把本月算进最近 12 个月', () => {
+    const entries: Entry[] = [
+      entry('2026-03-31', 60_000, 'expense', '星巴克', 'cat_food'),
+      entry('2025-03-15', 40_000, 'expense', '星巴克', 'cat_food'),
+    ]
+    const deep = analyzeDeep(entries, { now: '2026-03-31' })
+    expect(deep.driftMonths[11]).toBe('2026-03')
+    expect(deep.drift.find((item) => item.categoryId === 'cat_food')?.nowCents).toBe(60_000)
+  })
+
+  it('给了区间就按区间的逐月序列展开（同一个总和，可画多线）', () => {
+    const entries: Entry[] = [
+      entry('2026-01-05', 10_000, 'expense', '星巴克', 'cat_food'),
+      entry('2026-02-05', 20_000, 'expense', '星巴克', 'cat_food'),
+      entry('2026-03-05', 30_000, 'expense', '星巴克', 'cat_food'),
+      entry('2025-01-05', 5_000, 'expense', '星巴克', 'cat_food'),
+      entry('2025-02-05', 5_000, 'expense', '星巴克', 'cat_food'),
+      entry('2025-03-05', 5_000, 'expense', '星巴克', 'cat_food'),
+      entry('2026-03-10', 5_000, 'expense', '地铁', 'cat_transport'),
+    ]
+    const deep = analyzeDeep(entries, { now: NOW, from: '2026-01-01', to: '2026-03-31' })
+    expect(deep.driftMonths).toEqual(['2026-01', '2026-02', '2026-03'])
+    const food = deep.drift.find((item) => item.categoryId === 'cat_food')
+    expect(food?.nowSeries).toEqual([10_000, 20_000, 30_000])
+    expect(food?.beforeSeries).toEqual([5_000, 5_000, 5_000])
+    expect(food?.nowCents).toBe(60_000)
+    expect(food?.beforeCents).toBe(15_000)
   })
 })
 

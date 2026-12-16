@@ -16,9 +16,9 @@
  */
 
 import { t } from '../../i18n/strings'
-import { baseCentsOf } from '../ledger/currency'
 import { centsToYuan } from '../normalize/money'
 import { localDateString } from '../util/local-date'
+import { toBaseEntries } from './base-entries'
 
 import type { Entry } from '../model/types'
 import type { AnomalyItem } from './summary'
@@ -105,6 +105,8 @@ export interface Concentration {
   largestShare: number
   /** 赫芬达尔指数：越接近 1 越集中，0.1 左右算分散 */
   hhi: number
+  /** 每家商户的净额占比，降序；点阵图用，未过滤零头 */
+  shares: number[]
 }
 
 export type AgingBucketKey = 'week' | 'month' | 'older'
@@ -140,6 +142,10 @@ export interface CategoryDrift {
   beforeCents: number
   /** 变化比例；去年同期为 0 时是 null（那是「新增」，不是「涨了无穷倍」） */
   ratio: number | null
+  /** 逐月净支出（分），与 `DeepInsight.driftMonths` 一一对齐，给多线折线用 */
+  nowSeries: number[]
+  /** 去年同月逐月净支出（分），同上 */
+  beforeSeries: number[]
 }
 
 export interface DeepInsight {
@@ -151,33 +157,14 @@ export interface DeepInsight {
   aging: ReimbursementAging
   heatmap: Heatmap
   drift: CategoryDrift[]
+  /** `drift` 逐月序列对应的月份（`YYYY-MM` 升序）；没有同比数据时为空 */
+  driftMonths: string[]
   /** 基础版四类之外再加的六类；调用方把它们拼到「值得注意」里 */
   extraAnomalies: AnomalyItem[]
 }
 
 function todayIso(): string {
   return localDateString()
-}
-
-/** 每条账的金额统一成本位币分；外币没有可用汇率的整条丢掉，不参与任何维度 */
-function toBaseEntries(entries: Entry[]): Entry[] {
-  const result: Entry[] = []
-  for (const entry of entries) {
-    const cents = baseCentsOf(entry)
-    if (cents === null) continue
-    result.push(
-      cents === entry.amountCents
-        ? entry
-        : {
-            ...entry,
-            amountCents: cents,
-            currency: undefined,
-            originalAmountCents: undefined,
-            fxRate: undefined,
-          },
-    )
-  }
-  return result
 }
 
 function daysInMonth(year: number, monthIndex: number): number {
@@ -507,7 +494,7 @@ function buildConcentration(scoped: Entry[]): Concentration {
   // 净额为负的商户不参与：它在这个区间里是「赚了钱」的一方
   const values = [...byMerchant.values()].filter((value) => value > 0).sort((a, b) => b - a)
   if (values.length === 0 || total <= 0) {
-    return { merchantCount: 0, topCount: 0, topShare: 0, largestShare: 0, hhi: 0 }
+    return { merchantCount: 0, topCount: 0, topShare: 0, largestShare: 0, hhi: 0, shares: [] }
   }
 
   // 「前 10%」至少算一家：46 家商户时是 5 家，5 家时就是 1 家
@@ -522,6 +509,7 @@ function buildConcentration(scoped: Entry[]): Concentration {
     topShare: topSum / total,
     largestShare: (values[0] ?? 0) / total,
     hhi,
+    shares: values.map((value) => value / total),
   }
 }
 
@@ -589,49 +577,166 @@ function shiftYear(iso: string, delta: number): string {
   return `${year + delta}${iso.slice(4)}`
 }
 
-function netByCategory(entries: Entry[], from: string, to: string): Map<string, number> {
-  const map = new Map<string, number>()
-  for (const entry of entries) {
-    if (entry.date < from || entry.date > to) continue
-    if (entry.flowType !== 'expense' && entry.flowType !== 'refund') continue
-    const id = entry.categoryId ?? 'cat_other'
-    const delta = entry.flowType === 'refund' ? -entry.amountCents : entry.amountCents
-    map.set(id, (map.get(id) ?? 0) + delta)
+/** 一个月的最后一天：`2026-03` → `2026-03-31` */
+function monthLastDay(month: string): string {
+  const year = Number(month.slice(0, 4))
+  const index = Number(month.slice(5, 7)) - 1
+  return `${month}-${String(daysInMonth(year, index)).padStart(2, '0')}`
+}
+
+/** 闭区间月份列表；跨年也对 */
+function monthRange(fromMonth: string, toMonth: string): string[] {
+  const list: string[] = []
+  if (fromMonth > toMonth) return list
+  let month = fromMonth
+  for (let guard = 0; guard < 240; guard += 1) {
+    list.push(month)
+    if (month >= toMonth) break
+    month = shiftMonth(month, 1)
   }
-  return map
+  return list
+}
+
+/** 漂移折线最多画 12 个点：再密就看不清了 */
+const DRIFT_MAX_MONTHS = 12
+
+interface DriftWindow {
+  months: string[]
+  from: string
+  to: string
 }
 
 /**
- * 分类漂移：同一区间与去年同期比。
+ * 漂移的时间窗。
  *
- * 没有区间就不做——「同期」要先有「期」。去年同期一条记录都没有时整块留空：
- * 拿零点去算百分比，会得出「涨了 ∞%」这种吓人又没用的结论。
+ * - 给了区间：取区间覆盖的月份，超过 12 个月只留最后 12 个；
+ * - 「全部」（没给区间）：取最近 12 个**完整**自然月——本月还没走完，
+ *   拿它跟去年整月比会天然偏低；若今天已是月末当天则把本月算进来。
  */
-function buildDrift(entries: Entry[], from?: string, to?: string): CategoryDrift[] {
-  if (from === undefined || to === undefined) return []
+function resolveDriftWindow(now: string, from?: string, to?: string): DriftWindow | null {
+  const nowMonth = now.slice(0, 7)
+  if (from !== undefined && to !== undefined) {
+    if (from > to) return null
+    let months = monthRange(from.slice(0, 7), to.slice(0, 7))
+    if (months.length === 0) return null
+    if (months.length > DRIFT_MAX_MONTHS) months = months.slice(-DRIFT_MAX_MONTHS)
+    const first = months[0] ?? from.slice(0, 7)
+    const last = months[months.length - 1] ?? to.slice(0, 7)
+    const start = from > `${first}-01` ? from : `${first}-01`
+    const end = to < monthLastDay(last) ? to : monthLastDay(last)
+    return { months, from: start, to: end }
+  }
+  if (from === undefined && to === undefined) {
+    const year = Number(nowMonth.slice(0, 4))
+    const index = Number(nowMonth.slice(5, 7)) - 1
+    const day = Number(now.slice(8, 10))
+    const endMonth =
+      Number.isFinite(day) && day < daysInMonth(year, index)
+        ? shiftMonth(nowMonth, -1)
+        : nowMonth
+    const months = monthRange(shiftMonth(endMonth, -(DRIFT_MAX_MONTHS - 1)), endMonth)
+    const first = months[0] ?? endMonth
+    return { months, from: `${first}-01`, to: monthLastDay(endMonth) }
+  }
+  if (from !== undefined) {
+    if (from > now) return null
+    let months = monthRange(from.slice(0, 7), nowMonth)
+    if (months.length === 0) return null
+    if (months.length > DRIFT_MAX_MONTHS) months = months.slice(-DRIFT_MAX_MONTHS)
+    const first = months[0] ?? from.slice(0, 7)
+    const start = from > `${first}-01` ? from : `${first}-01`
+    return { months, from: start, to: now }
+  }
+  const endMonth = (to ?? now.slice(0, 10)).slice(0, 7)
+  const months = monthRange(shiftMonth(endMonth, -(DRIFT_MAX_MONTHS - 1)), endMonth)
+  const first = months[0] ?? endMonth
+  return { months, from: `${first}-01`, to: to ?? now }
+}
 
-  const nowMap = netByCategory(entries, from, to)
-  const beforeMap = netByCategory(entries, shiftYear(from, -1), shiftYear(to, -1))
+function netByCategoryMonth(
+  entries: Entry[],
+  from: string,
+  to: string,
+): Map<string, Map<string, number>> {
+  const byMonth = new Map<string, Map<string, number>>()
+  for (const entry of entries) {
+    if (entry.date < from || entry.date > to) continue
+    if (entry.flowType !== 'expense' && entry.flowType !== 'refund') continue
+    const month = entry.date.slice(0, 7)
+    const id = entry.categoryId ?? 'cat_other'
+    const delta = entry.flowType === 'refund' ? -entry.amountCents : entry.amountCents
+    let bucket = byMonth.get(month)
+    if (bucket === undefined) {
+      bucket = new Map<string, number>()
+      byMonth.set(month, bucket)
+    }
+    bucket.set(id, (bucket.get(id) ?? 0) + delta)
+  }
+  return byMonth
+}
+
+interface DriftResult {
+  months: string[]
+  items: CategoryDrift[]
+}
+
+/**
+ * 分类漂移：同一段月份与去年同月比，带逐月序列供折线图用。
+ *
+ * 去年同期一条记录都没有时整块留空：拿零点去算百分比，会得出
+ * 「涨了 ∞%」这种吓人又没用的结论。
+ */
+function buildDrift(entries: Entry[], now: string, from?: string, to?: string): DriftResult {
+  const window = resolveDriftWindow(now, from, to)
+  if (window === null) return { months: [], items: [] }
+
+  const nowByMonth = netByCategoryMonth(entries, window.from, window.to)
+  const beforeRaw = netByCategoryMonth(
+    entries,
+    shiftYear(window.from, -1),
+    shiftYear(window.to, -1),
+  )
+  // 去年同月的桶挪回今年，按同一组月份对齐
+  const beforeByMonth = new Map<string, Map<string, number>>()
+  for (const [month, bucket] of beforeRaw) {
+    beforeByMonth.set(shiftMonth(month, 12), bucket)
+  }
 
   let beforeTotal = 0
-  for (const value of beforeMap.values()) beforeTotal += value
-  if (beforeTotal <= 0) return []
+  for (const bucket of beforeByMonth.values()) {
+    for (const value of bucket.values()) beforeTotal += value
+  }
+  if (beforeTotal <= 0) return { months: [], items: [] }
 
-  const ids = new Set<string>([...nowMap.keys(), ...beforeMap.keys()])
+  const ids = new Set<string>()
+  for (const bucket of nowByMonth.values()) for (const id of bucket.keys()) ids.add(id)
+  for (const bucket of beforeByMonth.values()) for (const id of bucket.keys()) ids.add(id)
+
   const items: CategoryDrift[] = []
   for (const categoryId of ids) {
-    const nowCents = nowMap.get(categoryId) ?? 0
-    const beforeCents = beforeMap.get(categoryId) ?? 0
+    const nowSeries = window.months.map((month) => nowByMonth.get(month)?.get(categoryId) ?? 0)
+    const beforeSeries = window.months.map(
+      (month) => beforeByMonth.get(month)?.get(categoryId) ?? 0,
+    )
+    const nowCents = nowSeries.reduce((sum, value) => sum + value, 0)
+    const beforeCents = beforeSeries.reduce((sum, value) => sum + value, 0)
     if (nowCents === 0 && beforeCents === 0) continue
     items.push({
       categoryId,
       nowCents,
       beforeCents,
       ratio: beforeCents > 0 ? (nowCents - beforeCents) / beforeCents : null,
+      nowSeries,
+      beforeSeries,
     })
   }
 
-  return items.sort((a, b) => Math.abs(b.nowCents - b.beforeCents) - Math.abs(a.nowCents - a.beforeCents))
+  return {
+    months: window.months,
+    items: items.sort(
+      (a, b) => Math.abs(b.nowCents - b.beforeCents) - Math.abs(a.nowCents - a.beforeCents),
+    ),
+  }
 }
 
 /** 单日支出超过这个笔数就算「一天买了很多次」 */
@@ -838,6 +943,7 @@ export function analyzeDeep(entries: Entry[], opts: DeepOptions = {}): DeepInsig
   const anchor = opts.to !== undefined && opts.to < now ? opts.to : now
   const aging = buildAging(scoped, now)
   const rhythm = buildRhythm(base, scoped, now, opts.payday)
+  const drift = buildDrift(base, now, opts.from, opts.to)
 
   return {
     forecast: buildForecast(base, now),
@@ -847,7 +953,8 @@ export function analyzeDeep(entries: Entry[], opts: DeepOptions = {}): DeepInsig
     concentration: buildConcentration(scoped),
     aging,
     heatmap: buildHeatmap(base, now),
-    drift: buildDrift(base, opts.from, opts.to),
+    drift: drift.items,
+    driftMonths: drift.months,
     extraAnomalies: buildExtraAnomalies(base, scoped, now, rhythm.payday, aging),
   }
 }

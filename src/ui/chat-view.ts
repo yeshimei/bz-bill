@@ -23,12 +23,16 @@ import {
   type ChatSession,
 } from '../core/chat/session'
 import { t, type MsgKey } from '../i18n/strings'
-import { summarizeEntries } from '../core/insight'
-import type { InsightSummary } from '../core/insight'
+import { currencyUnit } from '../core/ledger/currency'
+import { buildSpendPlan, parsePlanSpec, summarizeEntries } from '../core/insight'
+import type { InsightSummary, SpendPlan } from '../core/insight'
+import { localDateString } from '../core/util/local-date'
 import type BzBillPlugin from '../main'
 import { renderChart } from './chart'
 import { confirmAction } from './confirm-modal'
+import { formatCents } from './format'
 import { button, icon, type IconName } from './kit'
+import { renderPlanBlock } from './plan-card'
 import { Pane, type ShellHost } from './pane'
 
 /** 剪贴板在移动端/非安全上下文可能没有，调用方不捕获 rejection 会炸成未处理错误 */
@@ -99,6 +103,8 @@ export class ChatPane extends Pane {
 
   /** 当前账本摘要：回答里的 `chart` 块要用它填数字 */
   private summary: InsightSummary | null = null
+  /** 当前账本的可优化空间方案：回答里的 `plan` 块要用它填数字 */
+  private plan: SpendPlan | null = null
   /** 画过的图表清理函数。视图重绘前必须跑完，否则尺寸监听会漏在已拆的 DOM 上 */
   private chartDisposers: (() => void)[] = []
 
@@ -152,6 +158,7 @@ export class ChatPane extends Pane {
     // 历史消息里的图每次重绘都要重画，所以摘要也得有。
     // 995 笔约 1ms，比缓存一份会过期的摘要更省心。
     this.summary = await this.computeSummary()
+    this.plan = await this.computePlan()
 
     if (this.current === null) {
       this.current = stored[0] ?? createChatSession(newId(), nowIso())
@@ -279,11 +286,22 @@ export class ChatPane extends Pane {
       const count = this.current.messages.filter((message) => message.content !== '').length
       const model = this.plugin.aiModelLabel()
       const keyed = this.plugin.aiConfigured()
-      this.headMeta.setText(
-        keyed
-          ? t('chat.metaLine', { model, n: count })
-          : t('chat.noKey'),
-      )
+      if (keyed && this.summary !== null) {
+        const net = this.summary.netExpenseCents
+        this.headMeta.setText(
+          t('chat.ledgerMeta', {
+            n: this.summary.entryCount,
+            amount: net < 0 ? `-${formatCents(-net)}` : formatCents(net),
+            cur: currencyUnit(),
+          }),
+        )
+      } else {
+        this.headMeta.setText(
+          keyed
+            ? t('chat.metaLine', { model, n: count })
+            : t('chat.noKey'),
+        )
+      }
       this.headMeta.toggleClass('is-warn', !keyed)
     }
   }
@@ -617,7 +635,9 @@ export class ChatPane extends Pane {
     el.empty()
     try {
       await MarkdownRenderer.render(this.app, markdown, el, '', this)
-      return this.hydrateCharts(el)
+      const hadChart = this.hydrateCharts(el)
+      this.hydratePlans(el)
+      return hadChart
     } catch {
       // 渲染器出问题也不能让回答消失：退回纯文本
       el.empty()
@@ -743,6 +763,7 @@ export class ChatPane extends Pane {
         )
         // 摘要跟着回答一起回来：图上的数字用它，不必再扫一遍账本
         this.summary = result.summary
+        if (result.plan !== undefined) this.plan = result.plan
         return { answer: result.answer }
       },
       onText: (text) => this.paintStream(text),
@@ -871,6 +892,17 @@ export class ChatPane extends Pane {
     }
   }
 
+  /** 方案卡片的数据：同样每次重读账本，保证历史消息里的卡片数字不过期 */
+  private async computePlan(): Promise<SpendPlan | null> {
+    try {
+      const entries = await this.plugin.repo.listEntries()
+      if (entries.length === 0) return null
+      return buildSpendPlan(entries, { now: localDateString() })
+    } catch {
+      return null
+    }
+  }
+
   /**
    * 把回答里的 ```chart 代码块换成真图。
    *
@@ -904,6 +936,22 @@ export class ChatPane extends Pane {
     }
 
     return true
+  }
+
+  /** 把回答里的 ```plan 代码块换成方案卡（数字全部来自本地 SpendPlan） */
+  private hydratePlans(el: HTMLElement): void {
+    const blocks = el.findAll('pre > code.language-plan')
+    if (blocks.length === 0) return
+
+    for (const code of blocks) {
+      const holder = code.closest('pre')
+      if (holder === null) continue
+      const host = createDiv()
+      holder.replaceWith(host)
+      const spec = parsePlanSpec(code.textContent ?? '')
+      if (spec === null) continue
+      renderPlanBlock(host, spec, this.plan)
+    }
   }
 
   /** 模型没点图时按问题补一张；猜不准就什么都不加 */

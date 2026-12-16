@@ -11,6 +11,7 @@ import { currentCurrency } from '../ledger/currency'
 import { centsToYuan } from '../normalize/money'
 import { analyzeDeep, type DeepInsight } from './deep'
 import { netExpenseOf } from './net-expense'
+import { buildSpendPlan, type SpendPlan } from './plan'
 import { detectSubscriptions, type SubscriptionItem } from './subscriptions'
 import { summarizeEntries } from './summary'
 import { localDateString } from '../util/local-date'
@@ -26,6 +27,8 @@ export interface DigestExtras {
   subs?: SubscriptionItem[]
   /** 复盘模式：末尾附「可做的事」本地候选 */
   recap?: boolean
+  /** 本地按规则算出的可优化空间方案；有它时优先于旧候选进摘要 */
+  plan?: SpendPlan
 }
 
 export interface LedgerTurn {
@@ -52,6 +55,8 @@ export interface AskLedgerDeps {
 export interface AskLedgerResult {
   answer: string
   summary: InsightSummary
+  /** 本地方案：复盘或问到「先动哪个/能省多少」时有值，对话里的 plan 卡用它填数 */
+  plan?: SpendPlan
 }
 
 /** 摘要进 prompt 的字符上限：超了先砍明细，别让首字延迟爆掉 */
@@ -219,6 +224,30 @@ function deepDigestLines(
   return lines
 }
 
+/** 方案里的项目 id 给模型当引用，数字只来自本地 */
+function planDigestLines(plan: SpendPlan): string[] {
+  const lines: string[] = []
+  lines.push(
+    `可优化空间方案（本地按规则估算，只能引用这里的数字与 id；近 30 天窗口净支出 ` +
+      `${centsToYuan(plan.monthlySpendCents)} 元）：合计约可省 ${centsToYuan(plan.totalSavingCents)} 元/月`,
+  )
+  for (const item of plan.candidates) {
+    if (item.kind === 'merchant') {
+      lines.push(
+        `- [id=${item.id}] ${item.name}：近 30 天约 ${centsToYuan(item.currentCents)} 元、${item.count ?? 0} 笔` +
+          `（每周约 ${item.perWeek ?? 0} 次，单笔均价 ${centsToYuan(item.avgCents ?? 0)} 元）；` +
+          `按规则压到每周 ${item.targetPerWeek ?? 3} 次，估算可省 ${centsToYuan(item.savingCents)} 元/月`,
+      )
+    } else {
+      lines.push(
+        `- [id=${item.id}] ${item.name}：自动续费约 ${centsToYuan(item.currentCents)} 元/月；` +
+          `若停用，估算可省 ${centsToYuan(item.savingCents)} 元/月`,
+      )
+    }
+  }
+  return lines
+}
+
 /**
  * 摘要 → 紧凑文本。
  *
@@ -335,7 +364,9 @@ export function buildLedgerDigest(
     lines.push(`值得注意：${allAnomalies.map((item) => item.text).join('；')}`)
   }
 
-  if (extras.recap === true && extras.subs !== undefined) {
+  if (extras.plan !== undefined) {
+    lines.push(...planDigestLines(extras.plan))
+  } else if (extras.recap === true && extras.subs !== undefined) {
     const candidates = buildRecapCandidates(summary, extras.subs)
     if (candidates.length > 0) {
       lines.push('可做的事（本地候选，只能从下面选）：')
@@ -362,7 +393,7 @@ export function buildLedgerDigest(
  * 只有「回答用哪种语言」「金额怎么写」跟着界面语言走——否则英文用户
  * 用英文问，模型还是回中文。
  */
-function systemPrompt(recap = false): string {
+function systemPrompt(recap = false, hasPlan = false): string {
   const zh = locale() === 'zh'
   const chartLimit = recap ? 4 : 2
   const lines = [
@@ -391,6 +422,26 @@ function systemPrompt(recap = false): string {
   `- 一次回答最多 ${chartLimit} 张图，且**紧跟在相关结论后面**，不要全堆在末尾。`,
   '- 一张图能说清就不要配三段文字；反过来，一句话能说清也不需要图。',
   '- 拿不准要不要图时，不要图。',
+  ...(hasPlan
+    ? [
+        '',
+        '## 方案卡片',
+        '账本统计末尾有「可优化空间方案」时，可以要方案卡（同样不要在代码块里写数字、名称、金额）：',
+        '',
+        '```plan',
+        '{"kind":"total"}',
+        '```',
+        '',
+        '```plan',
+        '{"kind":"priority","id":"merchant:甲"}',
+        '```',
+        '',
+        '规则：',
+        '- total：可优化空间总卡（分项 + 堆叠条）。复盘模式的「## 可做的事」段末尾放一张。',
+        '- priority：单项优先级卡。用户问「只改一件」「先动哪个」「先做哪项」时放一张；id 必须取方案列表里的真实 id，一次只放一张。',
+        '- 方案的金额是本地按规则估算的：可以说「估算可省」，但只能引用方案里的数字，不要自己换算、加总或编方案里没有的项目。',
+      ]
+    : []),
   '',
   '## 回答风格',
   zh ? '- 中文，先给结论，再给两三条依据。' : '- 用英文回答，先给结论，再给两三条依据。',
@@ -406,8 +457,11 @@ function systemPrompt(recap = false): string {
       '- 用二级标题把回答分成四部分，顺序固定：## 结构、## 趋势、## 商户、## 可做的事。',
       '- 每部分先给一句结论，再给 2–3 句依据；必须引用给定统计里的真实数字。',
       '- 图表放在对应部分里：结构可配 categories，趋势可配 months，商户可配 merchants，必要时补 flow。',
-      '- 「## 可做的事」只能从统计末尾的「可做的事（本地候选）」里挑 2–3 项：说明它的金额、笔数或固定扣款事实，以及为什么排在前面。',
-      '- 不要承诺能省多少钱，不要写预算数字，不要自创节省比例。',
+      '- 「## 可做的事」只能从统计末尾的「可优化空间方案」里挑 2–3 项（没有方案时才用旧的本地候选）：说明金额、笔数或固定扣款事实，以及为什么排在前面。',
+      hasPlan
+        ? '- 「## 可做的事」段末尾放一个 ```plan {"kind":"total"} 块，不在块里写任何数字。'
+        : '- 「## 可做的事」只列事实，不估算能省多少钱。',
+      '- 估算金额只能引用方案里的数字并说明是按规则估算；不要自创方案里没有的金额、比例或预算。',
       '- 可以参考深度统计（金额结构、周内节律、发薪日、商户深度、消费集中度、报销账龄、月底预测、分类漂移）。',
       '- 四部分合计控制在 800 字以内。',
     )
@@ -428,12 +482,16 @@ export function buildAskMessages(
     deep?: DeepInsight
     subs?: SubscriptionItem[]
     recap?: boolean
+    plan?: SpendPlan
   } = {},
 ): ChatMessage[] {
+  const usablePlan =
+    options.plan !== undefined && options.plan.candidates.length > 0 ? options.plan : undefined
   const digest = buildLedgerDigest(summary, options.categoryNames, {
     ...(options.deep === undefined ? {} : { deep: options.deep }),
     ...(options.subs === undefined ? {} : { subs: options.subs }),
     ...(options.recap === true ? { recap: true } : {}),
+    ...(usablePlan === undefined ? {} : { plan: usablePlan }),
   })
   const limit = Math.max(0, options.maxHistory ?? DEFAULT_MAX_HISTORY)
   const history = (options.history ?? []).slice(-limit)
@@ -441,7 +499,7 @@ export function buildAskMessages(
   const messages: ChatMessage[] = [
     {
       role: 'system',
-      content: `${systemPrompt(options.recap === true)}\n\n# 账本统计\n${digest}`,
+      content: `${systemPrompt(options.recap === true, usablePlan !== undefined)}\n\n# 账本统计\n${digest}`,
     },
   ]
 
@@ -472,7 +530,7 @@ export async function askLedger(
   if (deps.categoryNames !== undefined) summaryOptions.categoryNames = deps.categoryNames
 
   const summary = summarizeEntries(entries, summaryOptions)
-  // 深度统计与订阅只在复盘模式才算：普通问答不烧这份 CPU，也不把高级维度
+  // 深度统计只在复盘模式才算：普通问答不烧这份 CPU，也不把高级维度
   // 塞进每次请求的 prompt（design §25.3「只在需要时才算」/ §25.5）
   const recap = deps.recap === true
   const nowForAnalysis = deps.now ?? localDateString()
@@ -483,9 +541,16 @@ export async function askLedger(
         ...(deps.range?.to === undefined ? {} : { to: deps.range.to }),
       })
     : undefined
-  const subs = recap
+  // 方案只在复盘或问题明显在问「省/砍/先动哪个」时才算；普通问答照旧轻量。
+  // 方案与订阅都不涉及 deep 的付费维度，但它仍带明细，不往每句话里塞。
+  const planAsked = recap || wantsPlan(question)
+  const subs = planAsked
     ? detectSubscriptions(entries, { now: nowForAnalysis.slice(0, 10) })
     : undefined
+  const plan =
+    subs === undefined
+      ? undefined
+      : buildSpendPlan(entries, { now: nowForAnalysis.slice(0, 10), subs })
   const messages = buildAskMessages(question, summary, {
     ...(deps.categoryNames === undefined ? {} : { categoryNames: deps.categoryNames }),
     ...(deps.history === undefined ? {} : { history: deps.history }),
@@ -493,6 +558,7 @@ export async function askLedger(
     ...(deep === undefined ? {} : { deep }),
     ...(subs === undefined ? {} : { subs }),
     ...(recap ? { recap: true } : {}),
+    ...(plan === undefined ? {} : { plan }),
   })
 
   const request = {
@@ -508,12 +574,23 @@ export async function askLedger(
   const stream = deps.port.stream
   if (deps.onDelta !== undefined && stream !== undefined) {
     const response = await stream.call(deps.port, request, deps.onDelta)
-    return { answer: response.content.trim(), summary }
+    return {
+      answer: response.content.trim(),
+      summary,
+      ...(plan === undefined ? {} : { plan }),
+    }
   }
 
   const response = await deps.port.chat(request)
 
-  return { answer: response.content.trim(), summary }
+  return { answer: response.content.trim(), summary, ...(plan === undefined ? {} : { plan }) }
+}
+
+/** 问题是否在要方案（复盘之外，追问「只改一件 / 哪个先动 / 怎么省」也带方案） */
+function wantsPlan(question: string): boolean {
+  return /省|砍|降|减|优化|方案|计划|建议|复盘|先动|只改|优先级|预算|少花|攒|trim|cut|save|plan|budget|priority|reduce|optimi[sz]e/i.test(
+    question,
+  )
 }
 
 /**

@@ -263,6 +263,25 @@ describe('buildChartPayload', () => {
     expect(payload?.pill).toBe('前 2 家占 34.3%')
   })
 
+  it('merchants 按分类给刚性/弹性/日常三色与图例合计', () => {
+    const payload = buildChartPayload(
+      { kind: 'merchants' },
+      summary({
+        merchants: [
+          { merchant: '房东', merchantKey: '房东', netCents: 120_000, count: 1, categoryId: 'cat_housing_rent' },
+          { merchant: '美团外卖', merchantKey: '美团外卖', netCents: 48_600, count: 20, categoryId: 'cat_food_takeout' },
+          { merchant: '永辉超市', merchantKey: '永辉超市', netCents: 14_200, count: 4, categoryId: 'cat_shopping_supermarket' },
+        ],
+      }),
+    )
+    expect(payload?.barClasses).toEqual(['rigid', 'elastic', 'daily'])
+    expect(payload?.classLegend).toEqual([
+      { key: 'rigid', label: '刚性', value: 1200 },
+      { key: 'elastic', label: '弹性', value: 486 },
+      { key: 'daily', label: '日常', value: 142 },
+    ])
+  })
+
   it('merchants 全为非正数时返回 null', () => {
     const payload = buildChartPayload(
       { kind: 'merchants' },
