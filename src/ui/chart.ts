@@ -263,7 +263,8 @@ export function renderChart(
 
   adorn(plot, payload, height)
   if (payload.form === 'bar-horizontal' && payload.barClasses !== undefined) {
-    const bars = plot.findAll('.ct-bar')
+    // 横条开了 reverseData：DOM 里第一根画在最下面，颜色要按标签顺序反过来对
+    const bars = plot.findAll('.ct-bar').slice().reverse()
     bars.forEach((bar, index) => {
       const key = payload.barClasses?.[index]
       if (key !== undefined) bar.classList.add(`is-${key}`)
