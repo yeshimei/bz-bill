@@ -14486,6 +14486,8 @@ button.bz-rv-cat-trigger,
 
 button.bz-pro-mrow.is-pick {
   width: calc(100% + 12px);
+  height: auto;
+  min-height: 0;
   border: 0;
   background: transparent;
   font: inherit;
@@ -14503,6 +14505,15 @@ button.bz-pro-mrow.is-pick.is-active {
 .bz-pro-mname {
   display: flex;
   flex-direction: column;
+}
+
+.bz-pro-mname > span {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── 分类漂移：多线折线 ── */
@@ -14645,6 +14656,20 @@ button.bz-pro-mrow.is-pick.is-active {
 
   .bz-sub-orbs {
     gap: 9px;
+  }
+
+  /* 手机窄屏：商户深度表列收窄，长商户名省略号截断，不压到金额列 */
+  .bz-pro-mrow {
+    grid-template-columns: minmax(0, 1fr) 58px 56px 42px;
+    gap: 4px;
+  }
+
+  .bz-pro-mrow .bz-pro-mnum {
+    font-size: 11px;
+  }
+
+  .bz-pro-mrow .bz-pro-mtrend {
+    font-size: 10px;
   }
 }
 
