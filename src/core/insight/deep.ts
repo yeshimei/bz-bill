@@ -16,9 +16,9 @@
  */
 
 import { t } from '../../i18n/strings'
-import { baseCentsOf } from '../ledger/currency'
 import { centsToYuan } from '../normalize/money'
 import { localDateString } from '../util/local-date'
+import { toBaseEntries } from './base-entries'
 
 import type { Entry } from '../model/types'
 import type { AnomalyItem } from './summary'
@@ -165,27 +165,6 @@ export interface DeepInsight {
 
 function todayIso(): string {
   return localDateString()
-}
-
-/** 每条账的金额统一成本位币分；外币没有可用汇率的整条丢掉，不参与任何维度 */
-function toBaseEntries(entries: Entry[]): Entry[] {
-  const result: Entry[] = []
-  for (const entry of entries) {
-    const cents = baseCentsOf(entry)
-    if (cents === null) continue
-    result.push(
-      cents === entry.amountCents
-        ? entry
-        : {
-            ...entry,
-            amountCents: cents,
-            currency: undefined,
-            originalAmountCents: undefined,
-            fxRate: undefined,
-          },
-    )
-  }
-  return result
 }
 
 function daysInMonth(year: number, monthIndex: number): number {
@@ -631,7 +610,8 @@ interface DriftWindow {
  * 漂移的时间窗。
  *
  * - 给了区间：取区间覆盖的月份，超过 12 个月只留最后 12 个；
- * - 「全部」（没给区间）：取截止到现在的最近 12 个月，让默认视图也有同比可看。
+ * - 「全部」（没给区间）：取最近 12 个**完整**自然月——本月还没走完，
+ *   拿它跟去年整月比会天然偏低；若今天已是月末当天则把本月算进来。
  */
 function resolveDriftWindow(now: string, from?: string, to?: string): DriftWindow | null {
   const nowMonth = now.slice(0, 7)
@@ -647,9 +627,16 @@ function resolveDriftWindow(now: string, from?: string, to?: string): DriftWindo
     return { months, from: start, to: end }
   }
   if (from === undefined && to === undefined) {
-    const months = monthRange(shiftMonth(nowMonth, -(DRIFT_MAX_MONTHS - 1)), nowMonth)
-    const first = months[0] ?? nowMonth
-    return { months, from: `${first}-01`, to: now }
+    const year = Number(nowMonth.slice(0, 4))
+    const index = Number(nowMonth.slice(5, 7)) - 1
+    const day = Number(now.slice(8, 10))
+    const endMonth =
+      Number.isFinite(day) && day < daysInMonth(year, index)
+        ? shiftMonth(nowMonth, -1)
+        : nowMonth
+    const months = monthRange(shiftMonth(endMonth, -(DRIFT_MAX_MONTHS - 1)), endMonth)
+    const first = months[0] ?? endMonth
+    return { months, from: `${first}-01`, to: monthLastDay(endMonth) }
   }
   if (from !== undefined) {
     if (from > now) return null

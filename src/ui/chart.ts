@@ -304,8 +304,8 @@ export function renderDriftChart(
   const box = host.createDiv({ cls: 'bz-pro-drift-chart' })
   const NS = 'http://www.w3.org/2000/svg'
   const W = 320
-  const H = 126
-  const pad = { top: 10, right: 8, bottom: 10, left: 8 }
+  const H = 132
+  const pad = { top: 10, right: 8, bottom: 24, left: 8 }
   const count = months.length
   const high = niceHigh(Math.max(...series.flatMap((line) => line.values), 1))
   const xOf = (index: number): number =>
@@ -347,6 +347,26 @@ export function renderDriftChart(
     lineEl.setAttribute('class', cls)
     svg.appendChild(lineEl)
   })
+
+  // 横轴只标首 / 中 / 尾三个月：12 个点全标会挤成一团
+  const crossYear = new Set(months.map((month) => month.slice(0, 4))).size > 1
+  const ticks = [...new Set(count <= 1 ? [0] : [0, Math.floor((count - 1) / 2), count - 1])]
+  for (const index of ticks) {
+    const month = months[index]
+    if (month === undefined) continue
+    const label = document.createElementNS(NS, 'text')
+    label.setAttribute('x', xOf(index).toFixed(1))
+    label.setAttribute('y', String(H - 6))
+    label.setAttribute(
+      'text-anchor',
+      index === 0 ? 'start' : index === count - 1 ? 'end' : 'middle',
+    )
+    label.setAttribute('class', 'bz-drift-axis')
+    label.textContent = crossYear
+      ? t('chart.crossMonth', { year: month.slice(2, 4), month: month.slice(5, 7) })
+      : t('chart.month', { n: Number(month.slice(5, 7)) })
+    svg.appendChild(label)
+  }
 
   box.appendChild(svg)
 }

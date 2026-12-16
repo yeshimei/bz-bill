@@ -10,6 +10,7 @@
 
 import { t, type MsgKey } from '../../i18n/strings'
 import { currencyUnit } from '../ledger/currency'
+import { merchantClassOf } from '../util/category-rule'
 import { signedPercent } from '../util/percent'
 import type { InsightSummary } from '../insight'
 import type {
@@ -166,27 +167,6 @@ function buildMonths(
   }
   if (footnoteParts.length > 0) payload.footnote = footnoteParts.join(' · ')
   return payload
-}
-
-/** 商户分色规则：按主导分类归类，缺分类按弹性处理 */
-const RIGID_CATEGORY_ROOTS: readonly string[] = ['cat_housing', 'cat_medical', 'cat_education', 'cat_telecom']
-const DAILY_CATEGORY_ROOTS: readonly string[] = [
-  'cat_food_grocery',
-  'cat_shopping_daily',
-  'cat_shopping_convenience',
-  'cat_shopping_supermarket',
-  'cat_transport_public',
-]
-
-function matchesRoot(categoryId: string, roots: readonly string[]): boolean {
-  return roots.some((root) => categoryId === root || categoryId.startsWith(`${root}_`))
-}
-
-export function merchantClassOf(categoryId: string | undefined): MerchantClassKey {
-  if (categoryId === undefined || categoryId === '') return 'elastic'
-  if (matchesRoot(categoryId, RIGID_CATEGORY_ROOTS)) return 'rigid'
-  if (matchesRoot(categoryId, DAILY_CATEGORY_ROOTS)) return 'daily'
-  return 'elastic'
 }
 
 const MERCHANT_CLASS_ORDER: readonly MerchantClassKey[] = ['rigid', 'elastic', 'daily']

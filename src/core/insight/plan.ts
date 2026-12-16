@@ -10,8 +10,9 @@
  * 「可省多少」是估算，卡片上会写明是按规则算的，不是承诺。
  */
 
-import { baseCentsOf } from '../ledger/currency'
 import { localDateString } from '../util/local-date'
+import { isRigidCategory } from '../util/category-rule'
+import { toBaseEntries } from './base-entries'
 import { detectSubscriptions } from './subscriptions'
 
 import type { Entry } from '../model/types'
@@ -84,6 +85,8 @@ export function parsePlanSpec(raw: string): PlanBlock | null {
 const PLAN_WINDOW_DAYS = 30
 /** 高频小额商户：每周最多压到 3 次 */
 const TARGET_PER_WEEK = 3
+/** 30 天窗口按每周 3 次折算：3 × 30 / 7 ≈ 12.86，四舍五入为 13 次 */
+const TARGET_MONTHLY_COUNT = 13
 /** 单笔均价超过 100 元的商户不按「高频小额」处理 */
 const SMALL_TICKET_CENTS = 10_000
 /** 估算能省不足 50 元/月的不进方案 */
@@ -95,39 +98,11 @@ const BIG_SAVING_CENTS = 10_000
 /** 方案最多列几项 */
 const MAX_CANDIDATES = 4
 
-const RIGID_ROOTS: readonly string[] = ['cat_housing', 'cat_medical', 'cat_education', 'cat_telecom']
-
-function isRigid(categoryId: string | undefined): boolean {
-  if (categoryId === undefined || categoryId === '') return false
-  return RIGID_ROOTS.some((root) => categoryId === root || categoryId.startsWith(`${root}_`))
-}
-
 /** `YYYY-MM-DD` 前后挪 n 天 */
 function shiftDays(iso: string, delta: number): string {
   const time = Date.parse(`${iso}T00:00:00Z`)
   if (Number.isNaN(time)) return iso
   return new Date(time + delta * 86_400_000).toISOString().slice(0, 10)
-}
-
-/** 外币未折算的账不进方案：和统计口径保持一致 */
-function baseEntries(entries: Entry[]): Entry[] {
-  const result: Entry[] = []
-  for (const entry of entries) {
-    const cents = baseCentsOf(entry)
-    if (cents === null) continue
-    result.push(
-      cents === entry.amountCents
-        ? entry
-        : {
-            ...entry,
-            amountCents: cents,
-            currency: undefined,
-            originalAmountCents: undefined,
-            fxRate: undefined,
-          },
-    )
-  }
-  return result
 }
 
 interface MerchantAcc {
@@ -142,7 +117,7 @@ export function buildSpendPlan(entries: Entry[], opts: SpendPlanOptions = {}): S
   const now = (opts.now ?? localDateString()).slice(0, 10)
   const windowTo = now
   const windowFrom = shiftDays(windowTo, -(PLAN_WINDOW_DAYS - 1))
-  const base = baseEntries(entries)
+  const base = toBaseEntries(entries)
   const scoped = base.filter((entry) => entry.date >= windowFrom && entry.date <= windowTo)
   const subs = opts.subs ?? detectSubscriptions(base, { now })
 
@@ -197,11 +172,10 @@ export function buildSpendPlan(entries: Entry[], opts: SpendPlanOptions = {}): S
         dominantCount = count
       }
     }
-    if (isRigid(dominant)) continue
+    if (isRigidCategory(dominant)) continue
 
     const net = Math.max(0, acc.expenseTotal - acc.refundTotal)
-    const targetCount = Math.round((TARGET_PER_WEEK * PLAN_WINDOW_DAYS) / 7)
-    const saving = net - avgCents * targetCount
+    const saving = net - avgCents * TARGET_MONTHLY_COUNT
     if (saving < MIN_SAVING_CENTS) continue
 
     const reasons: PlanReason[] = ['frequent']
@@ -225,7 +199,7 @@ export function buildSpendPlan(entries: Entry[], opts: SpendPlanOptions = {}): S
 
   for (const item of subs) {
     if (item.expired || item.monthlyCents <= 0) continue
-    if (isRigid(item.categoryId)) continue
+    if (isRigidCategory(item.categoryId)) continue
     const reasons: PlanReason[] = ['subscription']
     if (item.monthlyCents >= BIG_SAVING_CENTS) reasons.push('big')
     candidates.push({

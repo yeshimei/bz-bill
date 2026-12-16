@@ -445,27 +445,38 @@ describe('分类漂移', () => {
     expect(analyzeDeep(entries, { now: NOW, ...RANGE }).drift).toEqual([])
   })
 
-  it('不给区间时取最近 12 个月逐月对比去年同月', () => {
+  it('不给区间时取最近 12 个完整自然月逐月对比去年同月（本月未走完不算）', () => {
     const entries: Entry[] = [
-      entry('2026-03-02', 60_000, 'expense', '星巴克', 'cat_food'),
+      entry('2026-02-02', 60_000, 'expense', '星巴克', 'cat_food'),
       entry('2026-01-10', 20_000, 'expense', '星巴克', 'cat_food'),
-      entry('2025-03-02', 40_000, 'expense', '星巴克', 'cat_food'),
+      entry('2026-03-05', 99_000, 'expense', '星巴克', 'cat_food'),
+      entry('2025-02-02', 40_000, 'expense', '星巴克', 'cat_food'),
       entry('2025-01-10', 10_000, 'expense', '星巴克', 'cat_food'),
       // 更早（去年窗口之外）不计
+      entry('2024-01-10', 99_000, 'expense', '星巴克', 'cat_food'),
       entry('2024-02-10', 99_000, 'expense', '星巴克', 'cat_food'),
-      entry('2024-03-02', 99_000, 'expense', '星巴克', 'cat_food'),
     ]
     const deep = analyzeDeep(entries, { now: NOW })
     expect(deep.driftMonths).toHaveLength(12)
-    expect(deep.driftMonths[0]).toBe('2025-04')
-    expect(deep.driftMonths[11]).toBe('2026-03')
+    expect(deep.driftMonths[0]).toBe('2025-03')
+    expect(deep.driftMonths[11]).toBe('2026-02')
     const food = deep.drift.find((item) => item.categoryId === 'cat_food')
     expect(food?.nowCents).toBe(80_000)
     expect(food?.beforeCents).toBe(50_000)
-    expect(food?.nowSeries[9]).toBe(20_000)
+    expect(food?.nowSeries[10]).toBe(20_000)
     expect(food?.nowSeries[11]).toBe(60_000)
-    expect(food?.beforeSeries[9]).toBe(10_000)
+    expect(food?.beforeSeries[10]).toBe(10_000)
     expect(food?.beforeSeries[11]).toBe(40_000)
+  })
+
+  it('今天就是月末时把本月算进最近 12 个月', () => {
+    const entries: Entry[] = [
+      entry('2026-03-31', 60_000, 'expense', '星巴克', 'cat_food'),
+      entry('2025-03-15', 40_000, 'expense', '星巴克', 'cat_food'),
+    ]
+    const deep = analyzeDeep(entries, { now: '2026-03-31' })
+    expect(deep.driftMonths[11]).toBe('2026-03')
+    expect(deep.drift.find((item) => item.categoryId === 'cat_food')?.nowCents).toBe(60_000)
   })
 
   it('给了区间就按区间的逐月序列展开（同一个总和，可画多线）', () => {

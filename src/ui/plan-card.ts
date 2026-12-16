@@ -50,7 +50,7 @@ function renderTotal(host: HTMLElement, plan: SpendPlan): void {
       plan.totalSavingCents > 0
         ? Math.round((candidate.savingCents / plan.totalSavingCents) * 100)
         : 0
-    seg.style.width = `${Math.max(4, pct)}%`
+    seg.setCssProps({ width: `${Math.max(4, pct)}%` })
   })
 
   total.createDiv({
@@ -64,8 +64,12 @@ function renderTotal(host: HTMLElement, plan: SpendPlan): void {
 
 function renderPriority(host: HTMLElement, plan: SpendPlan, id: string | undefined): void {
   const cur = currencyUnit()
-  let index = id === undefined ? 0 : plan.candidates.findIndex((item) => item.id === id)
-  if (index < 0) index = 0
+  // 给了 id 就必须命中：模型点错 id 时宁可不画，也不能把别的项目标成「优先级 01」
+  let index = 0
+  if (id !== undefined) {
+    index = plan.candidates.findIndex((item) => item.id === id)
+    if (index < 0) return
+  }
   const candidate = plan.candidates[index]
   if (candidate === undefined) return
 
@@ -135,6 +139,7 @@ function renderPriority(host: HTMLElement, plan: SpendPlan, id: string | undefin
         ? t('plan.card.reviewDone')
         : t('plan.card.reviewNext', { name: next.name }),
   })
+
 }
 
 export function renderPlanBlock(

@@ -37,8 +37,9 @@ export interface ChartReference {
   label: string
 }
 
-/** 商户按分类性质分三色：刚性 / 弹性 / 日常 */
-export type MerchantClassKey = 'rigid' | 'elastic' | 'daily'
+import type { MerchantClassKey } from '../util/category-rule'
+
+export type { MerchantClassKey }
 
 export interface ChartClassLegendItem {
   key: MerchantClassKey

@@ -339,8 +339,12 @@ export class InsightPane extends Pane {
     const limit = can('analysisDeep') ? 8 : 3
     const all = detectSubscriptions(entries, { now: localDateString() })
     // 过期订阅不进月化合计：只作为虚线泡标最后扣款日
-    const active = all.filter((item) => !item.expired).slice(0, limit)
-    const expired = all.filter((item) => item.expired)
+    const activeAll = all.filter((item) => !item.expired)
+    const active = activeAll.slice(0, limit)
+    const expiredAll = all.filter((item) => item.expired)
+    const expired = can('analysisDeep')
+      ? expiredAll
+      : expiredAll.slice(0, Math.max(0, limit - active.length))
     const block = section(page, {
       title: t('insight.sub.title'),
       hint: t('insight.sub.hint'),
@@ -351,13 +355,14 @@ export class InsightPane extends Pane {
       return
     }
 
-    const totalMonthly = active.reduce((sum, item) => sum + item.monthlyCents, 0)
+    // 月化合计按全部未过期订阅算，不被气泡条数上限截断
+    const totalMonthly = activeAll.reduce((sum, item) => sum + item.monthlyCents, 0)
     block.createDiv({
       cls: 'bz-sub-total',
       text: t('insight.sub.total', {
         amount: formatCents(totalMonthly),
         cur: currencyUnit(),
-        n: active.length,
+        n: activeAll.length,
       }),
     })
 
@@ -373,10 +378,12 @@ export class InsightPane extends Pane {
     }
     for (const item of expired) {
       const orb = orbs.createDiv({ cls: 'bz-sub-orb is-expired' })
-      orb.setCssProps({ width: '68px', height: '68px' })
+      orb.setCssProps({ width: '72px', height: '72px' })
       orb.createEl('b', { text: formatCents(item.avgCents) })
       orb.createSpan({ cls: 'bz-sub-orb-name', text: item.merchant })
-      orb.createEl('small', { text: t('insight.sub.expiredTag') })
+      orb.createEl('small', {
+        text: t('insight.sub.expiredOrb', { date: item.lastDate.slice(5) }),
+      })
     }
   }
 
@@ -398,11 +405,19 @@ export class InsightPane extends Pane {
       return
     }
 
-    // 刻度条：数量 = 异常类数，按涉及金额定高，最重的三条标红
+    // 刻度条：每条对应一条异常，按涉及金额定高；重点取金额最大的三个不同类
     const ranked = items
       .map((item, index) => ({ item, index, amount: item.amountCents ?? 0 }))
       .sort((a, b) => b.amount - a.amount)
-    const hotIndices = new Set(ranked.filter((entry) => entry.amount > 0).slice(0, 3).map((entry) => entry.index))
+    const hot: typeof ranked = []
+    const seenKinds = new Set<string>()
+    for (const entry of ranked) {
+      if (entry.amount <= 0 || seenKinds.has(entry.item.kind)) continue
+      seenKinds.add(entry.item.kind)
+      hot.push(entry)
+      if (hot.length >= 3) break
+    }
+    const hotIndices = new Set(hot.map((entry) => entry.index))
     const maxAmount = Math.max(...items.map((item) => item.amountCents ?? 0), 1)
     const ticks = block.createDiv({ cls: 'bz-anomaly-ticks' })
     items.forEach((item, index) => {
@@ -410,10 +425,9 @@ export class InsightPane extends Pane {
       const height = item.amountCents !== undefined
         ? Math.max(18, Math.round((item.amountCents / maxAmount) * 100))
         : 30
-      tick.style.height = `${height}%`
+      tick.setCssProps({ height: `${height}%` })
     })
 
-    const hot = ranked.filter((entry) => entry.amount > 0).slice(0, 3)
     if (hot.length > 0) {
       const keys = block.createDiv({ cls: 'bz-anomaly-keys' })
       for (const entry of hot) {
@@ -427,7 +441,10 @@ export class InsightPane extends Pane {
     }
     block.createDiv({
       cls: 'bz-anomaly-summary',
-      text: t('insight.anomaly.summary', { n: items.length, m: hot.length }),
+      text: t('insight.anomaly.summary', {
+        n: new Set(items.map((item) => item.kind)).size,
+        m: hot.length,
+      }),
     })
 
     for (const anomaly of items) {
@@ -792,7 +809,7 @@ export class InsightPane extends Pane {
     renderDriftChart(
       body,
       deep.driftMonths,
-      items.map((item) => ({ values: item.nowSeries, isNew: item.ratio === null })),
+      items.map((item) => ({ values: item.nowSeries, isNew: item.beforeCents === 0 })),
     )
 
     const legend = body.createDiv({ cls: 'bz-pro-drift-legend' })
@@ -804,9 +821,12 @@ export class InsightPane extends Pane {
         text: this.plugin.categoryById(item.categoryId)?.name ?? item.categoryId,
       })
       const delta = row.createSpan({ cls: 'bz-pro-drift-delta' })
-      if (item.ratio === null) {
+      if (item.beforeCents === 0) {
         delta.setText(t('insight.drift.new'))
         delta.addClass('is-new')
+      } else if (item.ratio === null) {
+        delta.setText('—')
+        delta.addClass('is-flat')
       } else {
         const percent = Math.round(item.ratio * 100)
         delta.setText(`${percent > 0 ? '+' : ''}${percent}%`)

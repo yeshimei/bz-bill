@@ -26,6 +26,7 @@ import { t, type MsgKey } from '../i18n/strings'
 import { currencyUnit } from '../core/ledger/currency'
 import { buildSpendPlan, parsePlanSpec, summarizeEntries } from '../core/insight'
 import type { InsightSummary, SpendPlan } from '../core/insight'
+import { localDateString } from '../core/util/local-date'
 import type BzBillPlugin from '../main'
 import { renderChart } from './chart'
 import { confirmAction } from './confirm-modal'
@@ -286,10 +287,11 @@ export class ChatPane extends Pane {
       const model = this.plugin.aiModelLabel()
       const keyed = this.plugin.aiConfigured()
       if (keyed && this.summary !== null) {
+        const net = this.summary.netExpenseCents
         this.headMeta.setText(
           t('chat.ledgerMeta', {
             n: this.summary.entryCount,
-            amount: formatCents(Math.max(0, this.summary.netExpenseCents)),
+            amount: net < 0 ? `-${formatCents(-net)}` : formatCents(net),
             cur: currencyUnit(),
           }),
         )
@@ -895,7 +897,7 @@ export class ChatPane extends Pane {
     try {
       const entries = await this.plugin.repo.listEntries()
       if (entries.length === 0) return null
-      return buildSpendPlan(entries, { now: nowIso().slice(0, 10) })
+      return buildSpendPlan(entries, { now: localDateString() })
     } catch {
       return null
     }

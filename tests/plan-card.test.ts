@@ -82,10 +82,14 @@ describe('plan 卡片渲染（数字全部来自本地）', () => {
     expect(card?.textContent).toContain('4 周后复盘')
   })
 
-  it('未知 id 退回第一项；空方案不渲染卡片', () => {
+  it('未知 id 不画错卡片；空方案不渲染卡片', () => {
     const host = document.createElement('div')
     renderPlanBlock(host, { kind: 'priority', id: '不存在' }, plan())
-    expect(host.querySelector('.bz-plan-card')?.textContent).toContain('美团外卖')
+    expect(host.querySelector('.bz-plan-card')).toBeNull()
+
+    const noId = document.createElement('div')
+    renderPlanBlock(noId, { kind: 'priority' }, plan())
+    expect(noId.querySelector('.bz-plan-card')?.textContent).toContain('美团外卖')
 
     const emptyHost = document.createElement('div')
     renderPlanBlock(emptyHost, { kind: 'total' }, null)

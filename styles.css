@@ -14524,8 +14524,13 @@ button.bz-pro-mrow.is-pick.is-active {
 .bz-drift-svg {
   display: block;
   width: 100%;
-  height: 126px;
+  height: 132px;
   overflow: visible;
+}
+
+.bz-drift-svg text {
+  fill: var(--bz-muted);
+  font-size: 9.5px;
 }
 
 .bz-drift-svg .is-base {

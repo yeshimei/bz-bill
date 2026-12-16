@@ -158,7 +158,10 @@ describe('分析页 · 视频里剩余的几块', () => {
     const total = h.root.querySelector('.bz-sub-total');
     expect(total?.textContent).toContain('37.00');
     expect(h.root.querySelectorAll('.bz-sub-orb').length).toBe(3);
-    expect(h.root.querySelectorAll('.bz-sub-orb.is-expired').length).toBe(1);
+    const expiredOrb = h.root.querySelector('.bz-sub-orb.is-expired');
+    expect(expiredOrb).toBeTruthy();
+    expect(expiredOrb?.textContent).toContain('已过期');
+    expect(expiredOrb?.textContent).toContain('10-01');
   });
 
   it('集中度改为商户点阵：前 10% 染色、最大一家加光晕', async () => {
@@ -216,11 +219,11 @@ describe('分析页 · 视频里剩余的几块', () => {
 
   it('分类漂移画出多线折线：今年三条线，新类用虚线', async () => {
     const entries: Entry[] = [
-      entry('2026-12-02', 60_000, { categoryId: 'food', merchant: '甲', merchantKey: '甲' }),
-      entry('2025-12-02', 40_000, { categoryId: 'food', merchant: '甲', merchantKey: '甲' }),
-      entry('2026-12-03', 10_000, { categoryId: 'traffic', merchant: '乙', merchantKey: '乙' }),
-      entry('2025-12-03', 20_000, { categoryId: 'traffic', merchant: '乙', merchantKey: '乙' }),
-      entry('2026-12-05', 5_000, { categoryId: 'medical', merchant: '丙', merchantKey: '丙' }),
+      entry('2026-11-02', 60_000, { categoryId: 'food', merchant: '甲', merchantKey: '甲' }),
+      entry('2025-11-02', 40_000, { categoryId: 'food', merchant: '甲', merchantKey: '甲' }),
+      entry('2026-11-03', 10_000, { categoryId: 'traffic', merchant: '乙', merchantKey: '乙' }),
+      entry('2025-11-03', 20_000, { categoryId: 'traffic', merchant: '乙', merchantKey: '乙' }),
+      entry('2026-11-05', 5_000, { categoryId: 'medical', merchant: '丙', merchantKey: '丙' }),
     ];
     const h = mount(basePlugin(entries));
     await h.pane.onOpen();
@@ -232,6 +235,7 @@ describe('分析页 · 视频里剩余的几块', () => {
     expect(card?.querySelector('svg.bz-drift-svg')).toBeTruthy();
     expect(card?.querySelectorAll('.bz-drift-series').length).toBe(3);
     expect(card?.querySelectorAll('.bz-drift-series.is-new').length).toBe(1);
+    expect(card?.querySelectorAll('text.bz-drift-axis').length).toBeGreaterThan(0);
     expect(card?.textContent).toContain('+50%');
     expect(card?.textContent).toContain('-50%');
     expect(card?.textContent).toContain('新增');
