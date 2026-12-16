@@ -31,14 +31,20 @@ export const PLAN_TABLE: PlanRow[] = [
   // ── 导入与清洗 ──
   { key: 'formats', free: 'yes', pro: 'yes' },
   { key: 'preview', free: 'yes', pro: 'yes' },
+  { key: 'customSources', free: 'yes', pro: 'yes' },
   { key: 'inbox', free: 'yes', pro: 'yes' },
   { key: 'dedupe', free: 'yes', pro: 'yes' },
+  { key: 'changes', free: 'yes', pro: 'yes' },
   { key: 'refund', free: 'yes', pro: 'yes' },
   { key: 'conflict', free: 'yes', pro: 'yes' },
+  { key: 'multiCurrency', free: 'yes', pro: 'yes' },
 
   // ── 审核 ──
   { key: 'tier', free: 'yes', pro: 'yes' },
   { key: 'groupConfirm', free: 'yes', pro: 'yes' },
+  { key: 'autoReview', free: 'yes', pro: 'yes' },
+  { key: 'counterparty', free: 'yes', pro: 'yes' },
+  { key: 'reviewEdit', free: 'yes', pro: 'yes' },
   // 商户规则：基础版 50 条，满了本批仍放行，下一批转高级版（见 quota.ts）
   { key: 'rules', free: 'part', pro: 'yes' },
   { key: 'badRows', free: 'yes', pro: 'yes' },
@@ -50,8 +56,12 @@ export const PLAN_TABLE: PlanRow[] = [
   { key: 'search', free: 'yes', pro: 'yes' },
   { key: 'edit', free: 'yes', pro: 'yes' },
   { key: 'delete', free: 'yes', pro: 'yes' },
+  { key: 'ignored', free: 'yes', pro: 'yes' },
+  { key: 'reimburse', free: 'yes', pro: 'yes' },
+  { key: 'tags', free: 'yes', pro: 'yes' },
 
   // ── 分析 ──
+  { key: 'range', free: 'yes', pro: 'yes' },
   { key: 'kpi', free: 'yes', pro: 'yes' },
   { key: 'category', free: 'yes', pro: 'yes' },
   { key: 'merchant', free: 'yes', pro: 'yes' },
@@ -77,20 +87,33 @@ export const PLAN_TABLE: PlanRow[] = [
   { key: 'backup', free: 'yes', pro: 'yes' },
   { key: 'undo', free: 'yes', pro: 'yes' },
   { key: 'account', free: 'yes', pro: 'yes' },
+  { key: 'dataDir', free: 'yes', pro: 'yes' },
+  { key: 'customize', free: 'yes', pro: 'yes' },
+  { key: 'home', free: 'yes', pro: 'yes' },
+  { key: 'auditMeta', free: 'yes', pro: 'yes' },
 
   // ── 输出与 AI ──
   { key: 'export', free: 'yes', pro: 'yes' },
+  { key: 'monthlyReport', free: 'yes', pro: 'yes' },
+  { key: 'aiProviders', free: 'no', pro: 'yes' },
   { key: 'chat', free: 'no', pro: 'yes' },
 ]
 
 /** 分组的先后就是弹层里从上到下的顺序 */
 export const PLAN_GROUPS: PlanGroup[] = [
-  { key: 'import', rows: ['formats', 'preview', 'inbox', 'dedupe', 'refund', 'conflict'] },
-  { key: 'review', rows: ['tier', 'groupConfirm', 'rules', 'badRows', 'aiMerchant', 'aiReview'] },
-  { key: 'bills', rows: ['views', 'search', 'edit', 'delete'] },
+  {
+    key: 'import',
+    rows: ['formats', 'preview', 'customSources', 'inbox', 'dedupe', 'changes', 'refund', 'conflict', 'multiCurrency'],
+  },
+  {
+    key: 'review',
+    rows: ['tier', 'groupConfirm', 'autoReview', 'counterparty', 'reviewEdit', 'rules', 'badRows', 'aiMerchant', 'aiReview'],
+  },
+  { key: 'bills', rows: ['views', 'search', 'edit', 'delete', 'ignored', 'reimburse', 'tags'] },
   {
     key: 'insight',
     rows: [
+      'range',
       'kpi',
       'category',
       'merchant',
@@ -108,8 +131,8 @@ export const PLAN_GROUPS: PlanGroup[] = [
     ],
   },
   { key: 'entry', rows: ['manual', 'screenshot'] },
-  { key: 'data', rows: ['jsonl', 'backup', 'undo', 'account'] },
-  { key: 'out', rows: ['export', 'chat'] },
+  { key: 'data', rows: ['jsonl', 'backup', 'undo', 'account', 'dataDir', 'customize', 'home', 'auditMeta'] },
+  { key: 'out', rows: ['export', 'monthlyReport', 'aiProviders', 'chat'] },
 ]
 
 /**
@@ -119,9 +142,26 @@ export const PLAN_GROUPS: PlanGroup[] = [
  * 会静默把 `plan.row.rules.note` 印到界面上。
  */
 export const PLAN_NOTES: ReadonlySet<string> = new Set([
+  'formats',
+  'preview',
+  'customSources',
+  'inbox',
+  'dedupe',
+  'changes',
+  'refund',
+  'multiCurrency',
+  'groupConfirm',
+  'autoReview',
+  'counterparty',
+  'reviewEdit',
   'rules',
   'aiMerchant',
   'aiReview',
+  'search',
+  'edit',
+  'ignored',
+  'reimburse',
+  'tags',
   'subs',
   'anomalies',
   'forecast',
@@ -129,8 +169,18 @@ export const PLAN_NOTES: ReadonlySet<string> = new Set([
   'rhythm',
   'merchantDeep',
   'drift',
+  'manual',
   'screenshot',
   'jsonl',
+  'backup',
+  'account',
+  'dataDir',
+  'customize',
+  'home',
+  'auditMeta',
+  'export',
+  'monthlyReport',
+  'aiProviders',
   'chat',
 ])
 
