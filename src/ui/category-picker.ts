@@ -23,6 +23,7 @@ import { t } from '../i18n/strings'
 import { categoryIcon } from './category-icons'
 import { obsidianIcon } from './kit'
 import { captureScrollAnchor, restoreScrollAnchor } from './scroll-anchor'
+import { bindSheetKeyboardAvoidance } from './sheet-keyboard'
 
 export interface CategoryPickerOptions {
   /** 标题；不给用默认「选择分类」 */
@@ -43,6 +44,7 @@ export class CategoryPickerModal extends Modal {
   /** 用户手动收起的一级分类 id；搜索时强制展开，不看这个集合 */
   private collapsed = new Set<string>()
   private settled = false
+  private keyboardCleanup: (() => void) | null = null
 
   constructor(app: App, options: CategoryPickerOptions) {
     super(app)
@@ -66,6 +68,7 @@ export class CategoryPickerModal extends Modal {
 
     this.listEl = this.contentEl.createDiv({ cls: 'bz-cat-picker-list' })
     this.renderList()
+    this.keyboardCleanup = bindSheetKeyboardAvoidance({ content: this.contentEl })
     search.focus()
 
     this.scope.register([], 'Escape', () => {
@@ -162,6 +165,8 @@ export class CategoryPickerModal extends Modal {
 
   override onClose(): void {
     this.modalEl.parentElement?.removeEventListener('click', this.onContainerClick)
+    this.keyboardCleanup?.()
+    this.keyboardCleanup = null
     this.contentEl.empty()
     // 走按钮 / 选项分支已经回调过；遮罩、Esc 关闭这里补一次取消，别把取消当选中
     if (!this.settled) {

@@ -9,6 +9,7 @@ import { Modal, type App } from 'obsidian'
 
 import type { ModelOption } from '../platform/ai-service'
 import { t } from '../i18n/strings'
+import { bindSheetKeyboardAvoidance } from './sheet-keyboard'
 
 export interface ModelPickerOptions {
   title: string
@@ -21,6 +22,7 @@ export class ModelPickerModal extends Modal {
   private readonly options: ModelPickerOptions
   private listEl: HTMLElement | null = null
   private keyword = ''
+  private keyboardCleanup: (() => void) | null = null
 
   constructor(app: App, options: ModelPickerOptions) {
     super(app)
@@ -30,6 +32,7 @@ export class ModelPickerModal extends Modal {
   override onOpen(): void {
     this.modalEl.addClass('bz-model-picker', 'bz-bill-sheet')
     this.titleEl.setText(this.options.title)
+    this.keyboardCleanup = bindSheetKeyboardAvoidance({ content: this.contentEl })
 
     const search = this.contentEl.createEl('input', { cls: 'bz-model-search' })
     search.type = 'search'
@@ -71,6 +74,8 @@ export class ModelPickerModal extends Modal {
   }
 
   override onClose(): void {
+    this.keyboardCleanup?.()
+    this.keyboardCleanup = null
     this.contentEl.empty()
   }
 }

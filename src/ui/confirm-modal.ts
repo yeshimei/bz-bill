@@ -21,6 +21,7 @@ import { Modal, type App } from 'obsidian'
 import { t } from '../i18n/strings'
 import { matchesConfirmWord } from '../core/util/confirm'
 import { button, icon, type IconName } from './kit'
+import { bindSheetKeyboardAvoidance } from './sheet-keyboard'
 
 export { matchesConfirmWord }
 
@@ -45,6 +46,7 @@ export class ConfirmModal extends Modal {
   private readonly spec: ConfirmSpec
   private settled = false
   private resolveResult: (value: boolean) => void = () => undefined
+  private keyboardCleanup: (() => void) | null = null
 
   readonly result: Promise<boolean>
 
@@ -59,6 +61,7 @@ export class ConfirmModal extends Modal {
   override onOpen(): void {
     this.modalEl.addClass('bz-confirm-modal', 'bz-bill-sheet')
     this.contentEl.addClass('bz-confirm')
+    this.keyboardCleanup = bindSheetKeyboardAvoidance({ content: this.contentEl })
 
     const root = this.contentEl
     root.empty()
@@ -125,6 +128,8 @@ export class ConfirmModal extends Modal {
   }
 
   override onClose(): void {
+    this.keyboardCleanup?.()
+    this.keyboardCleanup = null
     this.contentEl.empty()
     // 点遮罩 / Esc 直接关掉时没有走按钮分支，这里补一次「没确认」
     if (!this.settled) {

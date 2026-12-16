@@ -17,6 +17,25 @@ export interface RectLike {
   bottom: number
 }
 
+/** 可视视口（visualViewport）形状：偏移与高度，节点环境可替身 */
+export interface ViewportLike {
+  offsetTop: number
+  height: number
+}
+
+/**
+ * 容器与可视视口的交集：键盘占位时被键盘盖住的下半截不算可视区。
+ * 上沿取两者较大值，下沿取两者较小值；没有可视视口（桌面 / 老 WebView）
+ * 退回容器本身。
+ */
+export function visibleRect(container: RectLike, vv: ViewportLike | null): RectLike {
+  if (vv == null) return container
+  return {
+    top: Math.max(container.top, vv.offsetTop),
+    bottom: Math.min(container.bottom, vv.offsetTop + vv.height),
+  }
+}
+
 export function focusScrollDelta(
   target: RectLike,
   container: RectLike,

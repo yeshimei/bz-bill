@@ -20,6 +20,7 @@ import type BzBillPlugin from '../main'
 import { CategoryPickerModal } from './category-picker'
 import { flowName, payMethodDisplayText } from './format'
 import { hideNativeClose } from './native-close'
+import { bindSheetKeyboardAvoidance } from './sheet-keyboard'
 
 export interface ReviewEditResult {
   /** 改动前的值，交给调用方判断「变了什么」再决定记哪条规则 */
@@ -57,6 +58,7 @@ export class ReviewEditModal extends Modal {
   private picked: PickedCategory
   /** 原生关闭叉的清理器；卡片里只留自己画的那颗 */
   private unhideNativeClose: () => void = () => undefined
+  private keyboardCleanup: (() => void) | null = null
 
   constructor(app: BzBillPlugin['app'], options: ReviewEditOptions) {
     super(app)
@@ -85,11 +87,19 @@ export class ReviewEditModal extends Modal {
     this.unhideNativeClose = hideNativeClose(this.modalEl)
     this.contentEl.addClass('bz-rv-modal-card')
     this.render()
+    // 审核编辑弹窗的滚动区是内部 `.bz-rv-modal-scroll`，聚焦字段在它里面滚上来
+    const scrollHost = this.contentEl.querySelector<HTMLElement>('.bz-rv-modal-scroll')
+    this.keyboardCleanup = bindSheetKeyboardAvoidance({
+      content: this.contentEl,
+      container: scrollHost ?? undefined,
+    })
   }
 
   override onClose(): void {
     this.unhideNativeClose()
     this.unhideNativeClose = () => undefined
+    this.keyboardCleanup?.()
+    this.keyboardCleanup = null
     this.contentEl.empty()
   }
 

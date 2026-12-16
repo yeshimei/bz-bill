@@ -11,6 +11,7 @@ import { Modal, type App } from 'obsidian'
 import { t } from '../i18n/strings'
 import { MAX_LIST_NAME_LENGTH, type ListNameCheck } from '../core/util/list-name'
 import { button } from './kit'
+import { bindSheetKeyboardAvoidance } from './sheet-keyboard'
 
 export interface NamePromptSpec {
   title: string
@@ -28,6 +29,7 @@ export interface NamePromptSpec {
 
 export class NamePromptModal extends Modal {
   private readonly spec: NamePromptSpec
+  private keyboardCleanup: (() => void) | null = null
 
   constructor(app: App, spec: NamePromptSpec) {
     super(app)
@@ -37,6 +39,7 @@ export class NamePromptModal extends Modal {
   override onOpen(): void {
     this.modalEl.addClass('bz-pm-modal', 'bz-bill-sheet')
     this.contentEl.addClass('bz-entry', 'bz-pm')
+    this.keyboardCleanup = bindSheetKeyboardAvoidance({ content: this.contentEl })
     const root = this.contentEl
     root.empty()
 
@@ -99,6 +102,12 @@ export class NamePromptModal extends Modal {
       input.focus()
       input.select()
     }, 0)
+  }
+
+  override onClose(): void {
+    this.keyboardCleanup?.()
+    this.keyboardCleanup = null
+    this.contentEl.empty()
   }
 }
 

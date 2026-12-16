@@ -15,11 +15,13 @@ import { centsToYuan } from '../core/normalize/money'
 import type BzBillPlugin from '../main'
 import { button } from './kit'
 import { entryAmountEditPatch, entryCurrencyUnitText } from './format'
+import { bindSheetKeyboardAvoidance } from './sheet-keyboard'
 
 export class TxnEditModal extends Modal {
   private readonly plugin: BzBillPlugin
   private readonly txn: Txn
   private readonly onSaved: () => void
+  private keyboardCleanup: (() => void) | null = null
 
   constructor(app: BzBillPlugin['app'], plugin: BzBillPlugin, txn: Txn, onSaved: () => void) {
     super(app)
@@ -31,7 +33,14 @@ export class TxnEditModal extends Modal {
   override onOpen(): void {
     this.modalEl.addClass('bz-detail-modal', 'bz-bill-sheet')
     this.contentEl.addClass('bz-entry', 'bz-detail')
+    this.keyboardCleanup = bindSheetKeyboardAvoidance({ content: this.contentEl })
     this.render()
+  }
+
+  override onClose(): void {
+    this.keyboardCleanup?.()
+    this.keyboardCleanup = null
+    this.contentEl.empty()
   }
 
   private render(): void {

@@ -15,11 +15,13 @@ import { currencyUnit } from '../core/ledger/currency'
 import { localDateString } from '../core/util/local-date'
 import type BzBillPlugin from '../main'
 import { button } from './kit'
+import { bindSheetKeyboardAvoidance } from './sheet-keyboard'
 
 export class AccountBalanceModal extends Modal {
   private readonly plugin: BzBillPlugin
   private readonly account: Account
   private readonly onSaved: () => void
+  private keyboardCleanup: (() => void) | null = null
 
   constructor(
     app: BzBillPlugin['app'],
@@ -36,7 +38,14 @@ export class AccountBalanceModal extends Modal {
   override onOpen(): void {
     this.modalEl.addClass('bz-detail-modal', 'bz-bill-sheet')
     this.contentEl.addClass('bz-entry', 'bz-detail')
+    this.keyboardCleanup = bindSheetKeyboardAvoidance({ content: this.contentEl })
     this.render()
+  }
+
+  override onClose(): void {
+    this.keyboardCleanup?.()
+    this.keyboardCleanup = null
+    this.contentEl.empty()
   }
 
   private render(): void {

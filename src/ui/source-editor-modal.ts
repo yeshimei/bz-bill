@@ -12,6 +12,7 @@ import { Modal, Setting, type App } from 'obsidian'
 import type { CanonicalField, CustomSourceProfile } from '../core/ingest/profile'
 import type { CustomSourceId, DayOrder, ParseOptions } from '../core/model/types'
 import { t, type MsgKey } from '../i18n/strings'
+import { bindSheetKeyboardAvoidance } from './sheet-keyboard'
 
 /** 从预览新建来源时的种子 */
 export interface SourceSeed {
@@ -69,6 +70,7 @@ export class SourceEditorModal extends Modal {
   private draft: CustomSourceProfile
   private readonly headers: string[]
   private colsHost: HTMLElement | null = null
+  private keyboardCleanup: (() => void) | null = null
 
   constructor(
     app: App,
@@ -105,6 +107,7 @@ export class SourceEditorModal extends Modal {
     this.contentEl.empty()
     this.contentEl.addClass('bz-source-editor')
     this.modalEl.addClass('bz-source-editor-modal', 'bz-bill-sheet')
+    this.keyboardCleanup = bindSheetKeyboardAvoidance({ content: this.contentEl })
     this.titleEl.setText(this.draft.name === '' ? t('src.title.new') : t('src.title.edit'))
 
     new Setting(this.contentEl)
@@ -199,6 +202,12 @@ export class SourceEditorModal extends Modal {
       text: t('common.save'),
     })
     save.addEventListener('click', () => this.submit())
+  }
+
+  override onClose(): void {
+    this.keyboardCleanup?.()
+    this.keyboardCleanup = null
+    this.contentEl.empty()
   }
 
   /** 列映射：形态变了要重画（单列 vs 借贷两列） */

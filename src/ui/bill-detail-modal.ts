@@ -37,6 +37,7 @@ import {
 import { button } from './kit'
 import { CategoryPickerModal } from './category-picker'
 import { notifySaved } from './saved-notify'
+import { bindSheetKeyboardAvoidance } from './sheet-keyboard'
 
 export class BillDetailModal extends Modal {
   private readonly plugin: BzBillPlugin
@@ -45,6 +46,7 @@ export class BillDetailModal extends Modal {
   private lightbox: HTMLElement | null = null
   private lightboxKeyHandler: ((event: KeyboardEvent) => void) | null = null
   private accounts: Account[] = []
+  private keyboardCleanup: (() => void) | null = null
 
   constructor(app: App, plugin: BzBillPlugin, entry: Entry, onSaved: () => void) {
     super(app)
@@ -56,6 +58,7 @@ export class BillDetailModal extends Modal {
   override async onOpen(): Promise<void> {
     this.modalEl.addClass('bz-detail-modal', 'bz-bill-sheet')
     this.contentEl.addClass('bz-entry', 'bz-detail')
+    this.keyboardCleanup = bindSheetKeyboardAvoidance({ content: this.contentEl })
     try {
       this.accounts = await this.plugin.repo.listAccounts()
     } catch {
@@ -66,6 +69,8 @@ export class BillDetailModal extends Modal {
 
   override onClose(): void {
     this.closeLightbox()
+    this.keyboardCleanup?.()
+    this.keyboardCleanup = null
     this.contentEl.empty()
   }
 

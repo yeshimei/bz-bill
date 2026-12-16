@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { focusScrollDelta } from '../src/ui/focus-scroll'
+import { focusScrollDelta, visibleRect } from '../src/ui/focus-scroll'
 
 /* ============================================================
  * 聚焦字段滚进弹窗可视区（键盘避让）。
@@ -33,5 +33,26 @@ describe('focusScrollDelta', () => {
   it('目标比容器还高时只按上边界对齐', () => {
     const tall = { top: 60, bottom: 620 }
     expect(focusScrollDelta(tall, CONTAINER)).toBe(-52)
+  })
+})
+
+describe('visibleRect 容器与可视视口交集', () => {
+  it('键盘占位时取容器与可视视口的重叠段，被键盘盖住的下半截不算可视区', () => {
+    // 容器 0..800，可视视口 100..500 → 交集 100..500
+    expect(visibleRect({ top: 0, bottom: 800 }, { offsetTop: 100, height: 400 })).toEqual({
+      top: 100,
+      bottom: 500,
+    })
+  })
+
+  it('可视视口上沿高于容器上沿时，上沿取容器上沿', () => {
+    expect(visibleRect({ top: 80, bottom: 700 }, { offsetTop: 0, height: 600 })).toEqual({
+      top: 80,
+      bottom: 600,
+    })
+  })
+
+  it('没有可视视口时退回容器本身', () => {
+    expect(visibleRect({ top: 20, bottom: 640 }, null)).toEqual({ top: 20, bottom: 640 })
   })
 })
