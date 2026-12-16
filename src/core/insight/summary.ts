@@ -46,6 +46,8 @@ export interface MerchantStat {
   merchantKey: string
   netCents: number
   count: number
+  /** 这段时间里该商户净额/笔数最多的分类；图表分色用，缺省当弹性处理 */
+  categoryId?: string
 }
 
 export interface LargestItem {
@@ -190,7 +192,10 @@ export function summarizeEntries(entries: Entry[], opts: InsightOptions = {}): I
   const activeDates = new Set<string>()
   const monthMap = new Map<string, MonthStat>()
   const categoryMap = new Map<string, { amountCents: number; count: number }>()
-  const merchantMap = new Map<string, { merchant: string; netCents: number; count: number }>()
+  const merchantMap = new Map<
+    string,
+    { merchant: string; netCents: number; count: number; categories: Map<string, number> }
+  >()
   const expenses: Entry[] = []
   const refunds: Entry[] = []
 
@@ -247,9 +252,16 @@ export function summarizeEntries(entries: Entry[], opts: InsightOptions = {}): I
       merchant: entry.merchant,
       netCents: 0,
       count: 0,
+      categories: new Map<string, number>(),
     }
     merchant.netCents += delta
     merchant.count += 1
+    if (entry.categoryId !== undefined && entry.categoryId !== '') {
+      merchant.categories.set(
+        entry.categoryId,
+        (merchant.categories.get(entry.categoryId) ?? 0) + 1,
+      )
+    }
     merchantMap.set(merchantKey, merchant)
   }
 
@@ -268,12 +280,24 @@ export function summarizeEntries(entries: Entry[], opts: InsightOptions = {}): I
     .sort((a, b) => b.amountCents - a.amountCents)
 
   const merchants: MerchantStat[] = [...merchantMap.entries()]
-    .map(([merchantKey, value]) => ({
-      merchant: value.merchant,
-      merchantKey,
-      netCents: value.netCents,
-      count: value.count,
-    }))
+    .map(([merchantKey, value]) => {
+      let dominant: string | undefined
+      let dominantCount = 0
+      for (const [categoryId, count] of value.categories) {
+        if (count > dominantCount) {
+          dominant = categoryId
+          dominantCount = count
+        }
+      }
+      const item: MerchantStat = {
+        merchant: value.merchant,
+        merchantKey,
+        netCents: value.netCents,
+        count: value.count,
+      }
+      if (dominant !== undefined) item.categoryId = dominant
+      return item
+    })
     .sort((a, b) => b.netCents - a.netCents)
     .slice(0, 10)
 

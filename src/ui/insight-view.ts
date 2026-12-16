@@ -12,7 +12,6 @@ import { buildChartPayload } from '../core/chart'
 import { summarizeEntries } from '../core/insight'
 import { analyzeDeep, type DeepInsight, type MerchantDepthItem } from '../core/insight/deep'
 import { detectSubscriptions } from '../core/insight/subscriptions'
-import type { SubscriptionCadence } from '../core/insight/subscriptions'
 import type { InsightRange, InsightSummary } from '../core/insight'
 import { localDateString } from '../core/util/local-date'
 import type { Entry } from '../core/model/types'
@@ -20,7 +19,7 @@ import { t, type MsgKey } from '../i18n/strings'
 import { currencyUnit } from '../core/ledger/currency'
 import { can } from '../license/entitlement'
 import type BzBillPlugin from '../main'
-import { renderChart, renderForecastChart } from './chart'
+import { renderChart, renderDriftChart, renderForecastChart } from './chart'
 import { formatCents, formatNetExpense } from './format'
 import { button, createPage, emptyState, pageHead, section } from './kit'
 import { Pane, type ShellHost } from './pane'
@@ -67,12 +66,6 @@ export function presetRange(preset: RangePreset, now = new Date()): InsightRange
     return { from: `${year}-01-01`, to: `${year}-12-31` }
   }
   return {}
-}
-
-function cadenceLabel(cadence: SubscriptionCadence): string {
-  if (cadence === 'weekly') return t('insight.cadence.weekly')
-  if (cadence === 'yearly') return t('insight.cadence.yearly')
-  return t('insight.cadence.monthly')
 }
 
 export class InsightPane extends Pane {
@@ -345,7 +338,7 @@ export class InsightPane extends Pane {
     // 基础版只列最近扣过的三条；高级版给完整清单（含下次扣款日）
     const limit = can('analysisDeep') ? 8 : 3
     const all = detectSubscriptions(entries, { now: localDateString() })
-    // 过期订阅不收进待扣款清单：只标最后扣款日，不再报一个过去的「下次扣款」
+    // 过期订阅不进月化合计：只作为虚线泡标最后扣款日
     const active = all.filter((item) => !item.expired).slice(0, limit)
     const expired = all.filter((item) => item.expired)
     const block = section(page, {
@@ -358,32 +351,32 @@ export class InsightPane extends Pane {
       return
     }
 
-    for (const item of active) {
-      const row = block.createDiv({ cls: 'bz-sub' })
-      row.createDiv({ cls: 'bz-sub-name', text: item.merchant })
-      row.createDiv({
-        cls: 'bz-sub-meta',
-        text: t('insight.sub.meta', {
-          cadence: cadenceLabel(item.cadence),
-          amount: formatCents(item.avgCents),
-          date: item.nextDate,
-          cur: currencyUnit(),
-        }),
-      })
-    }
+    const totalMonthly = active.reduce((sum, item) => sum + item.monthlyCents, 0)
+    block.createDiv({
+      cls: 'bz-sub-total',
+      text: t('insight.sub.total', {
+        amount: formatCents(totalMonthly),
+        cur: currencyUnit(),
+        n: active.length,
+      }),
+    })
 
+    const orbs = block.createDiv({ cls: 'bz-sub-orbs' })
+    const maxMonthly = Math.max(...active.map((item) => item.monthlyCents), 1)
+    for (const item of active) {
+      const orb = orbs.createDiv({ cls: 'bz-sub-orb' })
+      const size = 74 + Math.round(46 * Math.sqrt(item.monthlyCents / maxMonthly))
+      orb.setCssProps({ width: `${size}px`, height: `${size}px` })
+      orb.createEl('b', { text: formatCents(item.monthlyCents) })
+      orb.createSpan({ cls: 'bz-sub-orb-name', text: item.merchant })
+      orb.createEl('small', { text: t('insight.sub.orbNext', { date: item.nextDate.slice(5) }) })
+    }
     for (const item of expired) {
-      const row = block.createDiv({ cls: 'bz-sub' })
-      row.createDiv({ cls: 'bz-sub-name', text: item.merchant })
-      row.createDiv({
-        cls: 'bz-sub-meta',
-        text: t('insight.sub.expiredMeta', {
-          cadence: cadenceLabel(item.cadence),
-          amount: formatCents(item.avgCents),
-          date: item.lastDate,
-          cur: currencyUnit(),
-        }),
-      })
+      const orb = orbs.createDiv({ cls: 'bz-sub-orb is-expired' })
+      orb.setCssProps({ width: '68px', height: '68px' })
+      orb.createEl('b', { text: formatCents(item.avgCents) })
+      orb.createSpan({ cls: 'bz-sub-orb-name', text: item.merchant })
+      orb.createEl('small', { text: t('insight.sub.expiredTag') })
     }
   }
 
@@ -404,6 +397,38 @@ export class InsightPane extends Pane {
       block.createDiv({ cls: 'bz-muted', text: t('insight.anomaly.empty') })
       return
     }
+
+    // 刻度条：数量 = 异常类数，按涉及金额定高，最重的三条标红
+    const ranked = items
+      .map((item, index) => ({ item, index, amount: item.amountCents ?? 0 }))
+      .sort((a, b) => b.amount - a.amount)
+    const hotIndices = new Set(ranked.filter((entry) => entry.amount > 0).slice(0, 3).map((entry) => entry.index))
+    const maxAmount = Math.max(...items.map((item) => item.amountCents ?? 0), 1)
+    const ticks = block.createDiv({ cls: 'bz-anomaly-ticks' })
+    items.forEach((item, index) => {
+      const tick = ticks.createDiv({ cls: `bz-anomaly-tick${hotIndices.has(index) ? ' is-hot' : ''}` })
+      const height = item.amountCents !== undefined
+        ? Math.max(18, Math.round((item.amountCents / maxAmount) * 100))
+        : 30
+      tick.style.height = `${height}%`
+    })
+
+    const hot = ranked.filter((entry) => entry.amount > 0).slice(0, 3)
+    if (hot.length > 0) {
+      const keys = block.createDiv({ cls: 'bz-anomaly-keys' })
+      for (const entry of hot) {
+        const key = keys.createDiv({ cls: 'bz-anomaly-key' })
+        key.createSpan({
+          cls: 'bz-anomaly-key-label',
+          text: t(`anomaly.kind.${entry.item.kind}` as MsgKey),
+        })
+        key.createEl('b', { text: formatCents(entry.amount) })
+      }
+    }
+    block.createDiv({
+      cls: 'bz-anomaly-summary',
+      text: t('insight.anomaly.summary', { n: items.length, m: hot.length }),
+    })
 
     for (const anomaly of items) {
       const row = block.createDiv({ cls: 'bz-anomaly' })
@@ -549,10 +574,22 @@ export class InsightPane extends Pane {
       return
     }
 
-    const track = body.createDiv({ cls: 'bz-pro-conc' })
-    const top = track.createDiv({ cls: 'bz-pro-conc-top' })
-    top.style.width = `${Math.round(conc.topShare * 100)}%`
-    top.setText(`${Math.round(conc.topShare * 100)}%`)
+    const pct = Math.round(conc.topShare * 100)
+    const hero = body.createDiv({ cls: 'bz-conc-hero' })
+    hero.createDiv({ cls: 'bz-conc-pct', text: `${pct}%` })
+    hero.createDiv({
+      cls: 'bz-conc-sub',
+      text: t('insight.conc.sub', { n: conc.merchantCount, pct }),
+    })
+
+    // 一个点 = 一家商户：前 10% 染绿，净额最大那家加光晕
+    const dots = body.createDiv({ cls: 'bz-conc-dots' })
+    conc.shares.forEach((_share, index) => {
+      const cls = ['bz-conc-dot']
+      if (index < conc.topCount) cls.push('is-top')
+      if (index === 0) cls.push('is-big')
+      dots.createDiv({ cls: cls.join(' ') })
+    })
 
     const legend = body.createDiv({ cls: 'bz-pro-legend' })
     legend.createSpan({ text: t('insight.conc.top', { n: conc.topCount }) })
@@ -663,13 +700,49 @@ export class InsightPane extends Pane {
 
   private renderMerchantDepth(page: HTMLElement, deep: DeepInsight): void {
     const items = deep.merchantDepth.slice(0, 6)
-    const body = this.proCard(page, t('insight.mdeep.title'), '')
+    const body = this.proCard(page, t('insight.mdeep.title'), t('insight.mdeep.pickHint'))
     // 通栏卡：标题栏在 proCard 里，这里把卡片撑满一行
     body.parentElement?.addClass('is-wide')
 
     if (items.length === 0) {
       body.createDiv({ cls: 'bz-muted', text: t('insight.mdeep.empty') })
       return
+    }
+
+    const focus = body.createDiv({ cls: 'bz-mdeep-focus' })
+    const renderFocus = (item: MerchantDepthItem): void => {
+      focus.empty()
+      focus.createDiv({
+        cls: 'bz-mdeep-focus-title',
+        text: t('insight.mdeep.focusTitle', { name: item.merchant }),
+      })
+      const head = focus.createDiv({ cls: 'bz-mdeep-focus-head' })
+      const hero = head.createDiv({ cls: 'bz-mdeep-focus-hero' })
+      hero.createEl('b', { text: String(item.count) })
+      hero.createSpan({ text: t('insight.mdeep.unitCount') })
+      head.createDiv({
+        cls: 'bz-mdeep-focus-sub',
+        text: t('insight.mdeep.focusSub', {
+          count: item.count,
+          amount: `${formatCents(item.totalCents)} ${currencyUnit()}`,
+        }),
+      })
+
+      const stats = focus.createDiv({ cls: 'bz-mdeep-focus-stats' })
+      const stat = (label: string, value: string, unit: string): void => {
+        const cell = stats.createDiv({ cls: 'bz-mdeep-stat' })
+        cell.createSpan({ cls: 'bz-mdeep-stat-label', text: label })
+        const line = cell.createDiv({ cls: 'bz-mdeep-stat-value' })
+        line.createEl('b', { text: value })
+        if (unit !== '') line.createSpan({ text: unit })
+      }
+      stat(t('insight.mdeep.statCount'), String(item.count), t('insight.mdeep.unitCount'))
+      stat(t('insight.mdeep.statAvg'), formatCents(item.avgCents), currencyUnit())
+      stat(
+        t('insight.mdeep.statGap'),
+        item.medianGapDays === null ? '—' : String(item.medianGapDays),
+        item.medianGapDays === null ? '' : t('insight.mdeep.unitGap'),
+      )
     }
 
     const table = body.createDiv({ cls: 'bz-pro-mtable' })
@@ -679,49 +752,58 @@ export class InsightPane extends Pane {
     head.createDiv({ text: t('insight.structure.mean') })
     head.createDiv({ text: t('insight.mdeep.trend') })
 
+    const rowEls: HTMLButtonElement[] = []
     for (const item of items) {
-      const row = table.createDiv({ cls: 'bz-pro-mrow' })
-      const name = row.createDiv({ cls: 'bz-pro-mname' })
-      name.createDiv({ text: item.merchant })
+      const row = table.createEl('button', { cls: 'bz-pro-mrow is-pick' })
+      row.type = 'button'
+      const name = row.createSpan({ cls: 'bz-pro-mname' })
+      name.createSpan({ text: item.merchant })
       const meta: string[] = [t('insight.mdeep.count', { n: item.count })]
       if (item.medianGapDays !== null) {
         meta.push(t('insight.mdeep.gap', { days: item.medianGapDays }))
       } else {
         meta.push(t('insight.mdeep.once'))
       }
-      name.createDiv({ cls: 'bz-pro-msub', text: meta.join(' · ') })
-      row.createDiv({ cls: 'bz-pro-mnum', text: formatCents(item.totalCents) })
-      row.createDiv({ cls: 'bz-pro-mnum', text: formatCents(item.avgCents) })
+      name.createSpan({ cls: 'bz-pro-msub', text: meta.join(' · ') })
+      row.createSpan({ cls: 'bz-pro-mnum', text: formatCents(item.totalCents) })
+      row.createSpan({ cls: 'bz-pro-mnum', text: formatCents(item.avgCents) })
       const trend = this.trendText(item)
-      row.createDiv({ cls: `bz-pro-mtrend ${trend.cls}`, text: trend.text })
+      row.createSpan({ cls: `bz-pro-mtrend ${trend.cls}`, text: trend.text })
+      row.addEventListener('click', () => {
+        renderFocus(item)
+        for (const other of rowEls) other.removeClass('is-active')
+        row.addClass('is-active')
+      })
+      rowEls.push(row)
     }
+    rowEls[0]?.addClass('is-active')
+    renderFocus(items[0] as MerchantDepthItem)
   }
 
   private renderDrift(grid: HTMLElement, deep: DeepInsight): void {
     const body = this.proCard(grid, t('insight.drift.title'), t('insight.drift.hint'))
-    const items = deep.drift.slice(0, 5)
+    const items = deep.drift.slice(0, 3)
 
     if (items.length === 0) {
       body.createDiv({ cls: 'bz-muted', text: t('insight.drift.empty') })
       return
     }
 
-    const max = Math.max(...items.map((item) => Math.max(item.nowCents, item.beforeCents)), 1)
-    for (const item of items) {
-      const row = body.createDiv({ cls: 'bz-pro-drift' })
-      row.createDiv({
+    renderDriftChart(
+      body,
+      deep.driftMonths,
+      items.map((item) => ({ values: item.nowSeries, isNew: item.ratio === null })),
+    )
+
+    const legend = body.createDiv({ cls: 'bz-pro-drift-legend' })
+    items.forEach((item, index) => {
+      const row = legend.createDiv({ cls: `bz-pro-drift-item is-s${index}` })
+      row.createSpan({ cls: 'bz-drift-dot' })
+      row.createSpan({
         cls: 'bz-pro-drift-name',
         text: this.plugin.categoryById(item.categoryId)?.name ?? item.categoryId,
       })
-      const bars = row.createDiv({ cls: 'bz-pro-drift-bars' })
-      const before = bars.createDiv({ cls: 'bz-pro-drift-bar is-before' })
-      const beforeFill = before.createDiv()
-      beforeFill.style.width = `${Math.round((item.beforeCents / max) * 100)}%`
-      const now = bars.createDiv({ cls: 'bz-pro-drift-bar is-now' })
-      const nowFill = now.createDiv()
-      nowFill.style.width = `${Math.round((item.nowCents / max) * 100)}%`
-
-      const delta = row.createDiv({ cls: 'bz-pro-drift-delta' })
+      const delta = row.createSpan({ cls: 'bz-pro-drift-delta' })
       if (item.ratio === null) {
         delta.setText(t('insight.drift.new'))
         delta.addClass('is-new')
@@ -730,11 +812,7 @@ export class InsightPane extends Pane {
         delta.setText(`${percent > 0 ? '+' : ''}${percent}%`)
         delta.addClass(percent > 0 ? 'is-up' : percent < 0 ? 'is-down' : 'is-flat')
       }
-    }
-
-    const legend = body.createDiv({ cls: 'bz-pro-legend' })
-    legend.createSpan({ cls: 'is-before', text: t('insight.drift.legendBefore') })
-    legend.createSpan({ cls: 'is-now', text: t('insight.drift.legendNow') })
+    })
   }
 
   private renderAging(grid: HTMLElement, deep: DeepInsight): void {

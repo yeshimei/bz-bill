@@ -214,7 +214,28 @@ export const Platform = { isDesktop: true, isMobile: false, isMobileApp: false }
 export const setIcon = (): void => {};
 export const getIconIds = (): string[] => ['wallet', 'search', 'chevron-down', 'x', 'check', 'tag', 'calendar'];
 export const MarkdownRenderer = {
-  render: async (): Promise<void> => {},
+  // 测试用极简渲染：把围栏代码块还原成 pre > code.language-*，其余文字直接落进容器，
+  // 让对话里的 chart / plan 块替换逻辑能在 jsdom 下跑通。
+  render: async (_app: unknown, markdown: string, el: HTMLElement): Promise<void> => {
+    el.empty()
+    const fence = /```([a-zA-Z-]+)?\n([\s\S]*?)```/g
+    let cursor = 0
+    const pushText = (text: string): void => {
+      if (text.trim() === '') return
+      el.createDiv({ text })
+    }
+    for (let match = fence.exec(markdown); match !== null; match = fence.exec(markdown)) {
+      pushText(markdown.slice(cursor, match.index))
+      const lang = match[1] ?? ''
+      const pre = el.createEl('pre')
+      pre.createEl('code', {
+        cls: lang === '' ? undefined : `language-${lang}`,
+        text: match[2] ?? '',
+      })
+      cursor = match.index + match[0].length
+    }
+    pushText(markdown.slice(cursor))
+  },
   renderMarkdown: async (): Promise<void> => {},
 };
 export const requestUrl = async (): Promise<unknown> => ({ status: 200, text: '', arrayBuffer: new ArrayBuffer(0), json: {} });

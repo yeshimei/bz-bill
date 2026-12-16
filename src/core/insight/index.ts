@@ -28,3 +28,12 @@ export {
   suggestQuestions,
 } from './chat'
 export type { AskLedgerDeps, AskLedgerResult, DigestExtras, LedgerTurn, RecapCandidate } from './chat'
+export { buildSpendPlan, parsePlanSpec } from './plan'
+export type {
+  PlanBlock,
+  PlanCandidate,
+  PlanCandidateKind,
+  PlanReason,
+  SpendPlan,
+  SpendPlanOptions,
+} from './plan'

@@ -103,10 +103,11 @@ describe('summarizeEntries', () => {
     expect(summary.momRatio).toBeGreaterThan(9)
   })
 
-  it('商户榜按净额排序', () => {
+  it('商户榜按净额排序，并带主导分类（图表分色用）', () => {
     expect(summary.merchants[0]?.merchant).toBe('星巴克')
     expect(summary.merchants[0]?.netCents).toBe(145_000)
     expect(summary.merchants[0]?.count).toBe(6)
+    expect(summary.merchants[0]?.categoryId).toBe('cat_food')
   })
 
   it('退款能找到同商户消费时不报「无主退款」', () => {

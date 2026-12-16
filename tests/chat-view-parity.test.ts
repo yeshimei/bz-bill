@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('obsidian', async () => await import('./helpers/obsidian-ui-mock'));
 
 import type { Entry } from '../src/core/model/types';
-import { summarizeEntries } from '../src/core/insight';
+import { buildSpendPlan, summarizeEntries } from '../src/core/insight';
 import { normalizeSettings } from '../src/ui/settings-schema';
 import { ChatPane } from '../src/ui/chat-view';
 
@@ -160,5 +160,51 @@ describe('AI 对话 · 复盘入口与思考态', () => {
       summary: summarizeEntries(entries, { now: '2026-12-15' }),
     });
     await settle();
+  });
+
+  it('头部显示「N 笔 · 净支出 · 本地计算完成」；回答里的 plan 块画成本地卡片', async () => {
+    const repeated = entries.map((item, index) => ({
+      ...item,
+      date: `2026-12-${String((index % 14) + 1).padStart(2, '0')}`,
+      merchant: '美团外卖',
+      merchantKey: '美团外卖',
+    }));
+    const plan = buildSpendPlan(repeated, { now: '2026-12-16' });
+    const answer = [
+      '## 可做的事',
+      '先看外卖。',
+      '```plan',
+      '{"kind":"total"}',
+      '```',
+      '```plan',
+      '{"kind":"priority","id":"merchant:美团外卖"}',
+      '```',
+    ].join('\n');
+    const plugin = basePlugin({
+      repo: { listEntries: vi.fn(async () => repeated) },
+      askLedgerAi: vi.fn(async () => ({
+        answer,
+        summary: summarizeEntries(repeated, { now: '2026-12-16' }),
+        plan,
+      })),
+    });
+    const h = mount(plugin);
+    await h.pane.onOpen();
+    await settle();
+
+    const meta = h.root.querySelector('.bz-chat-meta');
+    expect(meta?.textContent).toContain('24 笔');
+    expect(meta?.textContent).toContain('本地计算完成');
+
+    const recapChip = Array.from(h.root.querySelectorAll('.bz-chip')).find(
+      (chip) => chip.textContent === '帮我复盘这个月',
+    );
+    (recapChip as HTMLElement | undefined)?.click();
+    await settle();
+
+    expect(h.root.querySelector('.bz-plan-card.is-total')).toBeTruthy();
+    expect(h.root.querySelector('.bz-plan-card.is-priority')).toBeTruthy();
+    expect(h.root.textContent).toContain('可优化空间');
+    expect(h.root.textContent).toContain('优先级 01');
   });
 });

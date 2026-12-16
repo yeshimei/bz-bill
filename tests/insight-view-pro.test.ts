@@ -15,6 +15,8 @@ import { InsightPane } from '../src/ui/insight-view';
 
 const categories: Category[] = [
   { id: 'food', name: '餐饮', kind: 'expense', parentId: undefined, order: 1, builtin: false, hidden: false },
+  { id: 'traffic', name: '交通', kind: 'expense', parentId: undefined, order: 2, builtin: false, hidden: false },
+  { id: 'medical', name: '医疗', kind: 'expense', parentId: undefined, order: 3, builtin: false, hidden: false },
 ];
 
 let seq = 0;
@@ -131,5 +133,127 @@ describe('分析页 · 视频对齐后的高级版', () => {
     allTab?.click();
     await settle();
     expect(h.root.textContent).toContain('1 笔 · 30.00');
+  });
+});
+
+describe('分析页 · 视频里剩余的几块', () => {
+  it('固定支出画成气泡并给出月化合计；过期项进虚线泡', async () => {
+    const entries: Entry[] = [
+      // 两个未过期的月订阅：25 + 12 = 37 元/月
+      ...['2026-09-18', '2026-10-18', '2026-11-18'].map((d) =>
+        entry(d, 2_500, { merchant: '视频会员', merchantKey: '视频会员' }),
+      ),
+      ...['2026-09-20', '2026-10-20', '2026-11-20'].map((d) =>
+        entry(d, 1_200, { merchant: '云盘', merchantKey: '云盘' }),
+      ),
+      // 过期订阅不计入月化
+      ...['2026-08-01', '2026-09-01', '2026-10-01'].map((d) =>
+        entry(d, 1_500, { merchant: '旧会员', merchantKey: '旧会员' }),
+      ),
+    ];
+    const h = mount(basePlugin(entries));
+    await h.pane.onOpen();
+    await settle();
+
+    const total = h.root.querySelector('.bz-sub-total');
+    expect(total?.textContent).toContain('37.00');
+    expect(h.root.querySelectorAll('.bz-sub-orb').length).toBe(3);
+    expect(h.root.querySelectorAll('.bz-sub-orb.is-expired').length).toBe(1);
+  });
+
+  it('集中度改为商户点阵：前 10% 染色、最大一家加光晕', async () => {
+    const entries: Entry[] = [
+      entry('2026-12-02', 60_000, { merchant: '甲', merchantKey: '甲' }),
+      entry('2026-12-03', 10_000, { merchant: '乙', merchantKey: '乙' }),
+      entry('2026-12-04', 10_000, { merchant: '丙', merchantKey: '丙' }),
+      entry('2026-12-05', 10_000, { merchant: '丁', merchantKey: '丁' }),
+      entry('2026-12-06', 10_000, { merchant: '戊', merchantKey: '戊' }),
+    ];
+    const h = mount(basePlugin(entries));
+    await h.pane.onOpen();
+    await settle();
+
+    const dots = h.root.querySelectorAll('.bz-conc-dots .bz-conc-dot');
+    expect(dots.length).toBe(5);
+    expect(h.root.querySelectorAll('.bz-conc-dot.is-top').length).toBe(1);
+    expect(h.root.querySelectorAll('.bz-conc-dot.is-big').length).toBe(1);
+    expect(h.root.textContent).toContain('60%');
+  });
+
+  it('商户深度有单商户聚焦卡，点表格里另一家会切换', async () => {
+    const entries: Entry[] = [
+      ...[2, 3, 4, 5, 6].map((day) =>
+        entry(`2026-12-${String(day).padStart(2, '0')}`, 20_000, {
+          merchant: '盒马',
+          merchantKey: '盒马',
+        }),
+      ),
+      ...[2, 4, 6].map((day) =>
+        entry(`2026-12-${String(day).padStart(2, '0')}`, 3_000, {
+          merchant: '星巴克',
+          merchantKey: '星巴克',
+        }),
+      ),
+    ];
+    const h = mount(basePlugin(entries));
+    await h.pane.onOpen();
+    await settle();
+
+    const focus = h.root.querySelector('.bz-mdeep-focus');
+    expect(focus?.textContent).toContain('盒马');
+    expect(focus?.textContent).toContain('5');
+    expect(focus?.textContent).toContain('200.00');
+
+    const pick = Array.from(h.root.querySelectorAll('button.bz-pro-mrow')).find((b) =>
+      b.textContent?.includes('星巴克'),
+    );
+    (pick as HTMLElement | undefined)?.click();
+    await settle();
+    const after = h.root.querySelector('.bz-mdeep-focus');
+    expect(after?.textContent).toContain('星巴克');
+    expect(after?.textContent).toContain('3');
+  });
+
+  it('分类漂移画出多线折线：今年三条线，新类用虚线', async () => {
+    const entries: Entry[] = [
+      entry('2026-12-02', 60_000, { categoryId: 'food', merchant: '甲', merchantKey: '甲' }),
+      entry('2025-12-02', 40_000, { categoryId: 'food', merchant: '甲', merchantKey: '甲' }),
+      entry('2026-12-03', 10_000, { categoryId: 'traffic', merchant: '乙', merchantKey: '乙' }),
+      entry('2025-12-03', 20_000, { categoryId: 'traffic', merchant: '乙', merchantKey: '乙' }),
+      entry('2026-12-05', 5_000, { categoryId: 'medical', merchant: '丙', merchantKey: '丙' }),
+    ];
+    const h = mount(basePlugin(entries));
+    await h.pane.onOpen();
+    await settle();
+
+    const card = Array.from(h.root.querySelectorAll('.bz-pro-card')).find((c) =>
+      c.textContent?.includes('分类漂移'),
+    );
+    expect(card?.querySelector('svg.bz-drift-svg')).toBeTruthy();
+    expect(card?.querySelectorAll('.bz-drift-series').length).toBe(3);
+    expect(card?.querySelectorAll('.bz-drift-series.is-new').length).toBe(1);
+    expect(card?.textContent).toContain('+50%');
+    expect(card?.textContent).toContain('-50%');
+    expect(card?.textContent).toContain('新增');
+  });
+
+  it('值得注意加刻度条与「N 类 · M 条重点」归纳', async () => {
+    const entries: Entry[] = [
+      entry('2026-12-02', 60_000, { merchant: '甲', merchantKey: '甲' }),
+      entry('2026-12-03', 10_000, { merchant: '乙', merchantKey: '乙' }),
+      entry('2026-12-04', 10_000, { merchant: '丙', merchantKey: '丙' }),
+      entry('2026-12-05', 10_000, { merchant: '丁', merchantKey: '丁' }),
+      entry('2026-12-06', 10_000, { merchant: '戊', merchantKey: '戊' }),
+    ];
+    const h = mount(basePlugin(entries));
+    await h.pane.onOpen();
+    await settle();
+
+    const items = h.root.querySelectorAll('.bz-anomaly');
+    const ticks = h.root.querySelectorAll('.bz-anomaly-ticks .bz-anomaly-tick');
+    expect(items.length).toBeGreaterThan(0);
+    expect(ticks.length).toBe(items.length);
+    expect(h.root.querySelectorAll('.bz-anomaly-tick.is-hot').length).toBeGreaterThan(0);
+    expect(h.root.querySelector('.bz-anomaly-summary')?.textContent).toContain('重点');
   });
 });

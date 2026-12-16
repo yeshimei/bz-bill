@@ -12,7 +12,14 @@ import { t, type MsgKey } from '../../i18n/strings'
 import { currencyUnit } from '../ledger/currency'
 import { signedPercent } from '../util/percent'
 import type { InsightSummary } from '../insight'
-import type { ChartForm, ChartKind, ChartPayload, ChartSpec } from './types'
+import type {
+  ChartClassLegendItem,
+  ChartForm,
+  ChartKind,
+  ChartPayload,
+  ChartSpec,
+  MerchantClassKey,
+} from './types'
 
 export interface BuildChartOptions {
   /** 分类 id → 中文名。缺了就用 id，不吞数据 */
@@ -161,6 +168,29 @@ function buildMonths(
   return payload
 }
 
+/** 商户分色规则：按主导分类归类，缺分类按弹性处理 */
+const RIGID_CATEGORY_ROOTS: readonly string[] = ['cat_housing', 'cat_medical', 'cat_education', 'cat_telecom']
+const DAILY_CATEGORY_ROOTS: readonly string[] = [
+  'cat_food_grocery',
+  'cat_shopping_daily',
+  'cat_shopping_convenience',
+  'cat_shopping_supermarket',
+  'cat_transport_public',
+]
+
+function matchesRoot(categoryId: string, roots: readonly string[]): boolean {
+  return roots.some((root) => categoryId === root || categoryId.startsWith(`${root}_`))
+}
+
+export function merchantClassOf(categoryId: string | undefined): MerchantClassKey {
+  if (categoryId === undefined || categoryId === '') return 'elastic'
+  if (matchesRoot(categoryId, RIGID_CATEGORY_ROOTS)) return 'rigid'
+  if (matchesRoot(categoryId, DAILY_CATEGORY_ROOTS)) return 'daily'
+  return 'elastic'
+}
+
+const MERCHANT_CLASS_ORDER: readonly MerchantClassKey[] = ['rigid', 'elastic', 'daily']
+
 function buildMerchants(
   spec: ChartSpec,
   summary: InsightSummary,
@@ -188,6 +218,26 @@ function buildMerchants(
     const pct = (Math.round((topCents / summary.netExpenseCents) * 1000) / 10).toFixed(1)
     payload.pill = t('chart.pill.merchants', { n: items.length, pct })
   }
+
+  // 三色分类：柱子上色 + 图例合计，分类由本地按主导分类判，模型碰不到
+  const classes = items.map((item) => merchantClassOf(item.categoryId))
+  const totals: Record<MerchantClassKey, number> = { rigid: 0, elastic: 0, daily: 0 }
+  items.forEach((item, index) => {
+    const key = classes[index] ?? 'elastic'
+    totals[key] += item.netCents
+  })
+  const legend: ChartClassLegendItem[] = []
+  for (const key of MERCHANT_CLASS_ORDER) {
+    if (totals[key] > 0) {
+      legend.push({
+        key,
+        label: t(`chart.class.${key}` as MsgKey),
+        value: toYuan(totals[key]),
+      })
+    }
+  }
+  payload.barClasses = classes
+  if (legend.length > 0) payload.classLegend = legend
   return payload
 }
 

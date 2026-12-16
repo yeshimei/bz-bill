@@ -8,6 +8,7 @@ import {
   summarizeEntries,
 } from '../src/core/insight'
 import { analyzeDeep } from '../src/core/insight/deep'
+import { buildSpendPlan } from '../src/core/insight/plan'
 
 import type { Entry, FlowType } from '../src/core/model/types'
 import type { InsightSummary } from '../src/core/insight'
@@ -69,6 +70,16 @@ function sample(): Entry[] {
   ]
 }
 
+/** 20 笔高频小额（窗口内 Feb 10–Mar 1）：让方案引擎稳定产出一项（美团外卖） */
+function planSample(): Entry[] {
+  const list = sample()
+  for (let index = 0; index < 20; index += 1) {
+    const date = new Date(Date.UTC(2026, 1, 10 + index)).toISOString().slice(0, 10)
+    list.push(entry(date, 3_000, 'expense', '美团外卖', 'cat_food_takeout'))
+  }
+  return list
+}
+
 function baseSummary(over: Partial<InsightSummary> = {}): InsightSummary {
   return {
     range: { from: '2026-03-01', to: '2026-03-31' },
@@ -94,6 +105,7 @@ const SUBS: SubscriptionItem[] = [
     merchant: '视频会员',
     count: 4,
     avgCents: 2_500,
+    monthlyCents: 2_500,
     cadence: 'monthly',
     cadenceDays: 30,
     lastDate: '2026-03-01',
@@ -105,6 +117,7 @@ const SUBS: SubscriptionItem[] = [
     merchant: '旧会员',
     count: 4,
     avgCents: 1_500,
+    monthlyCents: 1_500,
     cadence: 'monthly',
     cadenceDays: 30,
     lastDate: '2026-01-01',
@@ -171,19 +184,29 @@ describe('复盘模式 prompt', () => {
   const summary = summarizeEntries(sample(), { now: NOW, categoryNames: CATEGORY_NAMES })
   const deep = analyzeDeep(sample(), { now: NOW })
 
-  it('复盘要求四段结构、最多 4 张图、不承诺省多少钱', () => {
+  it('复盘要求四段结构、最多 4 张图；有方案时给出 total/priority 卡片块规矩', () => {
+    const plan = buildSpendPlan(planSample(), { now: NOW })
     const messages = buildAskMessages('帮我复盘这个月', summary, {
       categoryNames: CATEGORY_NAMES,
       deep,
       subs: [],
       recap: true,
+      plan,
     })
     const system = String(messages[0]?.content)
     for (const word of ['结构', '趋势', '商户', '可做的事']) expect(system).toContain(word)
     expect(system).toContain('最多 4 张图')
-    expect(system).toContain('不要承诺')
+    expect(system).toContain('```plan')
+    expect(system).toContain('"kind":"total"')
+    expect(system).toContain('priority')
+    expect(system).toContain('估算')
     expect(system).toContain('账本统计')
     expect(system).toContain('月底预测')
+  })
+
+  it('没有方案时 prompt 不教模型吐 plan 块', () => {
+    const messages = buildAskMessages('钱花哪了？', summary, { categoryNames: CATEGORY_NAMES })
+    expect(String(messages[0]?.content)).not.toContain('```plan')
   })
 
   it('普通问答维持原来的短答限制（最多 2 张图）', () => {
@@ -227,5 +250,42 @@ describe('askLedger：复盘模式', () => {
     // 普通问答不计算、也不带深度统计（design §25.3）
     expect(String(plainReq?.messages[0]?.content)).not.toContain('月底预测')
     expect(String(plainReq?.messages[0]?.content)).not.toContain('可做的事')
+  })
+
+  it('复盘把本地可优化空间方案塞进 digest 并随结果返回', async () => {
+    const port: ChatPort = {
+      async chat() {
+        return { content: '复盘回答' }
+      },
+    }
+    const result = await askLedger('帮我复盘这个月', planSample(), {
+      port,
+      model: 'deepseek-flash',
+      now: NOW,
+      categoryNames: CATEGORY_NAMES,
+      recap: true,
+    })
+    expect(result.plan?.candidates.length).toBeGreaterThan(0)
+    expect(result.plan?.candidates[0]?.name).toBe('美团外卖')
+  })
+
+  it('普通问句里问「只改一件先动哪个」也带方案，但不开深度统计', async () => {
+    const requests: Array<{ messages: Array<{ role: string; content: string }> }> = []
+    const port: ChatPort = {
+      async chat(request) {
+        requests.push(request as never)
+        return { content: '先动高频的那项' }
+      },
+    }
+    const result = await askLedger('只改一件，先动哪个？', planSample(), {
+      port,
+      model: 'deepseek-flash',
+      now: NOW,
+      categoryNames: CATEGORY_NAMES,
+    })
+    const system = String(requests[0]?.messages[0]?.content)
+    expect(system).toContain('可优化空间方案')
+    expect(system).not.toContain('月底预测')
+    expect(result.plan?.priority?.name).toBe('美团外卖')
   })
 })
