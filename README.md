@@ -9,7 +9,7 @@
     <a href="https://github.com/yeshimei/bz-bill/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-bill?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="版本"></a>
     <a href="https://github.com/yeshimei/bz-bill/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-bill/total?style=flat-square&label=DOWNLOADS&labelColor=1f1f1e&color=6d8795" alt="下载量"></a>
     <img src="https://img.shields.io/badge/PLATFORM-DESKTOP%20%2B%20MOBILE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="桌面 + 移动">
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-bill?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-bill?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="GPL-3.0"></a>
   </p>
 
   <p>
@@ -245,7 +245,7 @@ node esbuild.config.mjs production
 
 ## 许可
 
-本项目以 [MIT](LICENSE) 许可发布。
+本项目以 [GPL-3.0](LICENSE) 许可发布。
 
 内置品牌图标取自 [Simple Icons](https://simpleicons.org)（CC0 1.0）与 Arcticons（CC BY-SA 4.0）等 Iconify 集合；品牌名称与图形商标归各公司所有，仅用于识别商户。
 
@@ -266,7 +266,7 @@ node esbuild.config.mjs production
     <a href="https://github.com/yeshimei/bz-bill/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-bill?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="Version"></a>
     <a href="https://github.com/yeshimei/bz-bill/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-bill/total?style=flat-square&label=DOWNLOADS&labelColor=1f1f1e&color=6d8795" alt="Downloads"></a>
     <img src="https://img.shields.io/badge/PLATFORM-DESKTOP%20%2B%20MOBILE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="Desktop + mobile">
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-bill?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-bill?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="GPL-3.0"></a>
   </p>
 
   <p>
@@ -408,6 +408,6 @@ No account is needed. Your notes, settings and data stay in your own vault. A fe
 
 ### Licence
 
-[MIT](LICENSE).
+[GPL-3.0](LICENSE).
 
 Built-in brand icons come from [Simple Icons](https://simpleicons.org) (CC0 1.0), Arcticons (CC BY-SA 4.0) and other Iconify sets. Brand names and logos are trademarks of their respective owners and are used only to identify merchants.
