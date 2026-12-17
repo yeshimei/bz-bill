@@ -2,7 +2,7 @@
   <img src="docs/images/mark.svg" width="76" height="76" alt="">
   <h1>bz bill</h1>
   <p><b>AI 记账本，更快、更准，更懂你。</b><br>
-  <sub>多平台流水，自动查重、审核与归类、认商户、标注分歧、截图速记，多维统计，AI 建议。</sub></p>
+  <sub>多平台流水，自动查重、审核与归类、认商户、标注分歧、截图速记，多维统计，AI 复盘与建议。</sub></p>
 
   <p>
     <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.8.7-8a6a3a?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.8.7+"></a>
@@ -29,31 +29,31 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/home-desktop-light.webp" alt="首页：本月概览、四个入口、最近记的">
+  <img src="docs/images/home-desktop-light.webp" alt="概括页：本月支出、收入、结余与日均，四个快捷入口">
 </p>
 
-<p align="center"><b>账单 · 按日分组 · 搜索与筛选 · 点行改账</b></p>
+<p align="center"><b>账单 · 本月总览 · 搜索与筛选 · 分类与待挂载退款</b></p>
 
 <p align="center">
-  <img src="docs/images/bills-desktop-light.webp" alt="账单页：按日分组，搜索、方向与分类筛选，点行改账">
+  <img src="docs/images/bills-desktop-light.webp" alt="账单页：本月支出总览，搜索、方向与分类筛选，待挂载退款与账单列表">
 </p>
 
-<p align="center"><b>审核 · 四档分色 · 整组确认 · 逐笔改分类</b></p>
+<p align="center"><b>审核 · 需要判断 · AI 认商户 · 整组确认与展开逐笔</b></p>
 
 <p align="center">
-  <img src="docs/images/review-desktop-light.webp" alt="审核页：绿区已自动分好类，黄区逐笔确认，底部一键入库">
+  <img src="docs/images/review-desktop-light.webp" alt="审核页：需要判断的商户分组、AI 认商户、按当前分类确认与底部提交入库">
 </p>
 
-<p align="center"><b>分析 · 花在哪、花给谁、固定支出、收支构成</b></p>
+<p align="center"><b>分析 · 分类占比 · 花给谁 · 净支出与笔数</b></p>
 
 <p align="center">
-  <img src="docs/images/insight-desktop-light.webp" alt="分析页：净支出、支出与收入、分类占比、日均">
+  <img src="docs/images/insight-desktop-light.webp" alt="分析页：支出分类占比环图与花给谁 Top 6，显示净支出与 121 笔支出">
 </p>
 
 <p align="center"><b>AI 对话 · 数字本地算好，模型只解释和给建议</b></p>
 
 <p align="center">
-  <img src="docs/images/chat-desktop-light.webp" alt="AI 对话页：提问后给出分类图表与建议，数字由本地统计算出">
+  <img src="docs/images/chat-desktop-light.webp" alt="AI 对话页：复盘回答里的走势分析、月度净支出折线图与分类明细">
 </p>
 
 <p align="center"><b>删除都有二次确认，和整页同一套样式</b></p>
@@ -72,23 +72,13 @@
 
 ## 安装
 
-在社区市场安装（首次上架审核通过后可见）：
+在社区市场安装：
 
 1. 打开 **设置 → 第三方插件**，关闭安全模式。
 2. 点 **浏览**，搜索 **bz bill**，安装。
 3. 启用后左侧出现 bz 图标，从「主面板」开始。
 
-审核期间或搜不到时，用 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 添加本仓库，或手动下载 Release 里的 `main.js`、`manifest.json`、`styles.css`，放进 `<你的库>/.obsidian/plugins/bz-bill/` 后启用。
-
-## 它解决什么问题
-
-平台导出的账单是一张流水：一行一笔，字段各不相同，同一笔钱在支付宝、微信、银行各出现一次。直接扔进库，只会得到三份重复的表格。
-
-bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净**。
-
-- **跨源归一**：支付宝、微信、银行、美团京东等平台的字段先归到同一套模型，再谈统计。
-- **增量不重复**：同一笔账单反复导入不会变成三份，重复导入会被拦下。
-- **可回滚**：每次导入是一批，可以整批撤销；账目可以删，重新导入同一份还能补回来。
+市场里搜不到，或想用 BRAT 管理时，可以用 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 添加本仓库，或手动下载 Release 里的 `main.js`、`manifest.json`、`styles.css`，放进 `<你的库>/.obsidian/plugins/bz-bill/` 后启用。
 
 ## 功能
 
@@ -119,7 +109,7 @@ bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净
 |  | 已忽略账单可恢复<br><sub>可搜索、按原因查看、批量恢复</sub> | ✓ | ✓ |
 |  | 报销垫付标记<br><sub>待报销 / 已报销与筛选；账龄分析在高级版</sub> | ✓ | ✓ |
 |  | 备注与标签<br><sub>给账单加备注、标签</sub> | ✓ | ✓ |
-| **分析** | 统计区间 | ✓ | ✓ |
+| **分析** | 统计区间<br><sub>本月 / 上月 / 近 30 天 / 今年 / 全部与自定义</sub> | ✓ | ✓ |
 |  | 净支出 / 支出 / 收入 / 日均 | ✓ | ✓ |
 |  | 分类占比 | ✓ | ✓ |
 |  | 商户排行 | ✓ | ✓ |
@@ -137,8 +127,8 @@ bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净
 | **录入** | 手动记一笔<br><sub>商户历史联想，可关联原支出记退款</sub> | ✓ | ✓ |
 |  | 截图记一笔<br><sub>多图识别、原图留档，草稿仍进审核</sub> | — | ✓ |
 | **数据** | 本地 JSONL 账本<br><sub>自己的文件，自己看</sub> | ✓ | ✓ |
-|  | 备份与恢复<br><sub>zip 备份恢复，自动轮换</sub> | ✓ | ✓ |
-|  | 按批撤销最近 8 次导入 | ✓ | ✓ |
+|  | 备份与恢复<br><sub>zip 备份恢复，自动轮换，保留最近 20 份</sub> | ✓ | ✓ |
+|  | 按批撤销导入<br><sub>列出全部导入批次，可整批撤销对应账目</sub> | ✓ | ✓ |
 |  | 账户余额推算<br><sub>按付款方式归档，期初基准推算余额</sub> | ✓ | ✓ |
 |  | 数据目录可迁移<br><sub>账本与附件目录可改，支持迁移</sub> | ✓ | ✓ |
 |  | 分类与付款方式管理<br><sub>自建二级分类、付款方式增改停删</sub> | ✓ | ✓ |
@@ -147,53 +137,64 @@ bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净
 | **输出与 AI** | CSV / JSON / Markdown 导出<br><sub>当前视图或全库导出</sub> | ✓ | ✓ |
 |  | 月报生成<br><sub>最近一个月写成 Markdown 月报，落 账单/报告</sub> | ✓ | ✓ |
 |  | 多模型接入<br><sub>DeepSeek / OpenAI / Claude / Gemini / Ollama / LM Studio / 自定义端点</sub> | — | ✓ |
-|  | 账本问答<br><sub>流式回答、会话历史、内嵌图表；数字本地算</sub> | — | ✓ |
+|  | 账本问答<br><sub>流式回答、会话历史、内嵌图表与方案卡；数字本地算</sub> | — | ✓ |
 
 合计：基础版 38 项，高级版 54 项（「部分」不计入合计）。
 
+另外，账单与概括页的最近记录会显示内置的 198 个品牌图标；认不出时回落到商户首字。
+
 ## 付费说明
 
-基础版永久免费。高级版需要付费购买激活码：[购买页面](https://wzyp.cn/shop/IFCEI5I3)，具体价格以该页面为准。
+基础版永久免费。高级版需要付费购买激活码：中文界面 [购买页面](https://wzyp.cn/shop/IFCEI5I3)，英文界面 [Creem 商店](https://www.creem.io/stores/baizai)，具体价格以对应页面为准。
 
 - 激活码在 **设置 → 授权** 里填入；签名在本地验算，激活时联网核对一次停用名单，之后可离线使用。
 - 不绑定设备数：换电脑或手机时，在新设备的同一位置再填一次即可。
 - 桌面端与移动端是同一个包，买一次两边都能用。
 - 高级版解锁 AI 相关功能、截图记一笔和更深入的分析；导入、查重、审核、账单、导出、备份等清洗链路在基础版全部可用。
 
-## 它怎么判断重复
-
-1. **强 ID**：平台单号（微信交易单号、支付宝订单号、银行流水号）。有就优先信它。
-2. **指纹**：没有单号时，用「时间 + 金额 + 收支方向 + 归一化后的商户」算一个指纹。
-3. **模糊**：时间在同一窗口、金额相同、商户名相似，列为候选交给审核页判断。
-
-同一笔账单反复导入不会重复入账；退款单独成行，但会与原消费配对，统计时冲减。
-
 ## 数据存在哪
 
 ```
 <你的库>/bz-bill/
-  storage/txns/YYYY-MM.jsonl       账目，一行一笔
-  storage/pending/<batchId>.jsonl  待审核的批次
-  storage/batches.jsonl            导入批次
-  storage/raw/<batchId>.jsonl      该批原始行（给「保留天数」清理）
-  storage/rules.jsonl              商户规则
-  storage/categories.jsonl         自定义分类
-  storage/index/fingerprints.txt   去重索引，启动时从 JSONL 重建
-  backup/bz-bill-YYYYMMDDHHmm.zip  账本备份，可单独拷走
+  txns/YYYY-MM.jsonl                 账目，一行一笔
+  pending/<batchId>.jsonl            待审核的批次（last-import.json 存当前审核进度）
+  batches.jsonl                      导入批次
+  raw/<batchId>.jsonl                该批原始行（按「保留天数」清理）
+  dropped/<batchId>.jsonl            已忽略的行
+  rules.jsonl                        商户规则
+  categories.jsonl                   自定义分类
+  accounts.jsonl                     付款方式与期初余额
+  changes.jsonl                      重导变更记录
+  budgets.jsonl                      预算
+  chat-sessions.json                 AI 对话记录
+  ai-cache.jsonl                     AI 认商户缓存
+  manifest.json                      数据容器标记
+  index/fingerprints.txt             去重索引，启动时从 JSONL 重建
+  inbox/                             账单信箱，自动导入的账单与已导入记录
+  attachments/                       截图与票据原图
+  backup/bz-bill-YYYYMMDDHHmmss.zip  账本备份，自动轮换保留最近 20 份
 ```
 
-- 附属文件默认放库内 `bz-bill-attachments/`（截图、收据），路径可改。
-- 备份 zip 默认写进库内 `bz-bill/backup/`，可随 vault 同步，也可以单独拷走。
+- 整个数据容器默认是库内 `bz-bill/`，可以在设置里换成别的目录并自动迁移。
+- 附属文件（截图、收据原图）默认放 `bz-bill/attachments/`；旧版库根的 `bz-bill-attachments/` 会自动迁入。
+- 备份 zip 默认写进 `bz-bill/backup/`，可随 vault 同步，也可以单独拷走。
 - 导出的 Markdown 写在库内 `账单/`，月报在 `账单/报告/`。
 
 ## 网络与隐私
 
-无需账号，笔记与配置都保存在你自己的库里。少数功能需要联网，其余离线可用。
+无需账号，笔记、账本与配置都保存在你自己的库里。联网只发生在三处：
+
+- 调用你自己配置的 AI 服务（只发送该功能所需的提示与片段）；
+- 激活或重新核对时读取公开的停用名单（GitHub / Gitee 的 `docs/revoked.json`）；
+- 检查更新、读取更新日志与公告。
+
+其余功能离线可用。
 
 ## AI 怎么工作
 
-- **只建议，不写库**：AI 认商户、认截图、标分歧，最终写库的是确定性代码；模型出错不会污染账本。
+- **只建议，不写库**：AI 认商户、认截图、标分歧、复盘与回答，最终写库的是确定性代码；模型出错不会污染账本。
 - **一个模型**：认商户、读截图、回答账本问题都用同一套配置（端点 + Key + 模型名），少一个配错的地方。
+- **数字本地算**：账本问答与复盘里的统计、图表和方案卡底稿由本地算好；方案卡按固定规则估算可优化空间，并附 4 周后的复盘提示，模型只负责解释。
 - **缓存**：同一商户只问一次，结果按商户名缓存，重复导入不重复花钱。
 - **可以完全不用**：不填 Key，审核、账单、统计、导出照常可用，只是没有 AI 辅助。
 
@@ -203,7 +204,7 @@ bz bill 不做「记账 App」的事，它只做一件事：**把流水洗干净
 
 ## 常见问题
 
-- **支持哪些平台？** 支付宝、微信、银行流水，以及美团、京东、淘宝、抖音等通用表格；认不出列的可以在导入预览里手动映射。
+- **支持哪些平台？** 支付宝（交易明细与记账本）、微信支付、银行流水（CSV / XLSX / OFX / QFX），以及美团、京东、淘宝、抖音等通用表格；认不出列的可以在导入预览里手动映射。
 - **会改我的 Obsidian 笔记吗？** 不会。插件只写自己的数据目录和你主动导出的 `账单/`。
 - **能和其他记账插件一起用吗？** 能。bz bill 不接管 Obsidian 的任何原生视图，数据也不和别的插件共享。
 - **换电脑怎么办？** 库同步过去，账本跟着走；备份 zip 也可以单独拷。
@@ -241,7 +242,7 @@ npm test
 node esbuild.config.mjs production
 ```
 
-构建产物 `main.js` 由 esbuild 生成，不进 git。报告、截图、真实账单样本留在 `D:\Obsidian\bz-private\` 与本地 `samples/`（已 gitignore）。
+构建产物 `main.js` 由 esbuild 生成，不进 git。报告、截图与真实账单样本留在本地私密目录和已 gitignore 的 `samples/`，都不进仓库。
 
 ## 许可
 
@@ -259,7 +260,7 @@ node esbuild.config.mjs production
   <img src="docs/images/mark.svg" width="76" height="76" alt="">
   <h1>bz bill</h1>
   <p><b>An AI ledger — faster, sharper, more in tune with you.</b><br>
-  <sub>Multi-platform transaction feeds: automatic duplicate checks, review and categorisation, merchant recognition, disagreement flags, screenshot capture, multi-dimensional stats and AI advice.</sub></p>
+  <sub>Multi-platform transaction feeds: automatic duplicate checks, review and categorisation, merchant recognition, disagreement flags, screenshot capture, multi-dimensional stats, AI reviews and advice.</sub></p>
 
   <p>
     <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.8.7-8a6a3a?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.8.7+"></a>
@@ -286,50 +287,42 @@ node esbuild.config.mjs production
 </p>
 
 <p align="center">
-  <img src="docs/images/en/home-desktop-light.webp" alt="Overview: this month's spend, four entry points and recent entries">
+  <img src="docs/images/en/home-desktop-light.webp" alt="Overview: this month's spending, income, net and daily average, plus four entry points">
 </p>
 
-<p align="center"><b>Bills · group by day · search and filter · tap a row to edit</b></p>
+<p align="center"><b>Bills · monthly overview · search and filter · refunds awaiting a parent</b></p>
 
 <p align="center">
-  <img src="docs/images/en/bills-desktop-light.webp" alt="Bills: grouped by day, search and filters, tap a row to edit">
+  <img src="docs/images/en/bills-desktop-light.webp" alt="Bills: monthly spending overview, search and filters, category chips, refunds awaiting a parent and the bill list">
 </p>
 
-<p align="center"><b>Review · four colour-coded tiers · confirm by group · recategorise row by row</b></p>
+<p align="center"><b>Review · needs your call · AI merchant naming · confirm by group</b></p>
 
 <p align="center">
-  <img src="docs/images/en/review-desktop-light.webp" alt="Review: green auto-accepted, yellow needs a category, commit at the bottom">
+  <img src="docs/images/en/review-desktop-light.webp" alt="Review: three tabs with 10 entries to decide, AI merchant naming, the first merchant group ready to confirm and Commit at the bottom">
 </p>
 
-<p align="center"><b>Insights · where it went, who got it, recurring spend, composition</b></p>
+<p align="center"><b>Insights · spending by category · who you paid</b></p>
 
 <p align="center">
-  <img src="docs/images/en/insight-desktop-light.webp" alt="Insights: net spend, income and expense, category breakdown, daily average">
+  <img src="docs/images/en/insight-desktop-light.webp" alt="Insights: spending-by-category donut and top six merchants by net amount">
 </p>
 
 <p align="center"><b>AI chat · numbers computed locally, the model only explains and advises</b></p>
 
 <p align="center">
-  <img src="docs/images/en/chat-desktop-light.webp" alt="AI chat: a question answered with locally computed charts and advice">
+  <img src="docs/images/en/chat-desktop-light.webp" alt="AI chat: a monthly review answer with trend commentary, a monthly net-spending line chart and category rows">
 </p>
 
 ### Installation
 
-Install from the community directory (visible once the initial review passes):
+Install from the community directory:
 
 1. Open **Settings → Community plugins** and turn off Restricted mode.
 2. Click **Browse**, search for **bz bill**, and install.
 3. Enable it — a bz icon appears in the left ribbon; start from the dashboard.
 
-While the review is pending, install with [BRAT](https://github.com/TfTHacker/obsidian42-brat), or download `main.js`, `manifest.json` and `styles.css` from the Release and place them in `<your vault>/.obsidian/plugins/bz-bill/`, then enable the plugin.
-
-### What it does
-
-Platform exports are raw transaction lists, and the same payment shows up in Alipay, WeChat and your bank. bz bill does not try to be a bookkeeping app; it cleans the stream:
-
-- **Normalise across sources** — every platform's columns map onto one model before any stats are computed.
-- **Incremental, never duplicated** — re-importing the same export does not double your ledger; duplicate imports are caught.
-- **Rollback by design** — each import is a batch you can undo, and a deleted entry comes back when you re-import the same bill.
+If it does not show up in the directory, or you prefer BRAT, add this repository with [BRAT](https://github.com/TfTHacker/obsidian42-brat), or download `main.js`, `manifest.json` and `styles.css` from the latest Release into `<your vault>/.obsidian/plugins/bz-bill/`, then enable the plugin.
 
 ### Features
 
@@ -360,7 +353,7 @@ Platform exports are raw transaction lists, and the same payment shows up in Ali
 |  | Restore ignored bills<br><sub>searchable, view by reason, restore in bulk</sub> | ✓ | ✓ |
 |  | Reimbursement markers<br><sub>pending / reimbursed and filtering; ageing analysis is Pro</sub> | ✓ | ✓ |
 |  | Notes and tags<br><sub>add notes and tags to bills</sub> | ✓ | ✓ |
-| **Analysis** | Date range | ✓ | ✓ |
+| **Analysis** | Date range<br><sub>this month / last month / last 30 days / this year / all and custom</sub> | ✓ | ✓ |
 |  | Net spend / expense / income / daily average | ✓ | ✓ |
 |  | Category share | ✓ | ✓ |
 |  | Merchant ranking | ✓ | ✓ |
@@ -378,8 +371,8 @@ Platform exports are raw transaction lists, and the same payment shows up in Ali
 | **Entry** | Add one by hand<br><sub>merchant history suggestions; link an original expense as a refund</sub> | ✓ | ✓ |
 |  | Add one from a screenshot<br><sub>multi-image recognition, original image kept, drafts still go to review</sub> | — | ✓ |
 | **Data** | Local JSONL ledger<br><sub>your own plain files</sub> | ✓ | ✓ |
-|  | Backup and restore<br><sub>zip backup and restore, automatic rotation</sub> | ✓ | ✓ |
-|  | Undo the last 8 imports, batch by batch | ✓ | ✓ |
+|  | Backup and restore<br><sub>zip backup and restore, automatic rotation keeping the latest 20</sub> | ✓ | ✓ |
+|  | Undo imports batch by batch<br><sub>every batch is listed, and a whole batch can be undone</sub> | ✓ | ✓ |
 |  | Account balance projection<br><sub>grouped by payment method; opening balances project balances</sub> | ✓ | ✓ |
 |  | Movable data folder<br><sub>ledger and attachment folders can be changed and moved</sub> | ✓ | ✓ |
 |  | Category and payment-method management<br><sub>create subcategories; add, edit, disable or delete payment methods</sub> | ✓ | ✓ |
@@ -388,13 +381,15 @@ Platform exports are raw transaction lists, and the same payment shows up in Ali
 | **Output & AI** | CSV / JSON / Markdown export<br><sub>export the current view or the whole ledger</sub> | ✓ | ✓ |
 |  | Monthly report<br><sub>writes the last month as a Markdown report into the reports folder</sub> | ✓ | ✓ |
 |  | Multiple AI providers<br><sub>DeepSeek / OpenAI / Claude / Gemini / Ollama / LM Studio / custom endpoint</sub> | — | ✓ |
-|  | Ask the ledger<br><sub>streaming answers, chat history, inline charts; numbers computed locally</sub> | — | ✓ |
+|  | Ask the ledger<br><sub>streaming answers, chat history, inline charts and action-plan cards; numbers computed locally</sub> | — | ✓ |
 
 Total: Free 38 items, Pro 54 items (partial rows count toward neither total).
 
+Bills and recent entries on Overview show 198 built-in merchant icons, falling back to the merchant's first character when no icon matches.
+
 ### Paid features
 
-The Basic tier is free forever. A Pro licence unlocks AI features, screenshot entry and deeper analysis: [purchase page](https://wzyp.cn/shop/IFCEI5I3).
+The Basic tier is free forever. A Pro licence unlocks AI features, screenshot entry and deeper analysis: [purchase page](https://www.creem.io/stores/baizai) (international store; Chinese UI opens the local shop).
 
 - Paste the code in **Settings → Licence**. The signature is verified locally; activation checks a public revocation list once, then works offline.
 - No device limit — enter the same code again on a new machine.
@@ -404,7 +399,53 @@ Import, dedupe, review, bills, export and backup stay free in the Basic tier.
 
 ### Network and privacy
 
-No account is needed. Your notes, settings and data stay in your own vault. A few features go online; everything else works offline.
+No account is needed. Your notes, ledger and settings stay in your own vault. Network access happens only in three places:
+
+- calling the AI service you configure (only the prompt and snippets that feature needs);
+- reading the public revocation list (GitHub / Gitee `docs/revoked.json`) when activating or re-checking a licence;
+- checking for updates and loading the changelog and announcements.
+
+Everything else works offline.
+
+### Where data lives
+
+```
+<your vault>/bz-bill/
+  txns/YYYY-MM.jsonl                 entries, one per line
+  pending/<batchId>.jsonl            batches awaiting review (last-import.json holds review progress)
+  batches.jsonl                      import batches
+  raw/<batchId>.jsonl                raw rows for that batch (pruned by "keep raw" days)
+  dropped/<batchId>.jsonl            ignored rows
+  rules.jsonl                        merchant rules
+  categories.jsonl                   custom categories
+  accounts.jsonl                     payment methods and opening balances
+  changes.jsonl                      re-import change log
+  budgets.jsonl                      budgets
+  chat-sessions.json                 AI chat history
+  ai-cache.jsonl                     AI merchant-naming cache
+  manifest.json                      data-container marker
+  index/fingerprints.txt             dedupe index, rebuilt from JSONL on startup
+  inbox/                             bill inbox: dropped files and imported records
+  attachments/                       screenshots and receipt originals
+  backup/bz-bill-YYYYMMDDHHmmss.zip  ledger backups, rotating the latest 20
+```
+
+- The whole data container defaults to `bz-bill/` in your vault; you can change it in settings and migrate automatically.
+- Attachments (screenshots, receipt originals) live in `bz-bill/attachments/`; legacy vault-root `bz-bill-attachments/` folders migrate automatically.
+- Backups zip into `bz-bill/backup/`; they travel with the vault or can be copied out on their own.
+- Exported Markdown goes to `账单/`; monthly reports go to `账单/报告/`.
+
+### How AI works
+
+- **Advice only, never writes the ledger** — AI names merchants, reads screenshots, flags disagreements, reviews and answers; the write to the ledger is always deterministic code, so a bad model response cannot corrupt your data.
+- **One provider** — merchant naming, screenshot reading and ledger Q&A share the same configuration (endpoint + key + model name).
+- **Numbers computed locally** — charts, totals and the basis of action-plan cards are computed locally; plan cards estimate room to trim using fixed rules and add a 4-week review prompt, while the model only explains.
+- **Cached** — each merchant is asked once and cached by merchant name, so re-importing does not cost extra tokens.
+- **Completely optional** — without a key, review, bills, stats and export still work; you only miss the AI assistance.
+
+### Interface language
+
+Follows Obsidian's language, or set Simplified Chinese / English explicitly in **Settings → General → Interface language**. The current pane redraws immediately.
 
 ### Licence
 
