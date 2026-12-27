@@ -56,12 +56,11 @@ import {
   normalizeDataRoot,
   storeDirOf,
 } from './platform/data-paths'
-import { moveRoot, relocateRoot } from './platform/data-root-move'
-import { flattenStoreDir } from './platform/store-migration'
+import { relocateRoot } from './platform/data-root-move'
+import { flattenStoreDir, runStartupMigrations } from './platform/store-migration'
 import { ObsidianFilePort } from './platform/obsidian-file-port'
 import { ObsidianInbox } from './platform/obsidian-inbox'
 import { nextRowBase } from './platform/import-rows'
-import { migrateLegacyStore } from './platform/store-migration'
 import { AttachmentStore } from './platform/obsidian-attachments'
 import { AuxCleaner, removeAuxFile } from './platform/aux-cleanup'
 import { BackupStore } from './platform/obsidian-backup'
@@ -220,10 +219,26 @@ export default class BzBillPlugin extends Plugin {
       }
     })
 
-    // 旧版账本写在插件目录里；搬到库根只做一次，失败不挡启动
+    // 启动期三道旧目录迁移并成一趟（旧账本搬到库根 / 散落收件箱・附件收进容器 / storage/ 上提）：
+    // 五处目录探测并发发出，只有真探测到旧目录才搬；失败不挡启动
     try {
-      const migrated = await migrateLegacyStore(this.app.vault.adapter, this.app.vault.configDir, this.settings.dataRoot)
-      if (migrated > 0) new Notice(t('settings.data.migrated', { n: migrated }))
+      const migration = await runStartupMigrations(
+        this.app.vault.adapter,
+        this.app.vault.configDir,
+        this.settings.dataRoot,
+        [
+          ['bz-bill-inbox', this.inboxDir()],
+          ['bz-bill-attachments', this.attachmentDir()],
+        ],
+      )
+      if (migration.legacyMoved > 0) {
+        new Notice(t('settings.data.migrated', { n: migration.legacyMoved }))
+      }
+      for (const item of migration.scattered) {
+        if (item.moved > 0) {
+          new Notice(t('settings.data.dirMigrated', { from: item.from, to: item.to }))
+        }
+      }
     } catch (error) {
       new Notice(
         t('settings.data.migrateFail', {
@@ -231,10 +246,6 @@ export default class BzBillPlugin extends Plugin {
         }),
       )
     }
-
-    // 旧版把收件箱/附件散在库根、账本在 storage/ 子目录；都收进同一个容器
-    await this.migrateScatteredDirs()
-    await flattenStoreDir(this.app.vault.adapter, this.settings.dataRoot)
 
     this.repo = new JsonlRepo(this.storeDir(), new ObsidianFilePort(this.app.vault.adapter))
 
@@ -252,6 +263,8 @@ export default class BzBillPlugin extends Plugin {
       .catch(() => undefined)
     this.attachments = new AttachmentStore(this.app)
     this.backupStore = new BackupStore(this.app)
+    // 待审队列文件与自定义分类互不依赖：两趟读盘一起发出（回收目录的残留清理会顺带跑，别串行等）
+    const pendingImportsTask = this.restoreImports()
     await this.loadCustomCategories()
 
     this.registerView(SHELL_VIEW_TYPE, (leaf: WorkspaceLeaf) => new ShellView(leaf, this))
@@ -313,7 +326,7 @@ export default class BzBillPlugin extends Plugin {
 
     // 「原始账单保留天数」不能只是个设置项：启动时清掉过期的 raw 分片。
     // 先恢复待审批次，待审的原始行不能删——用户还没审就补不回来了。
-    this.pendingImports = await this.restoreImports()
+    this.pendingImports = await pendingImportsTask
     void this.pruneRawRecords()
   }
 
@@ -435,24 +448,6 @@ export default class BzBillPlugin extends Plugin {
 
   attachmentDir(): string {
     return attachmentDirOf(this.settings.dataRoot)
-  }
-
-  /**
-   * 把旧版散在库根的 bz-bill-inbox / bz-bill-attachments 搬进数据容器。
-   * 目标非空就跳过——绝不拿新文件覆盖用户后来放进去的东西。
-   */
-  private async migrateScatteredDirs(): Promise<void> {
-    const pairs: Array<[string, string]> = [
-      ['bz-bill-inbox', this.inboxDir()],
-      ['bz-bill-attachments', this.attachmentDir()],
-    ]
-    for (const [oldDir, to] of pairs) {
-      if (to === oldDir || !(await this.app.vault.adapter.exists(oldDir).catch(() => false))) continue
-      const result = await moveRoot(this.app.vault.adapter, oldDir, to, () => undefined)
-      if (result.ok && result.moved > 0) {
-        new Notice(t('settings.data.dirMigrated', { from: oldDir, to }))
-      }
-    }
   }
 
   /**

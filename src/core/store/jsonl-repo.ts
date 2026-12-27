@@ -288,13 +288,18 @@ export class JsonlRepo implements Repo {
       this.droppedDir(),
       joinPath(this.root, INDEX_DIR),
     ]
-    for (const dir of dirs) {
-      let names: string[]
-      try {
-        names = await this.port.listDir(dir)
-      } catch {
-        continue
-      }
+    // 六个目录彼此独立：列举一起发出（一趟磁盘往返），别在启动关键路径上串行等六趟。
+    // 单个目录列举失败按空处理（同旧 continue 口径），不影响其它目录的残留清理。
+    const listings = await Promise.all(
+      dirs.map(async (dir): Promise<{ dir: string; names: string[] }> => {
+        try {
+          return { dir, names: await this.port.listDir(dir) }
+        } catch {
+          return { dir, names: [] }
+        }
+      }),
+    )
+    for (const { dir, names } of listings) {
       for (const name of names) {
         const path = joinPath(dir, name)
         if (name.endsWith('.bak')) await this.restoreBackup(path)

@@ -13,6 +13,7 @@ import type { DataAdapter } from 'obsidian'
 
 import { flattenStorePath, legacyStoreDirOf, normalizeDataRoot, storeDirOf } from './data-paths'
 import { ObsidianFilePort } from './obsidian-file-port'
+import { moveRoot } from './data-root-move'
 
 async function listFiles(adapter: DataAdapter, dir: string): Promise<string[]> {
   const listing = await adapter.list(dir)
@@ -22,23 +23,21 @@ async function listFiles(adapter: DataAdapter, dir: string): Promise<string[]> {
 }
 
 /**
- * 把旧账本搬到库根。
+ * 把旧账本搬到库根的实体动作（完成标记的探测由调用方做，这里不再探）。
  *
- * @returns 搬过去的文件数；0 表示没有旧账本，或之前已经搬过。
+ * @param hasLegacy 调用方已探明旧目录在
+ * @returns 搬过去的文件数
  */
-export async function migrateLegacyStore(
+async function copyLegacyStore(
   adapter: DataAdapter,
-  configDir: string,
-  dataRoot: string = 'bz-bill',
+  legacyDir: string,
+  dataRoot: string,
+  hasLegacy: boolean,
 ): Promise<number> {
-  const marker = `${normalizeDataRoot(dataRoot)}/.layout-v1`
-  const legacyDir = legacyStoreDirOf(configDir)
-  if (await adapter.exists(marker)) return 0
-
   const port = new ObsidianFilePort(adapter)
   let copied = 0
 
-  if (await adapter.exists(legacyDir)) {
+  if (hasLegacy) {
     const files = await listFiles(adapter, legacyDir)
     for (const file of files) {
       const relative = file.slice(legacyDir.length).replace(/^\/+/, '')
@@ -54,18 +53,34 @@ export async function migrateLegacyStore(
     }
   }
 
-  await port.writeText(marker, String(Date.now()))
+  await port.writeText(`${normalizeDataRoot(dataRoot)}/.layout-v1`, String(Date.now()))
   return copied
+}
+
+/**
+ * 把旧账本搬到库根。
+ *
+ * @returns 搬过去的文件数；0 表示没有旧账本，或之前已经搬过。
+ */
+export async function migrateLegacyStore(
+  adapter: DataAdapter,
+  configDir: string,
+  dataRoot: string = 'bz-bill',
+): Promise<number> {
+  const marker = `${normalizeDataRoot(dataRoot)}/.layout-v1`
+  if (await adapter.exists(marker)) return 0
+  const legacyDir = legacyStoreDirOf(configDir)
+  const hasLegacy = await adapter.exists(legacyDir)
+  return copyLegacyStore(adapter, legacyDir, dataRoot, hasLegacy)
 }
 
 /**
  * 旧版账本写在容器下的 storage/ 子目录；现在直接写容器根。
  * 逐份上提：目标已有同名文件就保留两者（不覆盖较新的那份），只有复制成功的
- * 旧文件才删。返回搬上去的文件数。
+ * 旧文件才删。调用方已确认旧目录在。
  */
-export async function flattenStoreDir(adapter: DataAdapter, dataRoot: string): Promise<number> {
+async function flattenStoreContents(adapter: DataAdapter, dataRoot: string): Promise<number> {
   const oldDir = `${storeDirOf(dataRoot)}/storage`
-  if (!(await adapter.exists(oldDir).catch(() => false))) return 0
   let files: string[]
   try {
     files = await listFiles(adapter, oldDir)
@@ -95,4 +110,85 @@ export async function flattenStoreDir(adapter: DataAdapter, dataRoot: string): P
   // 一起抹掉，用户以为两边都在，实际旧的那份没了。
   await adapter.rmdir(oldDir, false).catch(() => undefined)
   return moved
+}
+
+/**
+ * 旧版账本写在容器下的 storage/ 子目录；现在直接写容器根。
+ * 逐份上提：目标已有同名文件就保留两者（不覆盖较新的那份），只有复制成功的
+ * 旧文件才删。返回搬上去的文件数。
+ */
+export async function flattenStoreDir(adapter: DataAdapter, dataRoot: string): Promise<number> {
+  const oldDir = `${storeDirOf(dataRoot)}/storage`
+  if (!(await adapter.exists(oldDir).catch(() => false))) return 0
+  return flattenStoreContents(adapter, dataRoot)
+}
+
+/** 散落旧目录（旧收件箱 / 旧附件）搬进数据容器的结果 */
+export interface StartupScatteredMove {
+  from: string
+  to: string
+  moved: number
+}
+
+/** 启动期三道目录迁移的合并结果 */
+export interface StartupMigrationResult {
+  /** 旧插件目录账本搬过来的文件数（0 = 没搬，或之前已经搬过） */
+  legacyMoved: number
+  /** 真探测到旧目录的散落目录搬运结果（没探测到的不在列表里） */
+  scattered: StartupScatteredMove[]
+  /** 旧版 storage/ 子目录上提的文件数 */
+  flattened: number
+}
+
+/**
+ * 启动期一趟做完三道目录迁移（旧账本 → 散落收件箱/附件 → storage/ 上提）。
+ *
+ * 逐道调用时每次启动都要串行等 5 趟 `exists`（完成标记 / 旧账本目录 / storage 子目录 /
+ * 旧收件箱 / 旧附件）；慢盘（同步盘占位、杀毒实时扫描）上每趟几十上百毫秒，串起来就是
+ * 用户看到的「插件加载慢」。这里先把所有探测并发发出，只有真探测到旧目录才搬；
+ * 搬运次序仍保持「旧账本先搬完（它可能自带 storage/）→ 再上提 storage/」。
+ */
+export async function runStartupMigrations(
+  adapter: DataAdapter,
+  configDir: string,
+  dataRoot: string,
+  scattered: Array<[string, string]>,
+): Promise<StartupMigrationResult> {
+  const marker = `${normalizeDataRoot(dataRoot)}/.layout-v1`
+  const legacyDir = legacyStoreDirOf(configDir)
+  const oldStorageDir = `${storeDirOf(dataRoot)}/storage`
+  const probes = await Promise.all([
+    adapter.exists(marker).catch(() => false),
+    adapter.exists(legacyDir).catch(() => false),
+    adapter.exists(oldStorageDir).catch(() => false),
+    ...scattered.map(([oldDir, to]) =>
+      to === oldDir ? Promise.resolve(false) : adapter.exists(oldDir).catch(() => false),
+    ),
+  ])
+  const hasMarker = probes[0] === true
+  const hasLegacy = probes[1] === true
+  let needFlatten = probes[2] === true
+  const scatteredHits = probes.slice(3).map((hit) => hit === true)
+
+  let legacyMoved = 0
+  if (!hasMarker) legacyMoved = await copyLegacyStore(adapter, legacyDir, dataRoot, hasLegacy)
+  // 旧账本可能自带 storage/ 子目录：首次搬运搬出东西时补探一次，别漏了上提
+  if (!hasMarker && legacyMoved > 0 && !needFlatten) {
+    needFlatten = await adapter.exists(oldStorageDir).catch(() => false)
+  }
+
+  // 散落目录搬家与 storage/ 上提互不依赖：同一批发出（旧账本已搬完，顺序不乱）
+  const [scatteredResult, flattened] = await Promise.all([
+    Promise.all(
+      scattered
+        .map(([from, to], i) => ({ from, to, hit: scatteredHits[i] === true }))
+        .filter((item) => item.hit)
+        .map(async (item): Promise<StartupScatteredMove> => {
+          const result = await moveRoot(adapter, item.from, item.to, () => undefined)
+          return { from: item.from, to: item.to, moved: result.ok ? result.moved : 0 }
+        }),
+    ),
+    needFlatten ? flattenStoreContents(adapter, dataRoot) : Promise.resolve(0),
+  ])
+  return { legacyMoved, scattered: scatteredResult, flattened }
 }
