@@ -14944,3 +14944,9 @@ button.bz-pro-mrow.is-pick.is-active {
   color: var(--bz-ink);
   font-weight: 600;
 }
+
+/* ── 在线授权公告级别（2026-12-28） ───────────────────────────── */
+.bz-announce-sev-warning .bz-announce-seal { background: var(--color-orange); }
+.bz-announce-sev-error .bz-announce-seal { background: var(--color-red); }
+.bz-announce-sev-warning .bz-announce { border-color: color-mix(in srgb, var(--color-orange) 45%, var(--background-primary)); }
+.bz-announce-sev-error .bz-announce { border-color: color-mix(in srgb, var(--color-red) 45%, var(--background-primary)); }

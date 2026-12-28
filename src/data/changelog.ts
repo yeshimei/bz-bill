@@ -69,6 +69,10 @@ export interface Announcement {
   title?: L10nText
   /** 标题下的一句摘要 */
   summary?: L10nText
+  /** 公告级别：info 默认、warning 橙、error 红（来自在线授权服务的定向公告） */
+  severity?: 'info' | 'warning' | 'error'
+  /** 是否允许关闭；false = 必须点动作按钮（无动作时仍给关闭出口） */
+  dismissible?: boolean
   blocks: AnnouncementBlock[]
 }
 
@@ -239,6 +243,20 @@ function safeHttpUrl(raw: unknown): string | null {
   }
 }
 
+/** 动作链接：https 或 QQ 群复制动作 qq-group:（群号可选） */
+function safeLinkHref(raw: unknown): string | null {
+  if (typeof raw === 'string') {
+    const s = raw.trim()
+    if (/^qq-group:\d{0,12}$/.test(s)) return s
+  }
+  return safeHttpUrl(raw)
+}
+
+function rawVideoHref(raw: unknown): string | null {
+  if (typeof raw === 'string' && /^qq-group:\d{0,12}$/.test(raw.trim())) return raw.trim()
+  return safeHttpUrl(raw)
+}
+
 /** QQ 群号：只认 5–12 位数字，别的一律当没给 */
 export function parseQqGroup(raw: unknown): string {
   if (typeof raw !== 'string') return ''
@@ -259,11 +277,12 @@ function announcementBlock(raw: unknown): AnnouncementBlock | null {
   }
   if (o.type === 'link') {
     const text = l10n(o.text)
-    const href = safeHttpUrl(o.href)
+    const href = safeLinkHref(o.href)
     return text && href ? { type: 'link', text, href } : null
   }
   if (o.type === 'video') {
-    const href = safeHttpUrl(o.href)
+    /* 视频卡片允许 QQ 群动作：qq-group:<群号>，空号=当前公告群 */
+    const href = rawVideoHref(o.href)
     return href ? { type: 'video', href } : null
   }
   return null
@@ -281,6 +300,8 @@ export function parseAnnouncement(raw: unknown): Announcement | null {
   if (title) out.title = title
   const summary = l10n(o.summary)
   if (summary) out.summary = summary
+  if (o.severity === 'info' || o.severity === 'warning' || o.severity === 'error') out.severity = o.severity
+  if (typeof o.dismissible === 'boolean') out.dismissible = o.dismissible
   if (Array.isArray(o.plugins)) {
     const ps = o.plugins.filter((x): x is string => typeof x === 'string' && /^[a-z0-9-]{2,30}$/.test(x))
     if (ps.length) out.plugins = ps.slice(0, 8)

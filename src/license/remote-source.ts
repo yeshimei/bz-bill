@@ -95,6 +95,22 @@ async function defaultHttpGet(url: string, timeoutMs: number): Promise<string | 
 }
 
 /** 破缓存：三条源各自会缓存，参数换一个就是新地址 */
+/** 给 Promise 套一层超时（到点 reject Error('timeout')），超时后清掉定时器 */
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('timeout')), ms)
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer)
+        resolve(value)
+      },
+      (err: unknown) => {
+        window.clearTimeout(timer)
+        reject(err instanceof Error ? err : new Error(String(err)))
+      },
+    )
+  })
+}
 export function withBust(url: string): string {
   return `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`
 }

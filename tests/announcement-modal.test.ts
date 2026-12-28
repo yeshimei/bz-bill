@@ -19,6 +19,7 @@ vi.mock('obsidian', () => ({
     }
   },
   Platform: { isDesktop: true, isMobile: false, isMobileApp: false },
+  Notice: class {}
 }));
 
 vi.mock('../src/data/links', () => ({ openExternalUrl: vi.fn() }));
@@ -95,4 +96,17 @@ describe('AnnouncementModal 公告', () => {
     expect(modal.contentEl.querySelector('.bz-announce-title')?.textContent).toBeTruthy();
     expect(modal.contentEl.querySelector('.bz-announce-summary')).toBeNull();
   });
-});
+
+  it('公告链接的 qq-group: 动作复制群号，不交给系统浏览器', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const modal = new AnnouncementModal({} as never, {
+      id: 'a3',
+      blocks: [{ type: 'link', text: { zh: '加群', en: 'Join' }, href: 'qq-group:123456' }],
+    })
+    modal.open()
+    modal.contentEl.querySelector<HTMLButtonElement>('.bz-announce-link')!.click()
+    expect(writeText).toHaveBeenCalledWith('123456')
+    expect(openExternalUrl).not.toHaveBeenCalledWith('qq-group:123456')
+  })
+})

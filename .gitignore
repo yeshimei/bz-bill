@@ -70,3 +70,4 @@ secrets/
 # ── 编辑器 / 临时目录 ──────────────────────────────────────
 .vscode/
 .idea/
+!docs/license.json

@@ -53,7 +53,7 @@ import {
 } from '../license/entitlement'
 import { currentQqGroupNumber, refreshChangelog } from '../data/changelog'
 import { openExternalUrl, purchaseUrl } from '../data/links'
-import { refreshRevoked, revokedCheckedAt, revokedLastFailure } from '../license/revoked'
+import { revokedCheckedAt, revokedLastFailure } from '../license/revoked'
 import { BACKUP_SCHEMA_VERSION } from '../platform/obsidian-backup'
 import type BzBillPlugin from '../main'
 import { AccountBalanceModal } from './account-balance-modal'
@@ -1214,17 +1214,8 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin, rerender: H
   const recheck = async (): Promise<void> => {
     const code = getLicenseState().code
     if (!code) return
-    const verdict = await refreshRevoked(code, { force: true })
-    if (verdict === 'hit') new Notice(t('notice.license.revoked'))
-    else if (verdict === 'clear') new Notice(t('notice.license.rechecked'))
-    else
-      new Notice(
-        t(
-          revokedLastFailure() === 'offline'
-            ? 'notice.license.recheckOffline'
-            : 'notice.license.recheckSource',
-        ),
-      )
+    /* 在线优先；失败时插件内部已按情况给提示（含 expired / revoked） */
+    await plugin.recheckRevokedOnline()
     renderSettings(rerender, plugin)
   }
 
@@ -1243,7 +1234,7 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin, rerender: H
      成功拉到名单是什么时候；失败时把原因写清，并在原地给一枚重试。 */
   if (state.code) {
     const row = new Setting(card).setName(t('settings.license.lastCheck'))
-    const at = revokedCheckedAt()
+    const at = Math.max(revokedCheckedAt(), Number(plugin.settings.licenseLastCheckAt) || 0)
     const fail = revokedLastFailure()
     const when = at
       ? t('settings.license.checkedAt', { time: checkedAtText(at) })
@@ -1282,7 +1273,7 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin, rerender: H
       btn.onClick(async () => {
         btn.setDisabled(true)
         btn.setButtonText(t('settings.license.activating'))
-        const result = await activateLicense(draft)
+        const result = await plugin.activateOnlineLicense(draft)
         if (result.ok) {
           new Notice(t('lic.ok'))
           renderSettings(rerender, plugin)
@@ -1308,7 +1299,7 @@ function renderLicense(container: HTMLElement, plugin: BzBillPlugin, rerender: H
           confirmLabel: t('settings.license.clear'),
         })
         if (!ok) return
-        clearLicense()
+        await plugin.clearOnlineLicense()
         new Notice(t('notice.license.cleared'))
         renderSettings(rerender, plugin)
       })

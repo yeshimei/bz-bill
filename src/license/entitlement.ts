@@ -24,16 +24,31 @@ import {
   checkRevoked,
   builtinRevokedHit,
   clearRevoked,
+  clearRevokedByServer,
   markRevoked,
   revokedCode,
+  revokedSource,
   revokedLastFailure,
 } from './revoked'
+import { ensureLatestVersion } from './plugin-update'
 import { isTrialCode, parseLicense, verifyLicense, type LicensePayload } from './verify'
 import { trustedNow } from './trusted-clock'
 
 /** 插件版本（试用码要求最新版）；未设置时不做版本门 */
 let pluginVersion = ''
 let latestVersion = ''
+
+/** 离线宽限到期后的临时锁（按服务端策略 + 上次联网时刻计算） */
+let offlineBlocked = false
+export function setOfflinePolicyBlock(blocked: boolean): void {
+  offlineBlocked = !!blocked
+}
+
+/** 低于服务端 minPluginVersion 时的临时锁 */
+let minVersionBlocked = false
+export function setMinVersionBlock(blocked: boolean): void {
+  minVersionBlocked = !!blocked
+}
 
 /** 宿主启动时注入；`latestVersion` 来自更新检查，没有就留空 */
 export function setEntitlementVersions(current: string, latest = ''): void {
@@ -49,6 +64,14 @@ export interface LicenseState {
   payload: LicensePayload | null
   /** 激活成功的时刻（0 = 没激活过） */
   activatedAt: number
+  /** 只读快照：码 id（来自 payload，未激活为空串） */
+  licenseId?: string
+  /** 只读快照：到期时间戳（0 = 永久 / 未激活） */
+  exp?: number
+  /** 离线宽限到期临时锁 */
+  offlineBlocked?: boolean
+  /** 低于服务端最低版本临时锁 */
+  minVersionBlocked?: boolean
 }
 
 const EMPTY: LicenseState = { code: '', payload: null, activatedAt: 0 }
@@ -180,7 +203,14 @@ function commit(next: LicenseState): LicenseState {
 /** 当前状态（同步；给界面每帧判断用） */
 export function getLicenseState(): LicenseState {
   if (!cached) cached = readState()
-  return cached
+  const s = cached
+  return {
+    ...s,
+    licenseId: s.payload?.id || '',
+    exp: s.payload?.exp || 0,
+    offlineBlocked,
+    minVersionBlocked,
+  }
 }
 
 /** 当前激活的码原文（没激活是空串） */
@@ -220,6 +250,7 @@ export function isPaid(now = trustedNow()): boolean {
   if (dead && dead === state.code.trim()) return false
   if (builtinRevokedHit(state.code)) return false
   if (isTrialCode(state.payload) && trialGate() !== 'none') return false
+  if (offlineBlocked || minVersionBlocked) return false
   return true
 }
 
@@ -230,6 +261,8 @@ export function licenseTierText(now = trustedNow()): string {
   if (state.code && (dead === state.code.trim() || builtinRevokedHit(state.code))) {
     return t('lic.tier.revoked')
   }
+  if (offlineBlocked) return t('lic.tier.offlineGrace')
+  if (minVersionBlocked) return t('lic.tier.minVersion')
   if (!state.payload) return t('lic.tier.free')
   if (expired(state.payload, now)) {
     return isTrialCode(state.payload) ? t('lic.tier.trialExpired') : t('lic.tier.free')
@@ -276,6 +309,7 @@ export function licenseFacts(now = trustedNow()): LicenseFacts {
     if (gate === 'outdated') return { paid: false, reason: 'invalid', activatedAt }
     if (gate === 'unknown') return { paid: false, reason: 'unknown', activatedAt }
   }
+  if (offlineBlocked || minVersionBlocked) return { paid: false, reason: 'unknown', activatedAt }
   return { paid: true, reason: 'ok', activatedAt }
 }
 
@@ -406,6 +440,11 @@ export async function activateLicense(code: string): Promise<ActivateResult> {
     }
   }
 
+  if (isTrialCode(checked.payload)) {
+    /* 在线激活时现拉一次最新版号：启动更新检查可能还没回来 */
+    const latest = await ensureLatestVersion()
+    if (latest) latestVersion = latest
+  }
   if (isTrialCode(checked.payload) && trialGate() !== 'none') {
     return {
       ok: false,
@@ -456,8 +495,10 @@ export function clearLicense(): boolean {
   const had = getLicenseState().code !== ''
   if (!had) return false
   commit(EMPTY)
-  /* 码没了，就没有「这枚码被停用」这回事了；名单版本号不动（那是公会数据） */
-  clearRevoked()
+  offlineBlocked = false
+  minVersionBlocked = false
+  /* 旧名单标记随注销清掉；服务端封禁标记保留，避免断网走备用激活又把同一枚被封码贴回来 */
+  if (revokedSource() === 'list') clearRevoked()
   return true
 }
 
@@ -481,4 +522,60 @@ export function revokeCurrentLicenseForTest(): void {
   const code = currentLicenseCode()
   if (!code) return
   markRevoked(code, Date.now())
+}
+/**
+ * 在线授权服务确认有效：清掉停用标记与内置快照版本闸门。
+ * 只有服务端给出肯定结论后调用；旧名单无权清除方向为 server 的标记。
+ */
+export function confirmLicenseActiveByServer(now = Date.now()): void {
+  clearRevokedByServer(now)
+}
+
+/** 在线核对确认服务端停用：停用时刻由 revoked.markRevoked 记录（licenseFacts 现算） */
+export function noteRevoked(): void {}
+
+/** 解封（在线确认有效 / 旧名单 clear） */
+export function clearRevokedMark(): void {}
+
+/**
+ * 在线激活成功后的本地落盘：只做签名复核 + 试用码版本检查。
+ * 在线授权服务是唯一权威；这里不查本地停用标记 / 内置快照 / 旧名单。
+ */
+export async function applyOnlineActivation(code: string): Promise<ActivateResult> {
+  const clean = code.trim()
+  if (!clean) return { ok: false, fail: 'format', message: t('lic.noCode') }
+  const checked = await verifyLicense(clean, trustedNow())
+  if (!checked.ok) {
+    const fail: ActivateFail =
+      checked.reason === 'expired'
+        ? 'expired'
+        : checked.reason === 'format' || checked.reason === 'empty'
+          ? 'format'
+          : 'invalid'
+    return { ok: false, fail, message: checked.message }
+  }
+  if (isTrialCode(checked.payload)) {
+    /* 在线激活时现拉一次最新版号：启动更新检查可能还没回来 */
+    const latest = await ensureLatestVersion()
+    if (latest) latestVersion = latest
+  }
+  if (isTrialCode(checked.payload) && trialGate() !== 'none') {
+    return {
+      ok: false,
+      fail: 'invalid',
+      message:
+        trialGate() === 'outdated'
+          ? t('lic.outdated', { now: pluginVersion, latest: latestVersion })
+          : t('lic.needLatest'),
+    }
+  }
+  verifyState = 'ok'
+  offlineBlocked = false
+  minVersionBlocked = false
+  const state = commit({
+    code: clean,
+    payload: checked.payload ?? null,
+    activatedAt: Date.now(),
+  })
+  return { ok: true, state, message: checked.message }
 }

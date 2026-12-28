@@ -74,6 +74,24 @@ export interface BzBillSettings {
   licenseActivatedAt: number
   /** 停用名单的本地标记（码 / 版本 / 核对时刻）；形状由 license/revoked 解释 */
   revokedMark: unknown
+  /** 在线授权：设备安装标识（首次生成后落盘，服务端按它认设备名额） */
+  licenseInstallId: string
+  /** 在线授权：随机库标识（不是库名 / 路径，只用于按库定向公告） */
+  licenseVaultId: string
+  /** 在线授权：服务端下发并缓存的策略 */
+  licensePolicy: unknown
+  /** 在线授权：策略上次更新时间 */
+  licensePolicyAt: number
+  /** 在线授权：上次成功联网核对的时间（离线宽限按它算） */
+  licenseLastCheckAt: number
+  /** 在线授权：已生效的接口地址（默认地址不重复存） */
+  licenseApiBase: string
+  /** 在线授权：地址配置上次拉取时间 */
+  licenseApiBaseAt: number
+  /** 在线授权：待补发的设备名额释放 */
+  licensePendingDeactivate: Array<{ code: string; installId: string }>
+  /** 在线授权：服务端定向公告已读 id */
+  licenseNoticeSeenIds: string[]
   /**
    * 这台机器看过哪一版更新日志（空串 = 没记过）。
    *
@@ -113,6 +131,15 @@ export const DEFAULT_SETTINGS: BzBillSettings = {
   licenseKey: '',
   licenseActivatedAt: 0,
   revokedMark: null,
+  licenseInstallId: '',
+  licenseVaultId: '',
+  licensePolicy: null,
+  licensePolicyAt: 0,
+  licenseLastCheckAt: 0,
+  licenseApiBase: '',
+  licenseApiBaseAt: 0,
+  licensePendingDeactivate: [],
+  licenseNoticeSeenIds: [],
   changelogSeenVersion: '',
   announcementSeenId: '',
 }
@@ -122,6 +149,10 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 function str(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value.trim() : fallback
+}
+
+function num(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
 }
 
 function bool(value: unknown, fallback: boolean): boolean {
@@ -331,6 +362,23 @@ export function normalizeSettings(raw: unknown): BzBillSettings {
         ? d.licenseActivatedAt
         : 0,
     revokedMark: isObject(d.revokedMark) ? d.revokedMark : null,
+    licenseInstallId: str(d.licenseInstallId, ''),
+    licenseVaultId: str(d.licenseVaultId, ''),
+    licensePolicy: isObject(d.licensePolicy) ? d.licensePolicy : null,
+    licensePolicyAt: num(d.licensePolicyAt),
+    licenseLastCheckAt: num(d.licenseLastCheckAt),
+    licenseApiBase: str(d.licenseApiBase, ''),
+    licenseApiBaseAt: num(d.licenseApiBaseAt),
+    licensePendingDeactivate: Array.isArray(d.licensePendingDeactivate)
+      ? d.licensePendingDeactivate
+          .filter((x): x is Record<string, unknown> => isObject(x))
+          .map((x) => ({ code: str(x.code, ''), installId: str(x.installId, '') }))
+          .filter((x) => !!x.code)
+          .slice(-5)
+      : [],
+    licenseNoticeSeenIds: Array.isArray(d.licenseNoticeSeenIds)
+      ? d.licenseNoticeSeenIds.filter((x): x is string => typeof x === 'string').slice(-80)
+      : [],
     changelogSeenVersion: str(d.changelogSeenVersion, ''),
     announcementSeenId: str(d.announcementSeenId, ''),
   }

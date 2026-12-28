@@ -7,9 +7,9 @@
  * 浏览器——站内嵌 iframe 在移动端 WebView 里基本放不了。
  */
 
-import { Modal, type App } from 'obsidian'
+import { Modal, Notice, type App } from 'obsidian'
 
-import type { Announcement, AnnouncementBlock } from '../data/changelog'
+import { currentQqGroupNumber, type Announcement, type AnnouncementBlock } from '../data/changelog'
 import { openExternalUrl } from '../data/links'
 import { locale, t } from '../i18n/strings'
 import { trackModal } from './modal-registry'
@@ -30,6 +30,19 @@ export class AnnouncementModal extends Modal {
   private readonly announcement: Announcement
   private untrack: () => void = () => undefined
   private unhideNativeClose: () => void = () => undefined
+  /** 不可关闭公告必须点动作才放行；只有动作点击会把它置 true */
+  private allowClose = false
+  /** 是否有可点的动作（block 里的外链或视频卡片）；直链视频不算动作 */
+  private hasAction(): boolean {
+    return this.announcement.blocks.some((b) => b.type === 'link' || (b.type === 'video' && !DIRECT_VIDEO_RE.test(b.href)))
+  }
+  private isLocked(): boolean {
+    return this.announcement.dismissible === false && this.hasAction()
+  }
+  override close(): void {
+    if (this.isLocked() && !this.allowClose) return
+    super.close()
+  }
 
   constructor(app: App, announcement: Announcement) {
     super(app)
@@ -39,6 +52,9 @@ export class AnnouncementModal extends Modal {
   override onOpen(): void {
     this.untrack = trackModal(this)
     this.modalEl.addClass('bz-announce-modal', 'bz-sp-skin', 'bz-overlay-popup', 'bz-bill-sheet')
+    const sev = this.announcement.severity || 'info'
+    this.modalEl.addClass('bz-announce-sev-' + sev)
+    if (this.isLocked()) this.modalEl.addClass('bz-announce-locked')
     this.unhideNativeClose = hideNativeClose(this.modalEl)
     this.contentEl.empty()
 
@@ -58,6 +74,8 @@ export class AnnouncementModal extends Modal {
     const body = scroll.createDiv({ cls: 'bz-announce-body' })
     for (const block of this.announcement.blocks) this.renderBlock(body, block)
 
+    /* 不可关闭公告（dismissible:false 且有动作）：不渲染底部关闭，只能点动作 / 外链 */
+    if (this.isLocked()) return
     const foot = shell.createDiv({ cls: 'bz-announce-foot' })
     const ok = foot.createEl('button', {
       cls: 'bz-btn bz-btn--primary',
@@ -71,6 +89,19 @@ export class AnnouncementModal extends Modal {
     this.untrack()
     this.unhideNativeClose()
     this.contentEl.empty()
+  }
+
+  /** 执行公告动作：QQ 群前缀复制群号，其它外链交给系统浏览器 */
+  private runAction(href: string): void {
+    if (href.startsWith('qq-group:')) {
+      const num = href.slice('qq-group:'.length).trim() || currentQqGroupNumber()
+      const pending = navigator.clipboard?.writeText?.(num)
+      if (pending) {
+        void pending.then(() => new Notice(t('announce.qqCopied', { num }))).catch(() => undefined)
+      }
+      return
+    }
+    openExternalUrl(href)
   }
 
   private renderBlock(body: HTMLElement, block: AnnouncementBlock): void {
@@ -95,8 +126,16 @@ export class AnnouncementModal extends Modal {
       const link = body.createEl('button', { cls: 'bz-announce-link' })
       link.type = 'button'
       link.createSpan({ cls: 'bz-announce-link-text', text: pickText(block.text) })
-      link.createSpan({ cls: 'bz-announce-link-arrow', text: '↗' })
-      link.addEventListener('click', () => openExternalUrl(block.href))
+      if (!block.href.startsWith('qq-group:')) {
+        link.createSpan({ cls: 'bz-announce-link-arrow', text: '↗' })
+      }
+      link.addEventListener('click', () => {
+        this.runAction(block.href)
+        if (this.isLocked()) {
+          this.allowClose = true
+          this.close()
+        }
+      })
       return
     }
 
@@ -113,6 +152,12 @@ export class AnnouncementModal extends Modal {
     const icon = card.createSpan({ cls: 'bz-announce-play' })
     setHtml(icon, PLAY_SVG)
     card.createSpan({ cls: 'bz-announce-video-text', text: t('announce.video') })
-    card.addEventListener('click', () => openExternalUrl(block.href))
+    card.addEventListener('click', () => {
+      this.runAction(block.href)
+      if (this.isLocked()) {
+        this.allowClose = true
+        this.close()
+      }
+    })
   }
 }

@@ -93,13 +93,12 @@ describe('停用名单：先回者胜', () => {
     expect(revokedCheckedAt()).toBeGreaterThan(0)
   })
 
-  it('三条都比内置旧也照收，内置码号继续兜底，不再误报源不可达', async () => {
+  it('三条都比内置旧视为没拉到，不拿旧名单覆盖内置快照', async () => {
     _setRevokedHttpForTests(async (url) => {
       await new Promise((r) => setTimeout(r, url.includes('gitee') ? 40 : 5))
       return signedList(BUILTIN_REVOKED_UPDATED_AT - 1000)
     })
-    expect(await checkRevoked(codeWithId(BUILTIN_REVOKED_IDS[0] ?? 'BZB-2026-0001'), 300)).toBe('hit')
-    expect(revokedCheckedAt()).toBeGreaterThan(0)
+    expect(await checkRevoked(codeWithId(BUILTIN_REVOKED_IDS[0] ?? 'BZB-2026-0001'), 300)).toBe('unknown')
   })
 
   it('三条源仍全部发出', async () => {
