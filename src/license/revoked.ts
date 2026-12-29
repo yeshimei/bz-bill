@@ -1,5 +1,5 @@
 /* ============================================================
- * bz-bill · 激活码停用名单（src/data/revoked.ts）
+ * bz-bill · 激活码停用名单（src/license/revoked.ts）
  *
  * 激活码是**离线签名**的：签名只证明「这枚码是作者发的」，证明不了
  * 「它现在还有效」。退款、公开分享、倒卖出去的码，签名全都合法。
@@ -21,11 +21,9 @@
  *     被封的码会复活，所以旧名单直接丢掉。
  * 名单内容本身不落盘：每次启动重拉。
  * ============================================================ */
-import { requestUrl } from 'obsidian';
 import { b64urlToBytes, parseLicense, verifySignedBytes } from './verify';
 import { TIMEOUT_JSON_MS, proxyUrl, withBust } from './remote-source';
 import { BUILTIN_REVOKED_IDS, BUILTIN_REVOKED_UPDATED_AT } from './revoked-builtin';
-import { noteServerDateHeader } from './trusted-clock';
 
 const GITHUB_RAW = 'https://raw.githubusercontent.com/yeshimei/bz-bill/master/docs/revoked.json';
 const GITEE_RAW = 'https://gitee.com/ntbl/bz-bill/raw/master/docs/revoked.json';
@@ -37,11 +35,6 @@ const GITEE_RAW = 'https://gitee.com/ntbl/bz-bill/raw/master/docs/revoked.json';
  * 谁先发不影响结果，也不影响总耗时。
  */
 export const REVOKED_URLS: readonly string[] = [GITHUB_RAW, proxyUrl(GITHUB_RAW), GITEE_RAW];
-
-/** 三条下载通道，顺序固定；实际拉取就是并发全发 */
-export function revokedOrder(): readonly string[] {
-  return REVOKED_URLS;
-}
 
 /** 本地状态键。带版本号：将来换结构时老状态自动作废 */
 export const REVOKED_STATE_KEY = 'bz-bill:revoked:v1';
@@ -455,41 +448,14 @@ function failureOf(error: unknown): RevokedFail {
   return revokedFailureOf(error);
 }
 
-async function requestText(
-  url: string,
-  timeoutMs: number,
-): Promise<string | RevokedHttpError | null> {
-  let timer: number | null = null;
-  try {
-    /* 超时算源不可达：本机没网时通常直接报错，不会拖满超时 */
-    const timeout = new Promise<RevokedHttpError>((resolve) => {
-      timer = window.setTimeout(() => resolve({ error: 'source' }), timeoutMs);
-    });
-    const req = requestUrl({ url, method: 'GET', throw: false })
-      .then((resp) => {
-        if (!resp || resp.status < 200 || resp.status >= 300) {
-          return { error: offlineNow() ? ('offline' as const) : ('source' as const) };
-        }
-        /* 顺手校时：停用名单是激活时必经的联网请求，响应头的 Date 是
-           不受本地系统时钟影响的真实时间。拿它把高水位顶正，
-           「激活前先把时间调早」就绕不过去了。拿不到也不影响名单判定。 */
-        noteServerDateHeader(resp.headers);
-        return resp.text;
-      })
-      .catch((error: unknown) => ({ error: failureOf(error) }));
-    return await Promise.race([req, timeout]);
-  } catch (error) {
-    return { error: failureOf(error) };
-  } finally {
-    if (timer !== null) window.clearTimeout(timer);
-  }
-}
+/** 没注入平台通道时的默认实现：不发请求，按「没拉到」处理 */
+const noHttp: RevokedHttp = async () => null;
 
-let http: RevokedHttp = requestText;
+let http: RevokedHttp = noHttp;
 
-/** 生产环境注入平台层 requestUrl 适配器（core 不直接碰 obsidian 通道时用；传 null 回退回直接请求） */
+/** 生产环境注入平台层 requestUrl 适配器（platform/license-http.ts）；传 null 回到不发请求的默认实现 */
 export function setRevokedHttp(fn: RevokedHttp | null): void {
-  http = fn || requestText;
+  http = fn || noHttp;
 }
 
 /**
@@ -499,14 +465,15 @@ export function setRevokedHttp(fn: RevokedHttp | null): void {
  * 会把 requestUrl 拖满 15s，码云 0.7s 就回，于是每次激活都卡十几秒。现在改为
  * 先回者胜，但「可信」仍卡三道，速度换来的不是放行尺度：
  *   · 验签不过 → 当没拉到（防代理 / 公共 WiFi 塞假名单）；
- *   · `updatedAt` 早于内置名单版本 → 当没拉到（防旧名单把已封的码救活）；
+ *   · `updatedAt` 比本地见过的还旧且本地已有封禁标记 → 当没拉到（防旧名单把已封的码救活）；
  *   · 其余源的失败照常归类，供设置页区分「没网」和「源不可达」。
- * 本地已封码时的旧名单闸门仍在 `checkRevoked`，双保险。
+ * 本地已封码时的旧名单闸门仍在 `checkRevoked`，双保险。比内置快照旧但合法的
+ * 名单照收，命中判断时把内置码号并进来兜底（见 `withBuiltinFallback`）。
  */
 async function pull(timeoutMs: number): Promise<RevokedDoc | null> {
   return new Promise((resolve) => {
     let settled = false;
-    let remaining = revokedOrder().length;
+    let remaining = REVOKED_URLS.length;
     let sawOffline = false;
     let sawSource = false;
 
@@ -517,7 +484,7 @@ async function pull(timeoutMs: number): Promise<RevokedDoc | null> {
       resolve(doc);
     };
 
-    for (const url of revokedOrder()) {
+    for (const url of REVOKED_URLS) {
       void http(bust(url), timeoutMs)
         .catch((error: unknown) => ({ error: failureOf(error) }))
         .then(async (result) => {
@@ -527,7 +494,6 @@ async function pull(timeoutMs: number): Promise<RevokedDoc | null> {
             if (
               doc &&
               (await verifyRevoked(doc)) &&
-              doc.updatedAt >= BUILTIN_REVOKED_UPDATED_AT &&
               (doc.updatedAt >= revokedSeenAt() || !revokedCode())
             ) {
               finish(doc);
@@ -544,6 +510,18 @@ async function pull(timeoutMs: number): Promise<RevokedDoc | null> {
         });
     }
   });
+}
+
+/**
+ * 线上名单比随包内置快照旧时，把内置码号并进匹配集做兜底。
+ * 内置只兜底、不再当线上名单的准入门槛（2026-12-13 口径）。
+ */
+function withBuiltinFallback(doc: RevokedDoc): RevokedDoc {
+  if (!BUILTIN_REVOKED_UPDATED_AT || doc.updatedAt >= BUILTIN_REVOKED_UPDATED_AT) return doc;
+  return {
+    ...doc,
+    ids: [...new Set([...doc.ids, ...BUILTIN_REVOKED_IDS])],
+  };
 }
 
 /* ── 对外 ─────────────────────────────────────────────────── */
@@ -585,7 +563,7 @@ export async function checkRevoked(
   cached = next;
   writeState(next);
 
-  if (await revokedHit(clean, doc)) {
+  if (await revokedHit(clean, withBuiltinFallback(doc))) {
     markRevoked(clean, doc.updatedAt, 'list');
     return 'hit';
   }
@@ -638,7 +616,7 @@ export async function refreshRevoked(
 export function _resetRevokedForTests(): void {
   cached = null;
   inflight = null;
-  http = requestText;
+  http = noHttp;
   lastFailure = null;
 }
 
@@ -649,5 +627,5 @@ export function _setStorageForTests(s: LicenseStorage | null): void {
 }
 
 export function _setRevokedHttpForTests(fn: RevokedHttp | null): void {
-  http = fn || requestText;
+  http = fn || noHttp;
 }

@@ -44,6 +44,7 @@ samples/*
 AGENTS.md
 docs/*
 !docs/note-v*.md
+!docs/license.json
 # README 用的产品截图与图标是「对外素材」，不是内部文档，跟着仓库走
 !docs/images/
 !docs/images/**
@@ -70,4 +71,3 @@ secrets/
 # ── 编辑器 / 临时目录 ──────────────────────────────────────
 .vscode/
 .idea/
-!docs/license.json

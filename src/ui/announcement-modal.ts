@@ -96,7 +96,7 @@ export class AnnouncementModal extends Modal {
     if (href.startsWith('qq-group:')) {
       const num = href.slice('qq-group:'.length).trim() || currentQqGroupNumber()
       const pending = navigator.clipboard?.writeText?.(num)
-      if (pending) {
+      if (pending !== undefined) {
         void pending.then(() => new Notice(t('announce.qqCopied', { num }))).catch(() => undefined)
       }
       return

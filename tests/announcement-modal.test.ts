@@ -109,4 +109,37 @@ describe('AnnouncementModal 公告', () => {
     expect(writeText).toHaveBeenCalledWith('123456')
     expect(openExternalUrl).not.toHaveBeenCalledWith('qq-group:123456')
   })
+
+  it('不可关闭公告带级别类名，隐藏底栏，拦截普通关闭，点动作后才放行', () => {
+    const modal = new AnnouncementModal({} as never, {
+      id: 'a4',
+      severity: 'warning',
+      dismissible: false,
+      blocks: [{ type: 'link', text: { zh: '去处理', en: 'Act' }, href: 'https://example.com/fix' }],
+    })
+    modal.open()
+    expect(modal.modalEl.classList.contains('bz-announce-sev-warning')).toBe(true)
+    expect(modal.modalEl.classList.contains('bz-announce-locked')).toBe(true)
+    expect(modal.contentEl.querySelector('.bz-announce-foot')).toBeNull()
+
+    modal.close()
+    expect(modal.contentEl.childElementCount).toBeGreaterThan(0)
+
+    modal.contentEl.querySelector<HTMLButtonElement>('.bz-announce-link')!.click()
+    expect(openExternalUrl).toHaveBeenCalledWith('https://example.com/fix')
+    expect(modal.contentEl.childElementCount).toBe(0)
+  })
+
+  it('不可关闭但只有直链视频时不算锁，仍给底部关闭按钮', () => {
+    const modal = new AnnouncementModal({} as never, {
+      id: 'a5',
+      severity: 'error',
+      dismissible: false,
+      blocks: [{ type: 'video', href: 'https://example.com/a.mp4' }],
+    })
+    modal.open()
+    expect(modal.modalEl.classList.contains('bz-announce-sev-error')).toBe(true)
+    expect(modal.modalEl.classList.contains('bz-announce-locked')).toBe(false)
+    expect(modal.contentEl.querySelector('.bz-announce-foot')).toBeTruthy()
+  })
 })

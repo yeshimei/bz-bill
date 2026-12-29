@@ -73,11 +73,9 @@ import {
   applyOnlineActivation,
   can,
   clearLicense as clearLicenseOf,
-  clearRevokedMark,
   confirmLicenseActiveByServer,
   currentLicenseCode,
   getLicenseState,
-  noteRevoked,
   refreshLicense,
   setEntitlementVersions,
   setLicenseBackend,
@@ -98,6 +96,7 @@ import {
   checkOnline,
   deactivateOnline,
   licenseApiMeta,
+  normalizePolicy,
   type LicenseApiResult,
   type LicenseNotice,
   type LicensePolicy,
@@ -105,6 +104,7 @@ import {
 import {
   currentLicenseApiBase,
   DEFAULT_LICENSE_API_BASE,
+  LICENSE_CONFIG_TTL_MS,
   refreshLicenseApiConfig,
   setLicenseApiBase,
   type RefreshConfigOpts,
@@ -237,16 +237,18 @@ export default class BzBillPlugin extends Plugin {
     // 在线授权：先按缓存策略应用离线宽限 / 最低版本，再后台上报一次并按时钟复核
     this.applyOfflinePolicy(Date.now(), { startup: true })
     this.applyMinVersionPolicy(this.currentLicensePolicy())
-    window.setTimeout(() => {
+    this.licenseReportTimer = window.setTimeout(() => {
+      this.licenseReportTimer = null
       if (!this.licenseClosed) void this.reportLicenseCheck()
     }, 1500)
     if ((this.settings.licensePendingDeactivate || []).length) {
-      window.setTimeout(() => {
+      this.licenseDeactivateTimer = window.setTimeout(() => {
+        this.licenseDeactivateTimer = null
         if (!this.licenseClosed) void this.flushPendingDeactivate()
       }, 2000)
     }
     this.scheduleLicenseCheck()
-    if (Date.now() - (Number(this.settings.licenseApiBaseAt) || 0) > 24 * 60 * 60 * 1000) {
+    if (Date.now() - (Number(this.settings.licenseApiBaseAt) || 0) > LICENSE_CONFIG_TTL_MS) {
       void this.refreshLicenseApiBase({ gapMs: 0, timeoutMs: 4000, budgetMs: 6000 })
     }
     /* 三源探活：后台并发跑一次，不挡首屏。10 分钟内重复调用直接返回，
@@ -454,6 +456,9 @@ export default class BzBillPlugin extends Plugin {
 
 /** 在线授权定时上报的定时器 */
   private licenseCheckTimer: number | null = null
+  /** 启动后延迟上报 / 补发待注销的一次性定时器（卸载时清掉） */
+  private licenseReportTimer: number | null = null
+  private licenseDeactivateTimer: number | null = null
   /** 一次只弹一条服务端公告 */
   private licenseNoticeBusy = false
   /** 插件卸载后停止一切在线回报 */
@@ -521,20 +526,9 @@ export default class BzBillPlugin extends Plugin {
 
   /** 上次 check 缓存的策略；离线时也能读，不依赖网络。 */
   private currentLicensePolicy(): LicensePolicy | undefined {
-    const raw = this.settings.licensePolicy
-    if (!raw || typeof raw !== 'object') return undefined
-    const p = raw as Partial<LicensePolicy>
-    if (typeof p.version !== 'number') return undefined
-    return {
-      version: p.version,
-      requireOnlineActivation: p.requireOnlineActivation !== false,
-      offlineGraceDays: Number(p.offlineGraceDays) || 0,
-      enforceRevocation: p.enforceRevocation !== false,
-      announcementsEnabled: p.announcementsEnabled !== false,
-      backfillEnabled: p.backfillEnabled !== false,
-      checkIntervalHours: Math.max(1, Number(p.checkIntervalHours) || 6),
-      minPluginVersion: String(p.minPluginVersion || ''),
-    }
+    const raw = this.settings.licensePolicy as Record<string, unknown> | undefined
+    if (!raw || typeof raw !== 'object' || typeof raw.version !== 'number') return undefined
+    return normalizePolicy(raw)
   }
 
   /**
@@ -620,6 +614,7 @@ export default class BzBillPlugin extends Plugin {
   /** 只弹一条优先级最高的未读公告；once=false 的不记账，下次 check 还会出现。 */
   private async maybeShowLicenseNotice(notices?: LicenseNotice[]): Promise<void> {
     if (this.licenseClosed || this.licenseNoticeBusy || !notices?.length) return
+    if (this.currentLicensePolicy()?.announcementsEnabled === false) return
     const seen = new Set(this.settings.licenseNoticeSeenIds || [])
     const next = notices
       .filter((n) => n && n.id && !seen.has(n.id))
@@ -709,7 +704,6 @@ export default class BzBillPlugin extends Plugin {
       const at = Date.parse(effective.serverTime || '') || Date.now()
       markRevoked(code, at, 'server')
       markRevokedChecked(Date.now())
-      noteRevoked()
       await this.saveSettings()
       new Notice(t('notice.license.revoked', { id: effective.codeId || getLicenseState().licenseId || '' }))
       const ban = effective.notice || (effective.notices || []).find((n) => n.severity === 'error')
@@ -817,7 +811,6 @@ export default class BzBillPlugin extends Plugin {
     if (revokedVerdict && !revocationIgnored) {
       markRevoked(clean, Date.parse(online.serverTime || '') || Date.now(), 'server')
       if (currentLicenseCode() === clean) {
-        noteRevoked()
         await this.saveSettings()
       }
       const ban = online.notice || (online.notices || []).find((n) => n.severity === 'error')
@@ -917,10 +910,8 @@ export default class BzBillPlugin extends Plugin {
 
     const verdict = await refreshRevoked(code, { force: true })
     if (verdict === 'hit') {
-      noteRevoked()
       new Notice(t('notice.license.revoked', { id: getLicenseState().licenseId || '' }))
     } else if (verdict === 'clear') {
-      clearRevokedMark()
       new Notice(t('notice.license.rechecked'))
     } else {
       new Notice(
@@ -981,11 +972,9 @@ export default class BzBillPlugin extends Plugin {
       .then((verdict) => {
         if (this.licenseClosed) return
         if (verdict === 'hit') {
-          noteRevoked()
           new Notice(t('notice.license.revoked', { id: getLicenseState().licenseId || '' }))
           this.notifyLicenseChanged()
         } else if (verdict === 'clear') {
-          clearRevokedMark()
           this.notifyLicenseChanged()
         }
       })
@@ -1022,6 +1011,10 @@ export default class BzBillPlugin extends Plugin {
     this.licenseClosed = true
     if (this.licenseCheckTimer !== null) window.clearInterval(this.licenseCheckTimer)
     this.licenseCheckTimer = null
+    if (this.licenseReportTimer !== null) window.clearTimeout(this.licenseReportTimer)
+    this.licenseReportTimer = null
+    if (this.licenseDeactivateTimer !== null) window.clearTimeout(this.licenseDeactivateTimer)
+    this.licenseDeactivateTimer = null
     /* 宿主不会替我们关弹窗：不禁用这两行，重载后旧日志窗还挂在页面上，
        里面是旧代码渲染的数字（2026-11-30 真机撞到）。 */
     closeTrackedModals()
@@ -1625,8 +1618,6 @@ export default class BzBillPlugin extends Plugin {
    */
   async applyLanguage(): Promise<void> {
     initLocale(this.settings.language, hostLanguageCode())
-    this.licenseClosed = false
-    setLicenseApiBase(this.settings.licenseApiBase || '')
     // 分类名是渲染时从 allCategories() 现取的，缓存里还是旧语言，必须作废
     this.categoryCache = null
     for (const leaf of this.app.workspace.getLeavesOfType(SHELL_VIEW_TYPE)) {

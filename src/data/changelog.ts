@@ -243,17 +243,12 @@ function safeHttpUrl(raw: unknown): string | null {
   }
 }
 
-/** 动作链接：https 或 QQ 群复制动作 qq-group:（群号可选） */
+/** 动作链接：https 或 QQ 群复制动作 qq-group:（群号可选）；链接与视频卡片同一口径 */
 function safeLinkHref(raw: unknown): string | null {
   if (typeof raw === 'string') {
     const s = raw.trim()
     if (/^qq-group:\d{0,12}$/.test(s)) return s
   }
-  return safeHttpUrl(raw)
-}
-
-function rawVideoHref(raw: unknown): string | null {
-  if (typeof raw === 'string' && /^qq-group:\d{0,12}$/.test(raw.trim())) return raw.trim()
   return safeHttpUrl(raw)
 }
 
@@ -282,7 +277,7 @@ function announcementBlock(raw: unknown): AnnouncementBlock | null {
   }
   if (o.type === 'video') {
     /* 视频卡片允许 QQ 群动作：qq-group:<群号>，空号=当前公告群 */
-    const href = rawVideoHref(o.href)
+    const href = safeLinkHref(o.href)
     return href ? { type: 'video', href } : null
   }
   return null

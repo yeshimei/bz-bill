@@ -1921,6 +1921,8 @@ export const ZH = {
   'plan.part': '部分',
   'plan.buy': '去购买',
   'plan.foot': '一次买断，含后续大版本更新。激活只需联网一次，之后离线可用。',
+  'plan.hint.offline': '授权需要联网复核：连上网络后到 设置 → 授权 点「重新核对」，完成后即可继续使用高级功能。',
+  'plan.hint.minVersion': '当前版本低于授权服务要求的最低版本，请先更新 bz bill 插件后再使用高级功能。',
   'plan.activated': '已激活，无需再买',
   'plan.group.import': '导入与清洗',
   'plan.group.review': '审核',

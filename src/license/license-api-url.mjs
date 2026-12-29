@@ -1,5 +1,5 @@
 /* ============================================================
- * 授权服务地址的唯一真源（src/data/license-api-url.mjs）
+ * 授权服务地址的唯一真源（src/license/license-api-url.mjs）
  *
  * 插件（license-config.ts）与作者脚本（scripts/set-license-api.mjs）
  * 共用这一份：默认地址与 https 规整规则只改这里。

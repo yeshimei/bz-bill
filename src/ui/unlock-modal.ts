@@ -16,7 +16,7 @@ import { Modal, type App } from 'obsidian'
 
 import { openExternalUrl, purchaseUrl } from '../data/links'
 import { t, type MsgKey } from '../i18n/strings'
-import { isPaid } from '../license/entitlement'
+import { getLicenseState, isPaid } from '../license/entitlement'
 import { PLAN_GROUPS, PLAN_NOTES, PLAN_TABLE, planTotals, type PlanCell } from '../license/plan'
 import { button } from './kit'
 import { centeredScrollTop } from './scroll-reveal'
@@ -125,6 +125,23 @@ export class UnlockModal extends Modal {
 
     // 页脚：已激活的人只剩一个出口，不再向他推销一次
     const foot = root.createDiv({ cls: 'bz-unlock-foot' })
+    const licState = getLicenseState()
+    const blockedHint = licState.offlineBlocked
+      ? t('plan.hint.offline')
+      : licState.minVersionBlocked
+        ? t('plan.hint.minVersion')
+        : ''
+    if (blockedHint) {
+      foot.addClass('is-paid')
+      foot.createDiv({ cls: 'bz-unlock-note', text: blockedHint })
+      button(foot, {
+        label: t('common.ok'),
+        variant: 'default',
+        onClick: () => this.close(),
+      })
+      if (hotRowEl !== null) this.revealRow(body, hotRowEl)
+      return
+    }
     if (paid) {
       foot.addClass('is-paid')
       button(foot, {

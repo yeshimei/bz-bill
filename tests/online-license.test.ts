@@ -22,6 +22,7 @@ import {
   backfillOnline,
   checkOnline,
   licenseApiMeta,
+  normalizePolicy,
   type LicenseApiMeta,
 } from '../src/license/license-api'
 import {
@@ -58,6 +59,21 @@ describe('在线授权配置与请求 meta', () => {
 
   it('请求 meta 带上 plugin=bill', () => {
     expect(licenseApiMeta('install-1', '1.0.1', 'vault-1', '测试库').plugin).toBe('bill')
+  })
+
+  it('normalizePolicy 统一缺省值，非对象返回 undefined', () => {
+    expect(normalizePolicy(null)).toBeUndefined()
+    expect(normalizePolicy({ version: 2, offlineGraceDays: -1 })).toEqual({
+      version: 2,
+      requireOnlineActivation: true,
+      offlineGraceDays: -1,
+      enforceRevocation: true,
+      announcementsEnabled: true,
+      backfillEnabled: true,
+      checkIntervalHours: 6,
+      minPluginVersion: '',
+    })
+    expect(normalizePolicy({ checkIntervalHours: 0 })?.checkIntervalHours).toBe(6)
   })
 })
 describe('在线授权接口：激活 / 补录 / 停用 / 公告分支', () => {
@@ -130,6 +146,29 @@ describe('在线授权接口：激活 / 补录 / 停用 / 公告分支', () => {
         priority: 5,
       },
     ])
+  })
+
+  it('公告动作地址只收 https 与 qq-group，危险协议丢弃', async () => {
+    requestUrlMock.mockResolvedValue({
+      status: 200,
+      json: {
+        ok: true,
+        notices: [
+          { id: 'js', title: '脚本', actionUrl: 'javascript:alert(1)' },
+          { id: 'http', title: '明文', actionUrl: 'http://example.com/x' },
+          { id: 'ok', title: '升级', actionUrl: 'https://example.com/up' },
+          { id: 'qq', title: '加群', actionUrl: 'qq-group:123456' },
+        ],
+      },
+    })
+    const res = await activateOnline('BZB2.abc.def', meta)
+    const urls = Object.fromEntries((res.notices ?? []).map((n) => [n.id, n.actionUrl]))
+    expect(urls).toEqual({
+      js: '',
+      http: '',
+      ok: 'https://example.com/up',
+      qq: 'qq-group:123456',
+    })
   })
 
   it('backfill 使用 /v1/backfill 并保留服务端错误码', async () => {

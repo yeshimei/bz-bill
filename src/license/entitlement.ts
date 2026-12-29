@@ -416,16 +416,8 @@ export async function activateLicense(code: string): Promise<ActivateResult> {
   }
 
   /* 激活也走可信时间：先把系统时间调回到期日之前再贴码，高水位会拦住 */
-  const checked = await verifyLicense(clean, trustedNow())
-  if (!checked.ok) {
-    const fail: ActivateFail =
-      checked.reason === 'expired'
-        ? 'expired'
-        : checked.reason === 'format' || checked.reason === 'empty'
-          ? 'format'
-          : 'invalid'
-    return { ok: false, fail, message: checked.message }
-  }
+  const verified = await verifyActivationCode(clean)
+  if (!verified.ok) return verified
 
   const verdict = await checkRevoked(clean)
   if (verdict === 'hit') {
@@ -440,6 +432,32 @@ export async function activateLicense(code: string): Promise<ActivateResult> {
     }
   }
 
+  verifyState = 'ok'
+  const state = commit({
+    code: clean,
+    payload: verified.payload,
+    activatedAt: Date.now(),
+  })
+  return { ok: true, state, message: verified.message }
+}
+
+/** 激活前的本地复核：可信时间验签 + 试用码版本门（离线激活与在线激活共用） */
+async function verifyActivationCode(
+  clean: string,
+): Promise<
+  | { ok: true; payload: LicensePayload | null; message: string }
+  | { ok: false; fail: ActivateFail; message: string }
+> {
+  const checked = await verifyLicense(clean, trustedNow())
+  if (!checked.ok) {
+    const fail: ActivateFail =
+      checked.reason === 'expired'
+        ? 'expired'
+        : checked.reason === 'format' || checked.reason === 'empty'
+          ? 'format'
+          : 'invalid'
+    return { ok: false, fail, message: checked.message }
+  }
   if (isTrialCode(checked.payload)) {
     /* 在线激活时现拉一次最新版号：启动更新检查可能还没回来 */
     const latest = await ensureLatestVersion()
@@ -455,14 +473,7 @@ export async function activateLicense(code: string): Promise<ActivateResult> {
           : t('lic.needLatest'),
     }
   }
-
-  verifyState = 'ok'
-  const state = commit({
-    code: clean,
-    payload: checked.payload ?? null,
-    activatedAt: Date.now(),
-  })
-  return { ok: true, state, message: checked.message }
+  return { ok: true, payload: checked.payload ?? null, message: checked.message }
 }
 
 /**
@@ -531,12 +542,6 @@ export function confirmLicenseActiveByServer(now = Date.now()): void {
   clearRevokedByServer(now)
 }
 
-/** 在线核对确认服务端停用：停用时刻由 revoked.markRevoked 记录（licenseFacts 现算） */
-export function noteRevoked(): void {}
-
-/** 解封（在线确认有效 / 旧名单 clear） */
-export function clearRevokedMark(): void {}
-
 /**
  * 在线激活成功后的本地落盘：只做签名复核 + 试用码版本检查。
  * 在线授权服务是唯一权威；这里不查本地停用标记 / 内置快照 / 旧名单。
@@ -544,38 +549,15 @@ export function clearRevokedMark(): void {}
 export async function applyOnlineActivation(code: string): Promise<ActivateResult> {
   const clean = code.trim()
   if (!clean) return { ok: false, fail: 'format', message: t('lic.noCode') }
-  const checked = await verifyLicense(clean, trustedNow())
-  if (!checked.ok) {
-    const fail: ActivateFail =
-      checked.reason === 'expired'
-        ? 'expired'
-        : checked.reason === 'format' || checked.reason === 'empty'
-          ? 'format'
-          : 'invalid'
-    return { ok: false, fail, message: checked.message }
-  }
-  if (isTrialCode(checked.payload)) {
-    /* 在线激活时现拉一次最新版号：启动更新检查可能还没回来 */
-    const latest = await ensureLatestVersion()
-    if (latest) latestVersion = latest
-  }
-  if (isTrialCode(checked.payload) && trialGate() !== 'none') {
-    return {
-      ok: false,
-      fail: 'invalid',
-      message:
-        trialGate() === 'outdated'
-          ? t('lic.outdated', { now: pluginVersion, latest: latestVersion })
-          : t('lic.needLatest'),
-    }
-  }
+  const verified = await verifyActivationCode(clean)
+  if (!verified.ok) return verified
   verifyState = 'ok'
   offlineBlocked = false
   minVersionBlocked = false
   const state = commit({
     code: clean,
-    payload: checked.payload ?? null,
+    payload: verified.payload,
     activatedAt: Date.now(),
   })
-  return { ok: true, state, message: checked.message }
+  return { ok: true, state, message: verified.message }
 }

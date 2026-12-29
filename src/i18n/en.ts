@@ -1925,6 +1925,8 @@ export const EN: Record<MsgKey, string> = {
   'plan.part': 'Partial',
   'plan.buy': 'Buy',
   'plan.foot': 'One-time purchase, includes future major versions. Activation needs one online check, then works offline.',
+  'plan.hint.offline': 'Your licence needs an online check: connect to the internet and click Recheck under Settings → Licence to keep using Pro features.',
+  'plan.hint.minVersion': 'This version is below the minimum required by the licence service. Update the bz bill plugin to keep using Pro features.',
   'plan.activated': 'Activated — nothing to buy',
   'plan.group.import': 'Import & cleanup',
   'plan.group.review': 'Review',

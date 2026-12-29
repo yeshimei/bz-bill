@@ -147,8 +147,8 @@
 
 基础版永久免费。高级版需要付费购买激活码：中文界面 [购买页面](https://wzyp.cn/shop/IFCEI5I3)，英文界面 [Creem 商店](https://www.creem.io/stores/baizai)，具体价格以对应页面为准。
 
-- 激活码在 **设置 → 授权** 里填入；签名在本地验算，激活时联网核对一次停用名单，之后可离线使用。
-- 不绑定设备数：换电脑或手机时，在新设备的同一位置再填一次即可。
+- 激活码在 **设置 → 授权** 里填入；签名在本地验算，首次激活联网向授权服务核对一次，之后按服务端策略可离线使用（长时间未联网会提醒）。
+- 一个激活码有设备名额上限，超出会提示先在旧设备的 **设置 → 授权** 里清除授权再试；换电脑或手机时在新设备的同一位置再填一次即可。
 - 桌面端与移动端是同一个包，买一次两边都能用。
 - 高级版解锁 AI 相关功能、截图记一笔和更深入的分析；导入、查重、审核、账单、导出、备份等清洗链路在基础版全部可用。
 
@@ -182,11 +182,11 @@
 
 ## 网络与隐私
 
-无需账号，笔记、账本与配置都保存在你自己的库里。联网只发生在三处：
+无需账号，笔记、账本与配置都保存在你自己的库里。联网只发生在以下几处：
 
 - 调用你自己配置的 AI 服务（只发送该功能所需的提示与片段）；
-- 激活或重新核对时读取公开的停用名单（GitHub / Gitee 的 `docs/revoked.json`）；
-- 检查更新、读取更新日志与公告。
+- 激活、核对或注销授权时联系授权服务（`https://baizai.xyz/lic` 的 `/v1/activate`、`/v1/backfill`、`/v1/check`、`/v1/deactivate`）：只发送安装随机标识、随机库标识与库显示名、平台与系统、插件与 Obsidian 版本、语言与时区，不发送库路径、笔记内容与账本；同时读取公开的停用名单（GitHub / Gitee 的 `docs/revoked.json`）；
+- 检查更新、读取更新日志与公告（含授权服务下发的策略与公告）。
 
 其余功能离线可用。
 
@@ -391,19 +391,19 @@ Bills and recent entries on Overview show 198 built-in merchant icons, falling b
 
 The Basic tier is free forever. A Pro licence unlocks AI features, screenshot entry and deeper analysis: [purchase page](https://www.creem.io/stores/baizai) (international store; Chinese UI opens the local shop).
 
-- Paste the code in **Settings → Licence**. The signature is verified locally; activation checks a public revocation list once, then works offline.
-- No device limit — enter the same code again on a new machine.
+- Paste the code in **Settings → Licence**. The signature is verified locally; the first activation checks in with the licence service once, then works offline according to the server policy (you get a reminder after a long offline stretch).
+- A licence code has a device limit — if it is reached, clear the licence on an old device under **Settings → Licence** and try again. On a new machine, just paste the same code again.
 - One build covers desktop and mobile.
 
 Import, dedupe, review, bills, export and backup stay free in the Basic tier.
 
 ### Network and privacy
 
-No account is needed. Your notes, ledger and settings stay in your own vault. Network access happens only in three places:
+No account is needed. Your notes, ledger and settings stay in your own vault. Network access happens only in these places:
 
 - calling the AI service you configure (only the prompt and snippets that feature needs);
-- reading the public revocation list (GitHub / Gitee `docs/revoked.json`) when activating or re-checking a licence;
-- checking for updates and loading the changelog and announcements.
+- contacting the licence service on activation, check-in or deactivation (`/v1/activate`, `/v1/backfill`, `/v1/check`, `/v1/deactivate` under `https://baizai.xyz/lic`): only a random install ID, random vault ID and vault display name, platform and OS, plugin and Obsidian versions, locale and timezone are sent — never vault paths, notes or ledger data; plus reading the public revocation list (GitHub / Gitee `docs/revoked.json`);
+- checking for updates and loading the changelog and announcements (including policy and notices from the licence service).
 
 Everything else works offline.
 

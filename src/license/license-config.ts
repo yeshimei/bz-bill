@@ -9,11 +9,10 @@
  * 几条边界：
  *   · 只认 https 地址；格式不对 / 拉不到就继续用上次缓存或默认值。
  *   · 这是纯公开配置（不含密钥），不改域名解析、不发版就能生效。
- *   · 网络失败不抛异常：返回 ok=false，由 plugin.ts 决定何时重试。
+ *   · 网络失败不抛异常：返回 ok=false，由 main.ts 决定何时重试。
  * ============================================================ */
 
-import { requestUrl } from 'obsidian';
-import { TIMEOUT_JSON_MS, fetchFirstValid, proxyUrl, withBust, withTimeout } from './remote-source';
+import { TIMEOUT_JSON_MS, fetchFirstValid, proxyUrl, requestTextOrNull, withBust } from './remote-source';
 import type { SourceId } from './remote-source';
 import { DEFAULT_LICENSE_API_BASE, normalizeApiBase } from './license-api-url.mjs';
 
@@ -72,19 +71,7 @@ export function setLicenseApiBase(base: unknown): string {
 }
 
 async function defaultHttpGet(url: string, timeoutMs: number): Promise<string | null> {
-  try {
-    return await withTimeout(
-      requestUrl({ url, method: 'GET', throw: false })
-        .then((resp) => {
-          if (!resp || resp.status < 200 || resp.status >= 300) return null;
-          return resp.text;
-        })
-        .catch(() => null),
-      timeoutMs,
-    );
-  } catch {
-    return null;
-  }
+  return requestTextOrNull(url, timeoutMs);
 }
 
 let http: LicenseConfigHttp = defaultHttpGet;
@@ -101,7 +88,7 @@ export interface RefreshConfigOpts {
   gapMs?: number;
   /** 单源超时，缺省 15 秒 */
   timeoutMs?: number;
-  /** 整个功能的总预算，缺省 45 秒 */
+  /** 强制刷新时等上一次请求的预算，缺省 6 秒 */
   budgetMs?: number;
   /** 当前时刻（测试注入），缺省 Date.now() */
   now?: number;

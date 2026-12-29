@@ -44,8 +44,6 @@ import { setHtml } from './dom'
 import { sha1Hex } from '../core/util/sha1'
 import type { Category, Rule } from '../core/model/types'
 import {
-  activateLicense,
-  clearLicense,
   getLicenseState,
   isPaid,
   licenseFacts,

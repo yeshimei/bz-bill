@@ -270,4 +270,23 @@ describe('群号与公告', () => {
     _resetRemoteSourceForTests()
     expect(currentAnnouncement()?.id).toBe('a1')
   })
+
+  it('公告级别与可关闭标记按白名单透传；视频卡片同样认 qq-group 动作', () => {
+    const a = parseAnnouncement({
+      id: 'x',
+      severity: 'error',
+      dismissible: false,
+      blocks: [
+        { type: 'video', href: 'qq-group:123456' },
+        { type: 'video', href: 'weixin://open' },
+      ],
+    })
+    expect(a?.severity).toBe('error')
+    expect(a?.dismissible).toBe(false)
+    expect(a?.blocks).toEqual([{ type: 'video', href: 'qq-group:123456' }])
+
+    const b = parseAnnouncement({ id: 'y', severity: 'fatal', dismissible: 'no', blocks: [] })
+    expect(b?.severity).toBeUndefined()
+    expect(b?.dismissible).toBeUndefined()
+  })
 })

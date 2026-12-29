@@ -73,10 +73,10 @@ const badUntil: Record<SourceId, number> = { github: 0, proxy: 0, gitee: 0 }
 let probeAt = 0
 let probeOk: Record<SourceId, boolean> | null = null
 let probeInflight: Promise<void> | null = null
-let http: (url: string, timeoutMs: number) => Promise<string | null> = defaultHttpGet
+let http: (url: string, timeoutMs: number) => Promise<string | null> = requestTextOrNull
 
 /** 生产通道：requestUrl（移动端可用、免 CORS）。race 兜超时，迟到的结果弃用 */
-async function defaultHttpGet(url: string, timeoutMs: number): Promise<string | null> {
+export async function requestTextOrNull(url: string, timeoutMs: number): Promise<string | null> {
   let timer: number | null = null
   try {
     const timeout = new Promise<null>((resolve) => {
@@ -94,7 +94,6 @@ async function defaultHttpGet(url: string, timeoutMs: number): Promise<string | 
   }
 }
 
-/** 破缓存：三条源各自会缓存，参数换一个就是新地址 */
 /** 给 Promise 套一层超时（到点 reject Error('timeout')），超时后清掉定时器 */
 export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -111,6 +110,7 @@ export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
     )
   })
 }
+/** 破缓存：三条源各自会缓存，参数换一个就是新地址 */
 export function withBust(url: string): string {
   return `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`
 }
@@ -224,12 +224,12 @@ export function _resetRemoteSourceForTests(): void {
   probeAt = 0
   probeOk = null
   probeInflight = null
-  http = defaultHttpGet
+  http = requestTextOrNull
 }
 
 /** 换掉探活用的 HTTP 通道（传 null 恢复生产实现） */
 export function _setProbeHttpForTests(
   fn: ((url: string, timeoutMs: number) => Promise<string | null>) | null,
 ): void {
-  http = fn || defaultHttpGet
+  http = fn || requestTextOrNull
 }

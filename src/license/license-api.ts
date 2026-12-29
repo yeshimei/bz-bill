@@ -3,17 +3,17 @@
  *
  * 默认地址：https://baizai.xyz/lic（已备案的 baizai.xyz 同一张 HTTPS
  * 证书；nginx 把 /lic/v1/ 前缀反代到授权服务的 /v1/*）。
- * 实际地址每次请求时从 data/license-config 取——那边支持在线更换
+ * 实际地址每次请求时从 license/license-config 取——那边支持在线更换
  * （docs/license.json），没配置 / 拉不到时就是上面这个默认值。
  *
  * 边界：
- *   · 本地签名仍由 data/license 判定；这里把「谁在什么设备上激活/启动」
+ *   · 本地签名仍由 license/entitlement 判定；这里把「谁在什么设备上激活/启动」
  *     记到服务端，并把服务端策略与公告带回来。请求体里的 code 用于服务端
  *     验签（服务端只落 code_id，不保存码原文）。
- *   · 网络失败返回 offline / timeout，不抛异常；是否阻断由 plugin.ts 决定。
+ *   · 网络失败返回 offline / timeout，不抛异常；是否阻断由 main.ts 决定。
  *     服务端 5xx / 坏响应返回 server_error，其它非 2xx 返回 http_<状态码>。
  *   · 只传 installId / vaultId / 平台 / 版本 / 语言 / 时区与库显示名，
- *     不传库路径、笔记内容。vaultLabel 是库显示名，已写进 PRIVACY.md。
+ *     不传库路径、笔记内容。vaultLabel 是库显示名，已写进 README 的「网络与隐私」。
  * ============================================================ */
 
 import { Platform, apiVersion, requestUrl } from 'obsidian';
@@ -137,7 +137,8 @@ function text(v: unknown): string {
   return '';
 }
 
-function asPolicy(raw: unknown): LicensePolicy | undefined {
+/** 归一化服务端下发的策略（网络响应与本地缓存读法共用一套默认值）。 */
+export function normalizePolicy(raw: unknown): LicensePolicy | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const p = raw as Record<string, unknown>;
   return {
@@ -147,9 +148,26 @@ function asPolicy(raw: unknown): LicensePolicy | undefined {
     enforceRevocation: p.enforceRevocation !== false,
     announcementsEnabled: p.announcementsEnabled !== false,
     backfillEnabled: p.backfillEnabled !== false,
-    checkIntervalHours: Number(p.checkIntervalHours) || 6,
+    checkIntervalHours: Math.max(1, Number(p.checkIntervalHours) || 6),
     minPluginVersion: text(p.minPluginVersion),
   };
+}
+
+function asPolicy(raw: unknown): LicensePolicy | undefined {
+  return normalizePolicy(raw);
+}
+
+/** 公告动作地址：只收 https 与 QQ 群复制动作（与 changelog.safeLinkHref 同口径）。 */
+function safeActionUrl(raw: unknown): string {
+  const s = text(raw).trim();
+  if (!s || s.length > 500) return '';
+  if (/^qq-group:\d{0,12}$/.test(s)) return s;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:' ? u.toString() : '';
+  } catch {
+    return '';
+  }
 }
 
 function asNotice(raw: unknown): LicenseNotice | undefined {
@@ -166,7 +184,7 @@ function asNotice(raw: unknown): LicenseNotice | undefined {
     title: title.slice(0, 120),
     body: body.slice(0, 4000),
     actionLabel: text(n.actionLabel).slice(0, 60),
-    actionUrl: text(n.actionUrl).slice(0, 500),
+    actionUrl: safeActionUrl(n.actionUrl),
     dismissible: n.dismissible !== false,
     once: n.once !== false,
     priority: Number(n.priority) || 0,

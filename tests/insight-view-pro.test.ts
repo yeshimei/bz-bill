@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import './helpers/dom-setup';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async () => await import('./helpers/obsidian-ui-mock'));
 vi.mock('../src/license/entitlement', async (importOriginal) => {
@@ -104,7 +104,14 @@ async function settle(): Promise<void> {
 }
 
 beforeEach(() => {
+  /* 夹具固定在 2026-12，只冻结 Date（保留真定时器），免得随真实日历漂移 */
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-18T12:00:00+08:00'));
   document.body.innerHTML = '';
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('分析页 · 视频对齐后的高级版', () => {
