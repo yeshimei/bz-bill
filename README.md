@@ -56,20 +56,6 @@
   <img src="docs/images/chat-desktop-light.webp" alt="AI 对话页：复盘回答里的走势分析、月度净支出折线图与分类明细">
 </p>
 
-<p align="center"><b>删除都有二次确认，和整页同一套样式</b></p>
-
-<p align="center">
-  <img src="docs/images/confirm-desktop-light.webp" alt="删除账单的确认弹窗：红底删除按钮，取消在左">
-</p>
-
-<p align="center"><b>移动端 · 亮色与暗色</b></p>
-
-<p align="center">
-  <img src="docs/images/home-mobile-light.webp" width="288" alt="移动端首页，亮色">
-  &nbsp;&nbsp;
-  <img src="docs/images/home-mobile-dark.webp" width="288" alt="移动端首页，暗色">
-</p>
-
 ## 安装
 
 在社区市场安装：
