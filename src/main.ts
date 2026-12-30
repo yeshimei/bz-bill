@@ -45,6 +45,7 @@ import { safeBatchFilePath } from './core/store/batch-id'
 import { clearLedger, type ClearLedgerResult } from './core/store/clear-ledger'
 import { rawPruneCutoff } from './core/store/raw-prune'
 import type { CommitResult } from './core/pipeline/commit'
+import { resolvePendingTxn as resolvePendingTxnCore, type PendingAction } from './core/review/pending-actions'
 import type { Category, RawRecord, SourceId } from './core/model/types'
 import type { VisionImage } from './core/ai/index'
 import { createAiChatPort } from './platform/ai-service'
@@ -1460,16 +1461,47 @@ export default class BzBillPlugin extends Plugin {
    *
    * 手动录入不经过审核页——用户亲手敲的数字不需要再审一遍。
    * 但**重复判定照走**：同一笔重复记两次会被指纹拦住，实现见 core/manual/commit.ts。
+   *
+   * `open: false` 给外部联动入口（如 bz home 工作台的「记一笔」卡片）用：
+   * 写库、配退款、刷新视图照做，但不再把用户从当前界面弹去账单列表。
    */
-  async importManualEntry(input: ManualEntryInput): Promise<CommitResult> {
+  async importManualEntry(input: ManualEntryInput, opts: { open?: boolean } = {}): Promise<CommitResult> {
     const result = await importManualEntryCore(input, this.repo)
     if (result.added > 0) {
       await this.pairRefundsNow()
       await this.refreshViews()
       // 记完一笔就跳到账单列表：确认这笔真的写进去了，比停在弹窗上更有用
-      await this.openBills()
+      if (opts.open !== false) await this.openBills()
     }
     return result
+  }
+
+  /** 跨插件联动（bz home 工作台）：确认一笔待审核流水并直接入库 */
+  async confirmPending(txnId?: unknown): Promise<boolean> {
+    return this.resolvePendingTxn(txnId, 'confirm')
+  }
+
+  /** 跨插件联动（bz home 工作台）：忽略一笔待审核流水（留档到已忽略） */
+  async ignorePending(txnId?: unknown): Promise<boolean> {
+    return this.resolvePendingTxn(txnId, 'ignore')
+  }
+
+  private async resolvePendingTxn(txnId: unknown, action: PendingAction): Promise<boolean> {
+    const id = typeof txnId === 'string' ? txnId.trim() : ''
+    if (!id) return false
+    for (let index = 0; index < this.pendingImports.length; index += 1) {
+      const batch = this.pendingImports[index]
+      if (!batch || !batch.txns.some((txn) => txn.id === id)) continue
+      const res = await resolvePendingTxnCore(batch, id, action, this.repo)
+      if (!res.ok) return false
+      if (res.batch) this.pendingImports[index] = res.batch
+      else this.pendingImports.splice(index, 1)
+      await this.persistImport()
+      if (res.added > 0) await this.pairRefundsNow()
+      await this.refreshViews()
+      return true
+    }
+    return false
   }
 
   /**
