@@ -191,7 +191,7 @@ function pushQuark(product = 'reader') {
     return;
   }
   try {
-    execFileSync(process.execPath, [script, `--product=${product}`], { cwd: ROOT, stdio: 'inherit' });
+    execFileSync(process.execPath, [script, `--product=${product}`, `--version=${tag}`], { cwd: ROOT, stdio: 'inherit' });
   } catch {
     log(`夸克网盘没传成（不影响发版，可补跑：node D:/Obsidian/bz/scripts/push-quark.mjs --product=${product}`);
   }
@@ -208,5 +208,6 @@ if (CODE_ONLY) {
     log(`Release ${tag}：本次上传 ${sent} 个资产`);
     log(`https://gitee.com/${SLUG}/releases/tag/${tag}`);
   }
-  pushQuark('review');
+  /* 2026-12-30 修：原来写死 pushQuark('review')，会把 review 的包传一遍；改成传自己。 */
+  pushQuark('bill');
 }
