@@ -11,7 +11,7 @@ import { ItemView, type WorkspaceLeaf } from 'obsidian'
 
 import { t, type MsgKey } from '../i18n/strings'
 import type BzBillPlugin from '../main'
-import { BillsPane } from './bills-view'
+import { BillsPane, type BillsDeepLink } from './bills-view'
 import { ChatPane } from './chat-view'
 import { HomePane } from './home-view'
 import { InsightPane } from './insight-view'
@@ -134,11 +134,11 @@ export class ShellView extends ItemView implements ShellHost {
   }
 
   /** 外部（命令 / 侧边栏 / 其它界面）请求换页 */
-  go(pane: PaneId, opts: { refresh?: boolean } = {}): void {
+  go(pane: PaneId, opts: { refresh?: boolean; deepLink?: BillsDeepLink } = {}): void {
     void this.goAsync(pane, opts)
   }
 
-  private async goAsync(pane: PaneId, opts: { refresh?: boolean } = {}): Promise<void> {
+  private async goAsync(pane: PaneId, opts: { refresh?: boolean; deepLink?: BillsDeepLink } = {}): Promise<void> {
     const token = ++this.switchToken
     // 借 Reader 配置的话，切页前先把缓存对齐；TTL 内只是一次内存判断
     await this.plugin.refreshAiShare()
@@ -165,6 +165,7 @@ export class ShellView extends ItemView implements ShellHost {
       this.panes.set(pane, instance)
       this.dirty.delete(pane)
       await instance.onOpen()
+      if (opts.deepLink && instance instanceof BillsPane) await instance.applyDeepLink(opts.deepLink)
       this.updateBadge()
       return
     }
@@ -176,6 +177,7 @@ export class ShellView extends ItemView implements ShellHost {
       this.dirty.delete(pane)
       if (token !== this.switchToken) return
     }
+    if (opts.deepLink && instance instanceof BillsPane) await instance.applyDeepLink(opts.deepLink)
     this.updateBadge()
   }
 

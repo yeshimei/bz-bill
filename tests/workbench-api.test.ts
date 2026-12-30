@@ -16,4 +16,15 @@ describe('billApi 通用门面 · 接线', () => {
     expect(main).toContain("case 'call':");
     expect(main).toContain('manifest: (): string[] => [');
   });
+
+  it('布尔查询 aiConfigured 的 false 映射为成功；openBills 支持下钻条件', () => {
+    expect(main).toContain("return method === 'aiConfigured' ? { ok: true, data: value } : { ok: value, data: value }");
+    expect(main).toContain('openBills: (opts?: { categoryId?: string; merchant?: string; id?: string })');
+    expect(main).toContain('async openBills(opts: { categoryId?: string; merchant?: string; id?: string } = {})');
+    expect(main).toContain('deepLink');
+    const bills = readFileSync(new URL('../src/ui/bills-view.ts', import.meta.url), 'utf8');
+    expect(bills).toContain('async applyDeepLink(link: BillsDeepLink)');
+    const shell = readFileSync(new URL('../src/ui/shell-view.ts', import.meta.url), 'utf8');
+    expect(shell).toContain('instance instanceof BillsPane) await instance.applyDeepLink(opts.deepLink)');
+  });
 });

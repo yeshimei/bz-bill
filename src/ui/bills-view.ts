@@ -142,6 +142,12 @@ function dayTotalText(totals: Totals): string {
   return t('bills.dayIncome', { amount: formatCents(totals.incomeCents) })
 }
 
+export interface BillsDeepLink {
+  categoryId?: string
+  merchant?: string
+  id?: string
+}
+
 export class BillsPane extends Pane {
   /** 重绘/卸载前要注销的 document click 监听（弹层关闭器） */
   private clickAway: ClickAway | null = null
@@ -198,6 +204,38 @@ export class BillsPane extends Pane {
   }
 
   override async onOpen(): Promise<void> {
+    await this.render()
+  }
+
+  /** 工作台下钻：按分类 / 商户 / 单条流水定位到对应月份并筛选 */
+  async applyDeepLink(link: BillsDeepLink): Promise<void> {
+    if (!link || typeof link !== 'object') {
+      await this.render()
+      return
+    }
+    this.anchoredOnce = true
+    if (link.id) {
+      const entries = await this.plugin.repo.listEntries()
+      const hit = entries.find((e) => e.id === link.id)
+      if (hit) {
+        this.dim = 'month'
+        this.anchor = anchorOf(new Date(`${hit.date}T00:00:00`))
+        this.filter = 'all'
+        this.keyword = hit.merchant || ''
+      }
+    } else if (link.categoryId) {
+      this.dim = 'month'
+      this.anchor = anchorOf(new Date())
+      this.filter = 'all'
+      this.keyword = ''
+      this.categoryFilter = link.categoryId
+    } else if (link.merchant) {
+      this.dim = 'month'
+      this.anchor = anchorOf(new Date())
+      this.filter = 'all'
+      this.categoryFilter = null
+      this.keyword = link.merchant
+    }
     await this.render()
   }
 

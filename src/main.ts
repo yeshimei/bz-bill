@@ -267,7 +267,7 @@ export default class BzBillPlugin extends Plugin {
     openPane: (pane: PaneId, opts: { refresh?: boolean } = {}): Promise<void> => this.openPane(pane, opts),
     openHome: (): Promise<void> => this.openHome(),
     openReview: (): Promise<void> => this.openReview(),
-    openBills: (): Promise<void> => this.openBills(),
+    openBills: (opts?: { categoryId?: string; merchant?: string; id?: string }): Promise<void> => this.openBills(opts),
     openInsight: (): Promise<void> => this.openInsight(),
     openChat: (): Promise<void> => this.openChat(),
     openSettingsPane: (): Promise<void> => this.openSettingsPane(),
@@ -347,7 +347,10 @@ export default class BzBillPlugin extends Plugin {
           const r = value as { ok: boolean; message?: string; data?: unknown };
           return { ok: r.ok, ...(r.message ? { message: r.message } : {}), ...(r.data !== undefined ? { data: r.data } : {}) };
         }
-        if (typeof value === 'boolean') return { ok: value, data: value };
+        if (typeof value === 'boolean') {
+          // aiConfigured 的 false 是「未配置」这一查询结果，不是动作失败
+          return method === 'aiConfigured' ? { ok: true, data: value } : { ok: value, data: value };
+        }
         return value === undefined ? { ok: true } : { ok: true, data: value };
       } catch (e: unknown) {
         return { ok: false, message: e instanceof Error && e.message ? e.message : '操作失败' };
@@ -1773,7 +1776,7 @@ export default class BzBillPlugin extends Plugin {
    * 整个插件只有一个视图：以前 openBills 会新开一个标签页，现在只是把
    * 已经开着的外壳切到账单页；没开就先开外壳。
    */
-  async openPane(pane: PaneId, opts: { refresh?: boolean } = {}): Promise<void> {
+  async openPane(pane: PaneId, opts: { refresh?: boolean; deepLink?: { categoryId?: string; merchant?: string; id?: string } } = {}): Promise<void> {
     const existing = this.app.workspace.getLeavesOfType(SHELL_VIEW_TYPE)
     const first = existing[0]
     if (first) {
@@ -1797,8 +1800,9 @@ export default class BzBillPlugin extends Plugin {
     await this.openPane('review')
   }
 
-  async openBills(): Promise<void> {
-    await this.openPane('bills')
+  async openBills(opts: { categoryId?: string; merchant?: string; id?: string } = {}): Promise<void> {
+    const deepLink = opts && typeof opts === 'object' && (opts.categoryId || opts.merchant || opts.id) ? opts : undefined
+    await this.openPane('bills', deepLink ? { deepLink } : {})
   }
 
   async openInsight(): Promise<void> {
