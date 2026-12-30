@@ -46,7 +46,7 @@ import { clearLedger, type ClearLedgerResult } from './core/store/clear-ledger'
 import { rawPruneCutoff } from './core/store/raw-prune'
 import type { CommitResult } from './core/pipeline/commit'
 import { resolvePendingTxn as resolvePendingTxnCore, type PendingAction } from './core/review/pending-actions'
-import type { Category, RawRecord, SourceId } from './core/model/types'
+import type { Account, Budget, Category, Entry, EntryFilter, ImportBatch, RawRecord, Rule, SourceId, Txn } from './core/model/types'
 import type { VisionImage } from './core/ai/index'
 import { createAiChatPort } from './platform/ai-service'
 import { cachedReaderAi, ensureReaderAi } from './platform/reader-ai-share'
@@ -180,6 +180,193 @@ export default class BzBillPlugin extends Plugin {
     if (index >= 0) this.pendingImports[index] = value
     else this.pendingImports.push(value)
   }
+
+  /** 跨插件门面（bz home 等）：把账本读写、导入审核、界面入口、AI 与命令全部暴露出来。
+   *  新工作台组件可直接 `billApi.invoke(action, payload)` 或读静态数据，不必再改本插件。 */
+  readonly billApi = {
+    version: 1,
+    /** 本插件全部已注册命令 */
+    commands: (): Array<{ id: string; name: string }> => {
+      const reg = (this.app as unknown as { commands?: { listCommands?: () => Array<{ id: string; name: string }> } }).commands;
+      return (reg?.listCommands?.() ?? [])
+        .filter((c) => c.id.startsWith('bz-bill:'))
+        .map((c) => ({ id: c.id, name: c.name }));
+    },
+    /** 执行本插件命令；接受完整 id 或短 id */
+    command: (id: string): boolean => {
+      const raw = String(id ?? '').trim();
+      if (!raw) return false;
+      const full = raw.startsWith('bz-bill:') ? raw : `bz-bill:${raw}`;
+      const reg = (this.app as unknown as { commands?: { listCommands?: () => Array<{ id: string; name: string }>; executeCommandById?: (id: string) => unknown } }).commands;
+      if (!(reg?.listCommands?.() ?? []).some((c) => c.id === full)) return false;
+      reg?.executeCommandById?.(full);
+      return true;
+    },
+    /** 全量快照：账目 / 账户 / 分类 / 预算 / 规则 / 批次 / 变更 / 丢弃 / 待审核 */
+    snapshot: async () => ({
+      entries: await this.repo.listEntries(),
+      accounts: await this.repo.listAccounts(),
+      categories: await this.repo.listCategories(),
+      budgets: await this.repo.listBudgets(),
+      rules: await this.repo.listRules(),
+      batches: await this.repo.listBatches(),
+      changes: await this.repo.listChanges(),
+      dropped: await this.repo.listDropped(),
+      pending: this.pendingImports.map((p) => ({ ...p })),
+    }),
+    /** 账目读取与修改 */
+    listEntries: async (filter?: EntryFilter): Promise<Entry[]> => this.repo.listEntries(filter),
+    getEntry: async (id: string): Promise<Entry | null> => this.repo.getEntry(String(id ?? '')),
+    updateEntry: async (id: string, patch: Partial<Entry>): Promise<void> => this.repo.updateEntry(String(id ?? ''), patch),
+    updateEntries: async (patches: { id: string; patch: Partial<Entry> }[]): Promise<void> => this.repo.updateEntries(Array.isArray(patches) ? patches : []),
+    removeEntries: async (ids: string[]): Promise<void> => this.repo.removeEntries(Array.isArray(ids) ? ids : []),
+    /** 账户 / 分类 / 预算 / 规则 */
+    listAccounts: async (): Promise<Account[]> => this.repo.listAccounts(),
+    putAccount: async (account: Account): Promise<void> => this.repo.putAccount(account),
+    listCategories: async (): Promise<Category[]> => this.repo.listCategories(),
+    allCategories: (): Category[] => this.allCategories(),
+    categoryById: (id?: string): Category | undefined => this.categoryById(id),
+    putCategories: async (cats: Category[]): Promise<void> => this.repo.putCategories(Array.isArray(cats) ? cats : []),
+    deleteCategories: async (ids: string[]): Promise<void> => this.repo.deleteCategories(Array.isArray(ids) ? ids : []),
+    listBudgets: async (): Promise<Budget[]> => this.repo.listBudgets(),
+    putBudget: async (budget: Budget): Promise<void> => this.repo.putBudget(budget),
+    listRules: async (): Promise<Rule[]> => this.repo.listRules(),
+    putRule: async (rule: Rule): Promise<void> => this.repo.putRule(rule),
+    deleteRule: async (id: string): Promise<void> => this.repo.deleteRule(String(id ?? '')),
+    /** 批次 / 原始记录 / 待审 / 变更 */
+    listBatches: async (): Promise<ImportBatch[]> => this.repo.listBatches(),
+    listTxns: async (batchId: string): Promise<Txn[]> => this.repo.listTxns(String(batchId ?? '')),
+    getRawRecords: async (batchId: string): Promise<RawRecord[]> => this.repo.getRawRecords(String(batchId ?? '')),
+    listDropped: async (batchId?: string): Promise<unknown[]> => this.repo.listDropped(batchId),
+    listChanges: async (): Promise<unknown[]> => this.repo.listChanges(),
+    getSettings: () => ({ ...this.settings }),
+    /** 录入 / 导入 / 审核 */
+    importManualEntry: (input: ManualEntryInput, opts: { open?: boolean } = {}): Promise<CommitResult> => this.importManualEntry(input, opts),
+    confirmPending: (txnId?: unknown): Promise<boolean> => this.confirmPending(txnId),
+    ignorePending: (txnId?: unknown): Promise<boolean> => this.ignorePending(txnId),
+    importFromBytes: (fileName: string, bytes: Uint8Array) => this.importFromBytes(fileName, bytes),
+    importFiles: (files: Array<{ name: string; bytes: Uint8Array }>, choices?: Map<string, ImportChoice>) => this.importFiles(files, choices),
+    persistImport: (): Promise<boolean> => this.persistImport(),
+    restoreImports: () => this.restoreImports(),
+    restoreImport: () => this.restoreImport(),
+    removePendingImport: (batchId: string): Promise<void> => this.removePendingImport(batchId),
+    pairRefundsNow: (): Promise<number> => this.pairRefundsNow(),
+    pruneRawRecords: (): Promise<void> => this.pruneRawRecords(),
+    /** 备份 / 恢复 / 数据目录 */
+    backupNow: () => this.backupNow(),
+    restoreBackup: (zipBytes: Uint8Array) => this.restoreBackup(zipBytes),
+    clearAllData: () => this.clearAllData(),
+    storeDir: (): string => this.storeDir(),
+    inboxDir: (): string => this.inboxDir(),
+    attachmentDir: (): string => this.attachmentDir(),
+    changeDataRoot: (raw: string) => this.changeDataRoot(raw),
+    loadSettings: (): Promise<void> => this.loadSettings(),
+    saveSettings: (): Promise<void> => this.saveSettings(),
+    scanInboxNow: (): Promise<number> => this.scanInboxNow(),
+    /** 界面入口 */
+    openPane: (pane: PaneId, opts: { refresh?: boolean } = {}): Promise<void> => this.openPane(pane, opts),
+    openHome: (): Promise<void> => this.openHome(),
+    openReview: (): Promise<void> => this.openReview(),
+    openBills: (): Promise<void> => this.openBills(),
+    openInsight: (): Promise<void> => this.openInsight(),
+    openChat: (): Promise<void> => this.openChat(),
+    openSettingsPane: (): Promise<void> => this.openSettingsPane(),
+    openQuickEntry: (): void => this.openQuickEntry(),
+    openEntryModal: (tab: EntryTab): void => this.openEntryModal(tab),
+    pickFile: (): void => this.pickFile(),
+    refreshViews: (): Promise<void> => this.refreshViews(),
+    markPaneDirty: (pane: PaneId): void => this.markPaneDirty(pane),
+    /** AI */
+    aiConfigured: (): boolean => this.aiConfigured(),
+    aiModelLabel: (): string => this.aiModelLabel(),
+    aiModelName: (): Promise<string> => this.aiModelName(),
+    loadAiCache: () => this.loadAiCache(),
+    clearAiCache: (): Promise<boolean> => this.clearAiCache(),
+    runAiClassify: (onProgress?: (done: number, total: number) => void, scope: 'unknown' | 'all' = 'unknown', target?: ImportResult) =>
+      this.runAiClassify(onProgress, scope, target),
+    askLedgerAi: (question: string, history: LedgerTurn[] = [], onDelta?: (delta: string) => void, signal?: AbortSignal, options: { recap?: boolean } = {}) =>
+      this.askLedgerAi(question, history, onDelta, signal, options),
+    loadChatSessions: () => this.loadChatSessions(),
+    saveChatSessions: (sessions: ChatSession[]): Promise<void> => this.saveChatSessions(sessions),
+    /** 通用动作入口：按 action 调本门面任意方法；参数用 payload.args 或常用命名参数 */
+    invoke: async (action: string, payload: Record<string, unknown> = {}) => {
+      const p = payload && typeof payload === 'object' ? payload : {};
+      const key = String(action ?? '').trim().replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase());
+      const api = this.billApi as unknown as Record<string, unknown>;
+      const text = (v: unknown): string => typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
+      let args: unknown[];
+      switch (key) {
+        case 'command': args = [text(p.id)]; break;
+        case 'listEntries': args = [p.filter ?? (Object.keys(p).length ? p : undefined)]; break;
+        case 'getEntry':
+        case 'deleteRule': args = [text(p.id)]; break;
+        case 'updateEntry': args = [text(p.id), p.patch ?? {}]; break;
+        case 'updateEntries': args = [Array.isArray(p.patches) ? p.patches : []]; break;
+        case 'removeEntries':
+        case 'deleteCategories': args = [Array.isArray(p.ids) ? p.ids : []]; break;
+        case 'putAccount': args = [p.account ?? p]; break;
+        case 'putCategories': args = [Array.isArray(p.categories ?? p.cats) ? (p.categories ?? p.cats) : []]; break;
+        case 'putBudget': args = [p.budget ?? p]; break;
+        case 'putRule': args = [p.rule ?? p]; break;
+        case 'listTxns':
+        case 'getRawRecords':
+        case 'removePendingImport': args = [text(p.batchId)]; break;
+        case 'listDropped': args = [p.batchId]; break;
+        case 'importManualEntry': args = [p.input ?? p, p.opts ?? {}]; break;
+        case 'confirmPending':
+        case 'ignorePending': args = [p.id ?? p.txnId]; break;
+        case 'importFromBytes': args = [text(p.name ?? p.fileName), p.bytes]; break;
+        case 'importFiles': args = [Array.isArray(p.files) ? p.files : [], p.choices instanceof Map ? p.choices : undefined]; break;
+        case 'restoreBackup': args = [p.bytes ?? p.zipBytes]; break;
+        case 'changeDataRoot': args = [text(p.path ?? p.dir)]; break;
+        case 'openPane': args = [p.pane, p.opts ?? {}]; break;
+        case 'openEntryModal': args = [p.tab]; break;
+        case 'markPaneDirty': args = [p.pane]; break;
+        case 'saveChatSessions': args = [Array.isArray(p.sessions) ? p.sessions : []]; break;
+        case 'call': {
+          const method = text(p.method).trim();
+          if (!method || typeof api[method] !== 'function' || method === 'invoke') {
+            return { ok: false, message: `不支持的动作：${action}` };
+          }
+          args = Array.isArray(p.args) ? p.args : [];
+          break;
+        }
+        default:
+          if (Array.isArray(p.args)) args = p.args;
+          else if ('arg' in p) args = [p.arg];
+          else args = Object.keys(p).length ? [p] : [];
+      }
+      const method = key === 'call' ? text(p.method).trim() : key;
+      const fn = api[method];
+      if (!fn || typeof fn !== 'function' || method === 'invoke') {
+        return { ok: false, message: `不支持的动作：${action}` };
+      }
+      try {
+        const value = await (fn as (...a: unknown[]) => unknown).apply(this.billApi, args);
+        if (value && typeof value === 'object' && typeof (value as { ok?: unknown }).ok === 'boolean') {
+          const r = value as { ok: boolean; message?: string; data?: unknown };
+          return { ok: r.ok, ...(r.message ? { message: r.message } : {}), ...(r.data !== undefined ? { data: r.data } : {}) };
+        }
+        if (typeof value === 'boolean') return { ok: value, data: value };
+        return value === undefined ? { ok: true } : { ok: true, data: value };
+      } catch (e: unknown) {
+        return { ok: false, message: e instanceof Error && e.message ? e.message : '操作失败' };
+      }
+    },
+    /** 动作清单：给新工作台组件做能力发现 */
+    manifest: (): string[] => [
+      'commands', 'command', 'snapshot', 'listEntries', 'getEntry', 'updateEntry', 'updateEntries', 'removeEntries',
+      'listAccounts', 'putAccount', 'listCategories', 'allCategories', 'categoryById', 'putCategories', 'deleteCategories',
+      'listBudgets', 'putBudget', 'listRules', 'putRule', 'deleteRule', 'listBatches', 'listTxns', 'getRawRecords',
+      'listDropped', 'listChanges', 'getSettings', 'importManualEntry', 'confirmPending', 'ignorePending', 'importFromBytes',
+      'importFiles', 'persistImport', 'restoreImports', 'restoreImport', 'removePendingImport', 'pairRefundsNow',
+      'pruneRawRecords', 'backupNow', 'restoreBackup', 'clearAllData', 'storeDir', 'inboxDir', 'attachmentDir',
+      'changeDataRoot', 'loadSettings', 'saveSettings', 'scanInboxNow', 'openPane', 'openHome', 'openReview', 'openBills',
+      'openInsight', 'openChat', 'openSettingsPane', 'openQuickEntry', 'openEntryModal', 'pickFile', 'refreshViews',
+      'markPaneDirty', 'aiConfigured', 'aiModelLabel', 'aiModelName', 'loadAiCache', 'clearAiCache', 'runAiClassify',
+      'askLedgerAi', 'loadChatSessions', 'saveChatSessions', 'call',
+    ],
+  };
 
   /** AI 分类进行中：挡住连点重复发请求 */
   private aiRunning = false

@@ -4,7 +4,7 @@
  * 与审核页批量提交共用 commitDecisions 和 buildDroppedRecords，
  * 处理完把这一笔从待审批次里摘掉；批次空了就返回 null 交给调用方移除。
  */
-import type { Decision, Repo, Txn } from '../model/types'
+import type { Decision, Repo } from '../model/types'
 import type { ImportResult } from '../pipeline/import'
 import { commitDecisions } from '../pipeline/commit'
 import { buildDroppedRecords } from './dropped'
