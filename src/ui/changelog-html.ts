@@ -202,6 +202,7 @@ const STAT_SHIELD =
 
 export interface ToolbarData {
   reward: number
+  pro: number
   patrons: number
 }
 
@@ -216,7 +217,7 @@ export function toolbarHtml(data: ToolbarData): string {
     '<div class="bzs-chgn-topbar"><div class="bzs-chgn-toolbar">' +
     '<div class="bzs-chgn-mini" data-stats>' +
     stat('reward', 'reward', STAT_HEART, data.reward, t('chgn.stat.reward')) +
-    stat('sponsor', 'pro', STAT_STAR, data.patrons, t('chgn.stat.pro')) +
+    stat('', 'pro', STAT_STAR, data.pro, t('chgn.stat.pro')) +
     stat('sponsor', 'patrons', STAT_SHIELD, data.patrons, t('chgn.stat.patrons')) +
     '</div>' +
     '</div></div>'

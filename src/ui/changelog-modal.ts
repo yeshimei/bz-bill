@@ -42,6 +42,14 @@ import { SupportModal } from './support-modal'
 import { replaceHtml, setHtml } from './dom'
 import { hideNativeClose } from './native-close'
 
+const CLOSE_SVG =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+const CLOCK_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" ' +
+  'stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>' +
+  '<path d="M12 7v5l3 2"/></svg>'
+
 export class ChangelogModal extends Modal {
   private readonly focusVersion: string | null
   private off: () => void = () => undefined
@@ -84,9 +92,12 @@ export class ChangelogModal extends Modal {
       '</div>' +
       '</main>' +
       `<footer class="bz-chgn-ft"><span class="bz-chgn-grow"></span>${footerLinksHtml(data.patrons)}</footer>` +
+      `<button class="bz-chgn-close" type="button" data-chgn-close aria-label="${t('changelog.close')}">${CLOSE_SVG}</button>` +
       '</div>' +
       '<div class="bz-chgn-m bzs-chgn-m">' +
-      `<div class="bz-chgn-mbar"><div class="bz-chgn-mtitle">${t('changelog.title')}</div></div>` +
+      `<div class="bz-chgn-mbar"><div class="bz-chgn-mtitle">${CLOCK_SVG}${t('changelog.title')}</div>` +
+      `<button class="bz-chgn-close" type="button" data-chgn-close aria-label="${t('changelog.close')}">${CLOSE_SVG}</button>` +
+      '</div>' +
       /* 手机版保留统计条；路线图 / 功能建议 / 问题反馈入口已移除 */
       `<div class="bzs-chgn-mtop">${toolbarHtml(data)}</div>` +
       '<div class="bz-chgn-mpage"></div>' +
@@ -97,6 +108,10 @@ export class ChangelogModal extends Modal {
     this.contentEl.appendChild(this.shell)
     this.shell.addEventListener('click', (event) => {
       const target = event.target as HTMLElement | null
+      if (target?.closest('[data-chgn-close]')) {
+        this.close()
+        return
+      }
       const railButton = target?.closest<HTMLElement>('.bz-chgn-v')
       if (railButton !== null && railButton !== undefined) {
         this.active = Number(railButton.dataset.i ?? 0)
@@ -139,7 +154,8 @@ export class ChangelogModal extends Modal {
     const doc = currentRoadmapDoc()
     const stats = sharedStats(doc)
     return {
-      reward: stats?.reward ?? 0,
+      reward: stats?.reward ?? 7,
+      pro: stats?.pro ?? 151,
       patrons: stats?.patrons ?? currentPatrons().length,
     }
   }

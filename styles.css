@@ -8619,6 +8619,35 @@ button.bz-year-month-enter {
 
 
 
+/* 关闭钮：桌面靠右上 / 手机在顶栏右侧 */
+.bz-chgn .bz-chgn-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--sp-ink-3);
+  cursor: pointer;
+  transition: background .14s ease, color .14s ease;
+}
+@media (hover: hover) {
+  .bz-chgn .bz-chgn-close:hover { background: color-mix(in srgb, var(--sp-ink) 6%, transparent); color: var(--sp-ink); }
+}
+body.is-mobile .bz-chgn-m .bz-chgn-close {
+  position: static;
+  margin-left: auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
 /* 正文：滚动条藏掉，上下渐隐负责「还有内容」的提示 */
 .bz-chgn-wrap {
   flex: 1;
@@ -8710,7 +8739,7 @@ button.bz-year-month-enter {
 /* 域名左对齐成一窄列，描述从同一条竖线起 */
 .bz-chgn-row {
   display: grid;
-  grid-template-columns: 74px 1fr;
+  grid-template-columns: 76px 1fr;
   gap: 16px;
   align-items: start;
   margin: 0 -8px;
@@ -8731,9 +8760,10 @@ button.bz-year-month-enter {
   line-height: 1.68;
   letter-spacing: .02em;
   color: var(--sp-ink-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: break-word;
 }
 
 
@@ -8745,9 +8775,8 @@ button.bz-year-month-enter {
 .bz-chgn-t { font-size: 13.5px; line-height: 1.68; color: var(--sp-ink); }
 
 
-/* 英文界面的域名更长（Deduplication / Three-way review）：74px 会截成省略号。
-   只放宽英文，中文列宽保持 Reader 的 74px。 */
-.bz-log-shell[data-locale="en"] .bz-chgn-row { grid-template-columns: 104px 1fr; }
+/* 英文界面的域名同样允许折行，完整显示 */
+.bz-log-shell[data-locale="en"] .bz-chgn-row { grid-template-columns: 76px 1fr; }
 
 
 .bz-chgn-empty { padding: 30px 0; font-size: 12.5px; color: var(--sp-ink-3); }
@@ -8890,34 +8919,24 @@ body.is-mobile .bz-chgn-mcnt {
 }
 body.is-mobile .bz-chgn-mit {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 0;
-  border-bottom: 0;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--sp-line-soft);
 }
 body.is-mobile .bz-chgn-mit:last-child { border-bottom: 0; }
-/* 手机上域名不再占左侧一窄列，改为条目上方一行，正文用满整行 */
 body.is-mobile .bz-chgn-mdom {
   flex: none;
-  width: auto;
-  padding-top: 0;
+  width: 86px;
+  padding-top: 1px;
   font-size: 13px;
   line-height: 1.5;
   color: var(--sp-ink-2);
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
+  word-break: break-word;
 }
 body.is-mobile .bz-chgn-mtxt { flex: 1; min-width: 0; font-size: 14px; line-height: 1.65; color: var(--sp-ink); }
-/* 英文域名一整词更长（Deduplication / Three-way review）：70px 窄列放不下。
-   英文改成域名一行、正文一行，中文保持原来的左右两列。 */
-body.is-mobile .bz-log-shell[data-locale="en"] .bz-chgn-mit { flex-direction: column; gap: 2px; }
-body.is-mobile .bz-log-shell[data-locale="en"] .bz-chgn-mdom {
-  width: auto;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-}
 /* 入口图标：改成抽屉最底部固定一行占位（flex 固定行），不再绝对定位压在正文上——
    以前浮条盖住正文最后几行。底距只补系统手势安全区：只算 14px 时整条压在
    Android 手势导航 / iOS home indicator 上会被系统先吃掉（2026-11-02 真机）。 */
@@ -11678,6 +11697,37 @@ body.is-mobile .bz-chgn-mtools .bz-chg-link.donate .bz-chg-count {
   text-overflow: ellipsis;
 }
 
+.bz-announce-x {
+  display: none;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: -4px -6px 0 0;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  color: var(--bz-ink-2);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bz-announce-x:hover { color: var(--bz-ink); }
+
+.bz-announce-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .bz-announce-scroll {
   min-height: 0;
   overflow-y: auto;
@@ -11750,7 +11800,8 @@ button.bz-announce-video-card {
   background: color-mix(in srgb, var(--bz-accent) 8%, var(--bz-surface-soft));
 }
 
-.bz-announce-link-text {
+.bz-announce-link-text,
+.bz-announce-video-text {
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -11781,7 +11832,7 @@ button.bz-announce-video-card {
   justify-content: flex-end;
   gap: 16px;
   padding: 12px 30px 16px;
-  background: color-mix(in srgb, var(--bz-accent) 4%, var(--bz-paper));
+  background: transparent;
 }
 
 /* 弹窗带 .bz-sp-skin，皮肤层会把非 primary 的 .bz-btn 底色压成 --sp-bg；
@@ -11816,6 +11867,14 @@ body.is-mobile .modal.bz-announce-modal {
 
 body.is-mobile .bz-announce-head {
   padding: 17px 20px 0;
+}
+
+body.is-mobile .bz-announce-x {
+  display: flex;
+}
+
+body.is-mobile .bz-announce-title {
+  font-size: 28px;
 }
 
 body.is-mobile .bz-announce-scroll {

@@ -81,13 +81,20 @@ describe('AnnouncementModal 公告', () => {
     expect(figure.style.display).toBe('none');
   });
 
-  it('右上角不再有关闭钮，底部按钮能关，关闭后内容清空', () => {
+  it('右上角关闭钮只在手机端显示（桌面由 CSS 隐藏），底部按钮能关，关闭后内容清空', () => {
     const modal = new AnnouncementModal({} as never, announcement);
     modal.open();
-    expect(modal.contentEl.querySelector('.bz-announce-x')).toBeNull();
-
-    modal.contentEl.querySelector<HTMLButtonElement>('.bz-announce-foot .bz-btn')!.click();
+    // 2026-12-31 六插件统一：DOM 里保留关闭钮，桌面隐藏、手机 bottom sheet 显示
+    const x = modal.contentEl.querySelector<HTMLButtonElement>('.bz-announce-x');
+    expect(x).not.toBeNull();
+    expect(x!.textContent).toContain('×');
+    x!.click();
     expect(modal.contentEl.childElementCount).toBe(0);
+
+    const modal2 = new AnnouncementModal({} as never, announcement);
+    modal2.open();
+    modal2.contentEl.querySelector<HTMLButtonElement>('.bz-announce-foot .bz-btn')!.click();
+    expect(modal2.contentEl.childElementCount).toBe(0);
   });
 
   it('缺标题摘要时用通用标题，也不画空摘要', () => {
