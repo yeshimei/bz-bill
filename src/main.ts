@@ -66,7 +66,7 @@ import { AttachmentStore } from './platform/obsidian-attachments'
 import { AuxCleaner, removeAuxFile } from './platform/aux-cleanup'
 import { BackupStore } from './platform/obsidian-backup'
 import type { BackupResult, RestoreResult } from './platform/obsidian-backup'
-import { hostLanguageCode, initLocale } from './i18n/index'
+import { hostLanguageCode, initLocale, localeTag } from './i18n/index'
 import { categoryDisplayName } from './i18n/labels'
 import { t } from './i18n/strings'
 import {
@@ -77,6 +77,7 @@ import {
   confirmLicenseActiveByServer,
   currentLicenseCode,
   getLicenseState,
+  isPaid,
   refreshLicense,
   setEntitlementVersions,
   setLicenseBackend,
@@ -113,7 +114,8 @@ import {
 import { ensureLatestVersion, hasUpdate } from './license/plugin-update'
 import { probeSources } from './license/remote-source'
 import { createRevokedHttp } from './platform/license-http'
-import { refreshChangelog, currentAnnouncement, type Announcement, type AnnouncementBlock } from './data/changelog'
+import { refreshChangelog, currentAnnouncement, resolveAnnouncement, type Announcement, type AnnouncementActionKind, type AnnouncementBlock, type AnnouncementTier } from './data/changelog'
+import { hasAnnouncementBeenSeen, markAnnouncementSeen } from './data/announcement-seen'
 import { refreshPatrons } from './data/patrons'
 import { EntryModal } from './ui/entry-modal'
 import { quickEntryTab, type EntryTab } from './ui/entry-gate'
@@ -654,6 +656,8 @@ export default class BzBillPlugin extends Plugin {
   private licenseNoticeBusy = false
   /** 插件卸载后停止一切在线回报 */
   private licenseClosed = false
+  /** 同一会话公告只查一次（spec 2.4：不在 onload / 定时器里弹） */
+  private announcementCheckedThisSession = false
 
   /** 在线授权：设备安装标识（首次生成后落盘，服务端按它认设备名额） */
   private ensureLicenseInstallId(): string {
@@ -1175,27 +1179,60 @@ export default class BzBillPlugin extends Plugin {
   }
 
   /**
-   * 公告：与更新日志同一份在线数据，按 id 只弹一次；过截止日不弹。
-   * 同一次打开面板已经弹了更新日志时先不叠窗，等下次开面板再弹。
+   * 公告：与更新日志同一份在线数据。时间窗 / 插件 / 档位 / 语言由 resolveAnnouncement
+   * 过滤；已读走六插件共用文件，本插件自己的 announcementSeenId 照旧兜底。
    */
   async maybeShowAnnouncement(): Promise<void> {
-    const announcement = currentAnnouncement()
-    if (!announcement) return
-    if (announcement.id === this.settings.announcementSeenId) return
-    const prevSeen = this.settings.announcementSeenId
-    this.settings.announcementSeenId = announcement.id
+    if (this.announcementCheckedThisSession) return
+    this.announcementCheckedThisSession = true
+
+    const parsed = currentAnnouncement()
+    if (!parsed) return
+
+    const adapter = this.app.vault.adapter
+    const configDir = this.app.vault.configDir
+    if (await hasAnnouncementBeenSeen(adapter, configDir, parsed.id, this.settings.announcementSeenId)) return
+
+    const resolved = resolveAnnouncement(parsed, {
+      now: new Date(),
+      plugin: 'bz-bill',
+      tier: this.currentAnnouncementTier(),
+      locale: localeTag(),
+    })
+    if (!resolved) return
+
+    await markAnnouncementSeen(adapter, configDir, parsed.id)
+    this.settings.announcementSeenId = parsed.id
     try {
       await this.saveSettings()
     } catch {
-      this.settings.announcementSeenId = prevSeen
-      return
+      /* 兜底已读写失败不拦弹窗 */
     }
-    new AnnouncementModal(this.app, announcement).open()
+    new AnnouncementModal(this.app, parsed, {
+      resolved,
+      handlers: { onAction: (action) => this.runAnnouncementAction(action) },
+    }).open()
   }
 
-  /** 外壳打开时调：先把在线数据对齐，再决定弹不弹公告 */
+  /** 公告档位判定（spec 第 3 节 bz-bill 一行）：isPaid() 且码内 patron===true 为 sponsor，
+   *  其余付费为 pro；未解锁 / 拿不到授权一律 basic。 */
+  private currentAnnouncementTier(): AnnouncementTier {
+    if (!isPaid()) return 'basic'
+    return getLicenseState().payload?.patron === true ? 'sponsor' : 'pro'
+  }
+
+  /** 站内动作块：settings 打开本插件设置页；changelog 打开更新日志弹窗，点击后关闭公告 */
+  private runAnnouncementAction(action: AnnouncementActionKind): void {
+    if (action === 'settings') {
+      void this.openSettingsPane()
+    } else if (action === 'changelog') {
+      new ChangelogModal(this.app, {}).open()
+    }
+  }
+
+  /** 外壳打开时调：先把在线数据对齐，再决定弹不弹公告（同一会话只查一次） */
   showAnnouncementWhenReady(): void {
-    void refreshChangelog().then(() => this.maybeShowAnnouncement())
+    void refreshChangelog().then(() => void this.maybeShowAnnouncement())
   }
 
   override onunload(): void {

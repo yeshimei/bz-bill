@@ -142,4 +142,50 @@ describe('AnnouncementModal 公告', () => {
     expect(modal.modalEl.classList.contains('bz-announce-locked')).toBe(false)
     expect(modal.contentEl.querySelector('.bz-announce-foot')).toBeTruthy()
   })
+
+  it('action 块渲染按钮，点击触发站内动作并关闭公告', () => {
+    const onAction = vi.fn()
+    const modal = new AnnouncementModal(
+      {} as never,
+      {
+        id: 'a6',
+        blocks: [
+          { type: 'action', action: 'changelog', text: { zh: '看更新', en: 'View changelog' } },
+        ],
+      },
+      { handlers: { onAction } },
+    )
+    modal.open()
+
+    const btn = modal.contentEl.querySelector<HTMLButtonElement>('.bz-announce-action')!
+    expect(btn).toBeTruthy()
+    expect(btn.textContent).toBe('看更新')
+    btn.click()
+    expect(onAction).toHaveBeenCalledWith('changelog')
+    expect(modal.contentEl.childElementCount).toBe(0)
+  })
+
+  it('传入 resolved 结果时按已选文的扁平块渲染', () => {
+    const modal = new AnnouncementModal(
+      {} as never,
+      { id: 'a7', blocks: [] },
+      {
+        resolved: {
+          id: 'a7',
+          lang: 'en',
+          title: 'Resolved title',
+          summary: 'Resolved summary',
+          blocks: [
+            { type: 'text', text: 'Resolved body' },
+            { type: 'action', action: 'settings', text: 'Open settings' },
+          ],
+        },
+      },
+    )
+    modal.open()
+    expect(modal.contentEl.querySelector('.bz-announce-title')?.textContent).toBe('Resolved title')
+    expect(modal.contentEl.querySelector('.bz-announce-summary')?.textContent).toBe('Resolved summary')
+    expect(modal.contentEl.querySelector('.bz-announce-text')?.textContent).toBe('Resolved body')
+    expect(modal.contentEl.querySelector('.bz-announce-action')?.textContent).toBe('Open settings')
+  })
 })

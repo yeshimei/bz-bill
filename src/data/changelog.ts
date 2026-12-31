@@ -52,19 +52,49 @@ export interface ChangelogRelease {
   fixed?: ChangelogEntry[]
 }
 
-/** 公告里的一块内容：文字 / 图片 / 带链接的文字 / 视频 */
+/** 公告档位 / 语言 / 站内动作白名单（spec 第 1 节） */
+export type AnnouncementTier = 'basic' | 'pro' | 'sponsor'
+export type AnnouncementLang = 'zh' | 'non-zh'
+export type AnnouncementActionKind = 'settings' | 'changelog'
+
+/** 公告里的一块内容：文字 / 图片 / 带链接的文字 / 视频 / 站内动作 */
 export type AnnouncementBlock =
   | { type: 'text'; text: L10nText }
   | { type: 'image'; src: string }
   | { type: 'link'; text: L10nText; href: string }
   | { type: 'video'; href: string }
+  | { type: 'action'; action: AnnouncementActionKind; text: L10nText }
+
+/** resolveAnnouncement 输出里已选文、拍平后的块（spec 8.1） */
+export type ResolvedAnnouncementBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; src: string }
+  | { type: 'link'; text: string; href: string }
+  | { type: 'video'; href: string }
+  | { type: 'action'; action: AnnouncementActionKind; text: string }
+
+/** resolveAnnouncement 的展示结果；null = 当前条件下不展示 */
+export interface ResolvedAnnouncement {
+  id: string
+  lang: 'zh' | 'en'
+  title: string | null
+  summary: string | null
+  blocks: ResolvedAnnouncementBlock[]
+}
 
 /** 一条公告；`until` 那天过后不再显示，按 id 只弹一次 */
 export interface Announcement {
   id: string
+  /** 定向起始日 YYYY-MM-DD（北京时间当天 00:00 起） */
+  from?: string
+  /** 定向截止日 YYYY-MM-DD（北京时间当天 23:59:59.999 止） */
   until?: string
   /** 定向插件 id；缺省/空 = 全部插件都显示 */
   plugins?: string[]
+  /** 定向档位；缺省/空 = 全部档位都显示 */
+  tiers?: AnnouncementTier[]
+  /** 定向界面语言；缺省/空 = 全部语言都显示 */
+  langs?: AnnouncementLang[]
   /** 大标题；缺省时用通用「公告」 */
   title?: L10nText
   /** 标题下的一句摘要 */
@@ -230,11 +260,55 @@ export function parseBillChangelog(raw: unknown): ChangelogRelease[] | null {
 
 /* ── 群号与公告（同一份在线数据的附加字段）────────────────── */
 
-/** 媒体 / 跳转地址只收 https；长度封顶，防远端塞超长串 */
-function safeHttpUrl(raw: unknown): string | null {
+/** 公告文案 / URL 的长度封顶（spec 8.2.1） */
+const ANNOUNCE_MAX_TEXT = 2000
+const ANNOUNCE_MAX_URL = 2048
+const ANNOUNCE_MAX_BLOCKS = 8
+
+/** 公告定向插件白名单（spec 第 1 节） */
+const ANNOUNCE_PLUGINS = new Set<string>([
+  'bz',
+  'bz-reader',
+  'bz-review',
+  'bz-bill',
+  'bz-home',
+  'bz-sync',
+])
+const ANNOUNCE_TIERS = new Set<AnnouncementTier>(['basic', 'pro', 'sponsor'])
+const ANNOUNCE_LANGS = new Set<AnnouncementLang>(['zh', 'non-zh'])
+const ANNOUNCE_ACTIONS = new Set(['settings', 'changelog'])
+
+/** 算 zh 的界面语言码（spec 8.2.9）：其余 zh-TW / zh-HK / en / ja / 空串一律算 non-zh */
+const ZH_LOCALES = new Set(['zh', 'zh-cn', 'zh-hans', 'zh-hans-cn', 'zh-sg', 'zh-hans-sg'])
+
+/** 公告专用文本清洗：控制字符换空格、连续空白压成一个、首尾 trim；截 2000 字 */
+function announceText(raw: unknown, max = ANNOUNCE_MAX_TEXT): string {
+  if (typeof raw !== 'string') return ''
+  return raw
+    .replace(CONTROL_CHARS_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max)
+}
+
+/** 公告专用 L10n（与更新日志用的 `l10n()` 分开，不动后者）。
+ *  `requiredZh`：text/link/action 块要求 zh 非空；title/summary 两侧至少一侧有内容。 */
+function announceL10n(raw: unknown, opts: { requiredZh: boolean }): L10nText | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const o = raw as Record<string, unknown>
+  const zh = announceText(o.zh)
+  const en = announceText(o.en)
+  if (opts.requiredZh) {
+    return zh ? { zh, en } : null
+  }
+  return zh || en ? { zh, en } : null
+}
+
+/** https 地址：`new URL(s).protocol === 'https:'`，返回规范化串；先截 2048 字再校验 */
+function announceHttps(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
-  const s = raw.trim()
-  if (!s || s.length > 2048) return null
+  const s = raw.trim().slice(0, ANNOUNCE_MAX_URL)
+  if (!s) return null
   try {
     const u = new URL(s)
     return u.protocol === 'https:' ? u.toString() : null
@@ -243,13 +317,190 @@ function safeHttpUrl(raw: unknown): string | null {
   }
 }
 
-/** 动作链接：https 或 QQ 群复制动作 qq-group:（群号可选）；链接与视频卡片同一口径 */
-function safeLinkHref(raw: unknown): string | null {
-  if (typeof raw === 'string') {
-    const s = raw.trim()
-    if (/^qq-group:\d{0,12}$/.test(s)) return s
+/** QQ 群复制动作：`qq-group:<5~12 位数字>`，trim 后原样保留 */
+function announceQqGroup(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const s = raw.trim()
+  return /^qq-group:\d{5,12}$/.test(s) ? s : null
+}
+
+/** YYYY-MM-DD 且是真实日历日；坏日期（2027-02-30 / 2027-13-01）返回 null */
+function announceDate(raw: unknown): { y: number; m: number; d: number } | null {
+  if (typeof raw !== 'string') return null
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw)
+  if (!m) return null
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  if (!Number.isFinite(y) || mo < 1 || mo > 12 || d < 1 || d > 31) return null
+  const dt = new Date(Date.UTC(y, mo - 1, d))
+  if (
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== mo - 1 ||
+    dt.getUTCDate() !== d
+  ) {
+    return null
   }
-  return safeHttpUrl(raw)
+  return { y, m: mo, d }
+}
+
+/** 枚举字段：只留白名单内的值并去重；过滤后为空 → 返回 undefined（等于不限） */
+function whitelist<T extends string>(raw: unknown, allowed: ReadonlySet<T>): T[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const seen = new Set<T>()
+  for (const x of raw) {
+    if (typeof x === 'string' && allowed.has(x as T)) seen.add(x as T)
+  }
+  return seen.size ? [...seen] : undefined
+}
+
+function announcementBlock(raw: unknown): AnnouncementBlock | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const o = raw as Record<string, unknown>
+  if (o.type === 'text') {
+    const text = announceL10n(o.text, { requiredZh: true })
+    return text ? { type: 'text', text } : null
+  }
+  if (o.type === 'image') {
+    const src = announceHttps(o.src)
+    return src ? { type: 'image', src } : null
+  }
+  if (o.type === 'link') {
+    const text = announceL10n(o.text, { requiredZh: true })
+    const href = announceQqGroup(o.href) ?? announceHttps(o.href)
+    return text && href ? { type: 'link', text, href } : null
+  }
+  if (o.type === 'video') {
+    const href = announceHttps(o.href)
+    return href ? { type: 'video', href } : null
+  }
+  if (o.type === 'action') {
+    const action = typeof o.action === 'string' ? o.action : ''
+    if (!ANNOUNCE_ACTIONS.has(action as AnnouncementActionKind)) return null
+    const text = announceL10n(o.text, { requiredZh: true })
+    return text ? { type: 'action', action: action as AnnouncementActionKind, text } : null
+  }
+  return null
+}
+
+/** 一条公告：id 必填且合规，内容块坏一块丢一块；合法块不足 1 条就当没有 */
+export function parseAnnouncement(raw: unknown): Announcement | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const o = raw as Record<string, unknown>
+  const id = typeof o.id === 'string' ? o.id.trim() : ''
+  if (!/^[a-z0-9._-]{1,60}$/.test(id)) return null
+  const out: Announcement = { id, blocks: [] }
+
+  const from = announceDate(o.from)
+  if (from) out.from = `${o.from as string}`
+  const until = announceDate(o.until)
+  if (until) out.until = `${o.until as string}`
+
+  const title = announceL10n(o.title, { requiredZh: false })
+  if (title) out.title = title
+  const summary = announceL10n(o.summary, { requiredZh: false })
+  if (summary) out.summary = summary
+
+  if (o.severity === 'info' || o.severity === 'warning' || o.severity === 'error') out.severity = o.severity
+  if (typeof o.dismissible === 'boolean') out.dismissible = o.dismissible
+
+  out.plugins = whitelist(o.plugins, ANNOUNCE_PLUGINS)
+  out.tiers = whitelist(o.tiers, ANNOUNCE_TIERS)
+  out.langs = whitelist(o.langs, ANNOUNCE_LANGS)
+
+  const list = Array.isArray(o.blocks) ? o.blocks : []
+  for (const it of list) {
+    if (out.blocks.length >= ANNOUNCE_MAX_BLOCKS) break
+    const v = announcementBlock(it)
+    if (v) out.blocks.push(v)
+  }
+  return out.blocks.length ? out : null
+}
+
+/* ── 解析后过滤 / 选文（spec 8.1 / 8.2）────────────────────── */
+
+/** 北京时间当天 00:00:00.000（UTC） */
+function dayStart(d: { y: number; m: number; d: number }): number {
+  return Date.UTC(d.y, d.m - 1, d.d) - 8 * 3600_000
+}
+
+/** 北京时间当天 23:59:59.999（UTC） */
+function dayEnd(d: { y: number; m: number; d: number }): number {
+  return Date.UTC(d.y, d.m - 1, d.d, 23, 59, 59, 999) - 8 * 3600_000
+}
+
+/** 界面语言码是否算中文界面（spec 8.2.9） */
+export function isZhAnnouncementLocale(locale: string): boolean {
+  const raw = String(locale ?? '').trim().toLowerCase().replace(/_/g, '-')
+  return ZH_LOCALES.has(raw)
+}
+
+export interface ResolveAnnouncementInput {
+  now: Date
+  /** 当前插件 id（bz / bz-reader / …） */
+  plugin: string
+  /** 当前用户档位 */
+  tier: AnnouncementTier
+  /** 界面语言码 */
+  locale: string
+}
+
+/**
+ * 解析后的公告 → 当前条件下是否展示以及渲染用的扁平结果。
+ * 过滤顺序：时间窗（UTC+8）→ plugins → tiers → langs；已读由调用方在弹窗前判。
+ * 不展示返回 null。
+ */
+export function resolveAnnouncement(
+  a: Announcement,
+  opts: ResolveAnnouncementInput,
+): ResolvedAnnouncement | null {
+  const t = opts.now.getTime()
+  if (a.from) {
+    const f = announceDate(a.from)
+    if (f && t < dayStart(f)) return null
+  }
+  if (a.until) {
+    const u = announceDate(a.until)
+    if (u && t > dayEnd(u)) return null
+  }
+  if (a.plugins && a.plugins.length && !a.plugins.includes(opts.plugin)) return null
+  if (a.tiers && a.tiers.length && !a.tiers.includes(opts.tier)) return null
+
+  const zh = isZhAnnouncementLocale(opts.locale)
+  const wantLang: AnnouncementLang = zh ? 'zh' : 'non-zh'
+  if (a.langs && a.langs.length && !a.langs.includes(wantLang)) return null
+
+  const pick = (l: L10nText): string => (zh ? l.zh || l.en : l.en || l.zh)
+  const blocks: ResolvedAnnouncementBlock[] = a.blocks.map((b) => {
+    switch (b.type) {
+      case 'text':
+        return { type: 'text', text: pick(b.text) }
+      case 'image':
+        return { type: 'image', src: b.src }
+      case 'link':
+        return { type: 'link', text: pick(b.text), href: b.href }
+      case 'video':
+        return { type: 'video', href: b.href }
+      case 'action':
+        return { type: 'action', action: b.action, text: pick(b.text) }
+    }
+  })
+
+  return {
+    id: a.id,
+    lang: zh ? 'zh' : 'en',
+    title: a.title ? pick(a.title) : null,
+    summary: a.summary ? pick(a.summary) : null,
+    blocks,
+  }
+}
+
+/** 公告是否已过截止日（`until` 当天仍显示，按北京时间当天 23:59:59.999 止） */
+export function announcementExpired(a: Announcement, now: Date = new Date()): boolean {
+  if (!a.until) return false
+  const d = announceDate(a.until)
+  if (!d) return false
+  return now.getTime() > dayEnd(d)
 }
 
 /** QQ 群号：只认 5–12 位数字，别的一律当没给 */
@@ -257,66 +508,6 @@ export function parseQqGroup(raw: unknown): string {
   if (typeof raw !== 'string') return ''
   const s = raw.trim()
   return /^\d{5,12}$/.test(s) ? s : ''
-}
-
-function announcementBlock(raw: unknown): AnnouncementBlock | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const o = raw as Record<string, unknown>
-  if (o.type === 'text') {
-    const text = l10n(o.text)
-    return text ? { type: 'text', text } : null
-  }
-  if (o.type === 'image') {
-    const src = safeHttpUrl(o.src)
-    return src ? { type: 'image', src } : null
-  }
-  if (o.type === 'link') {
-    const text = l10n(o.text)
-    const href = safeLinkHref(o.href)
-    return text && href ? { type: 'link', text, href } : null
-  }
-  if (o.type === 'video') {
-    /* 视频卡片允许 QQ 群动作：qq-group:<群号>，空号=当前公告群 */
-    const href = safeLinkHref(o.href)
-    return href ? { type: 'video', href } : null
-  }
-  return null
-}
-
-/** 一条公告：id 必填，内容块坏一块丢一块；一块都不剩就当没有 */
-export function parseAnnouncement(raw: unknown): Announcement | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const o = raw as Record<string, unknown>
-  const id = typeof o.id === 'string' ? clean(o.id, 60) : ''
-  if (!id) return null
-  const out: Announcement = { id, blocks: [] }
-  if (typeof o.until === 'string' && isIsoDate(o.until)) out.until = o.until
-  const title = l10n(o.title)
-  if (title) out.title = title
-  const summary = l10n(o.summary)
-  if (summary) out.summary = summary
-  if (o.severity === 'info' || o.severity === 'warning' || o.severity === 'error') out.severity = o.severity
-  if (typeof o.dismissible === 'boolean') out.dismissible = o.dismissible
-  if (Array.isArray(o.plugins)) {
-    const ps = o.plugins.filter((x): x is string => typeof x === 'string' && /^[a-z0-9-]{2,30}$/.test(x))
-    if (ps.length) out.plugins = ps.slice(0, 8)
-  }
-  const list = Array.isArray(o.blocks) ? o.blocks : []
-  for (const it of list) {
-    if (out.blocks.length >= 8) break
-    const v = announcementBlock(it)
-    if (v) out.blocks.push(v)
-  }
-  return out.blocks.length ? out : null
-}
-
-/** 公告是否已过截止日（`until` 当天仍显示，按本地时区算到当天结束） */
-export function announcementExpired(a: Announcement, now: Date = new Date()): boolean {
-  if (!a.until) return false
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(a.until)
-  if (!m) return false
-  const end = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999)
-  return now.getTime() > end.getTime()
 }
 
 /** 从整份数据里取附加字段；缺字段就用空值，不算整份数据无效 */
@@ -515,12 +706,11 @@ export function currentQqGroupNumber(): string {
   return memory?.extras.qqGroup || QQ_GROUP_NUMBER
 }
 
-/** 当前没截止的公告；没有或已过期 → null */
+/** 当前没截止的公告；没有或已过期 → null。插件 / 档位 / 语言等过滤由 resolveAnnouncement 做 */
 export function currentAnnouncement(now: Date = new Date()): Announcement | null {
   ensureLoaded()
   const a = memory?.extras.announcement ?? null
   if (!a || announcementExpired(a, now)) return null
-  if (a.plugins?.length && !a.plugins.includes('bz-bill')) return null
   return a
 }
 

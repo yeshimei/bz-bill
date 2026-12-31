@@ -197,7 +197,7 @@ describe('群号与公告', () => {
     expect(parseRemoteExtras({ links: { qqGroup: 123456 } }).qqGroup).toBe('')
   })
 
-  it('公告标题和摘要可选；中英缺一边就丢掉，老公告不受影响', () => {
+  it('公告标题和摘要可选；缺的一侧归一为空串，老公告不受影响', () => {
     const a = parseAnnouncement({
       id: 'x',
       title: { zh: '标题', en: 'Title' },
@@ -205,7 +205,7 @@ describe('群号与公告', () => {
       blocks: [{ type: 'text', text: { zh: '你好', en: 'Hi' } }],
     })
     expect(a?.title).toEqual({ zh: '标题', en: 'Title' })
-    expect(a?.summary).toBeUndefined()
+    expect(a?.summary).toEqual({ zh: '只有中文', en: '' })
 
     const old = parseAnnouncement({
       id: 'old',
@@ -271,22 +271,23 @@ describe('群号与公告', () => {
     expect(currentAnnouncement()?.id).toBe('a1')
   })
 
-  it('公告级别与可关闭标记按白名单透传；视频卡片同样认 qq-group 动作', () => {
+  it('公告级别与可关闭标记按白名单透传；视频块只收 https', () => {
     const a = parseAnnouncement({
       id: 'x',
       severity: 'error',
       dismissible: false,
       blocks: [
+        { type: 'video', href: 'https://example.com/v.mp4' },
         { type: 'video', href: 'qq-group:123456' },
         { type: 'video', href: 'weixin://open' },
       ],
     })
     expect(a?.severity).toBe('error')
     expect(a?.dismissible).toBe(false)
-    expect(a?.blocks).toEqual([{ type: 'video', href: 'qq-group:123456' }])
+    expect(a?.blocks).toEqual([{ type: 'video', href: 'https://example.com/v.mp4' }])
 
+    // 合法块一条都没有 → 整条作废；非法 severity / dismissible 不透传
     const b = parseAnnouncement({ id: 'y', severity: 'fatal', dismissible: 'no', blocks: [] })
-    expect(b?.severity).toBeUndefined()
-    expect(b?.dismissible).toBeUndefined()
+    expect(b).toBeNull()
   })
 })

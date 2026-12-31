@@ -157,7 +157,7 @@ function asPolicy(raw: unknown): LicensePolicy | undefined {
   return normalizePolicy(raw);
 }
 
-/** 公告动作地址：只收 https 与 QQ 群复制动作（与 changelog.safeLinkHref 同口径）。 */
+/** 公告动作地址：只收 https 与 QQ 群复制动作（与公告解析层同口径）。 */
 function safeActionUrl(raw: unknown): string {
   const s = text(raw).trim();
   if (!s || s.length > 500) return '';
