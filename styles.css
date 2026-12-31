@@ -8777,184 +8777,174 @@ button.bz-year-month-enter {
 
 
 
-@media (max-width: 768px) {
-  /* 手机上桌面版整块要让位：它自带一颗关闭钮，和移动版的钮并排就是两颗 ×。 */
-  .bz-chgn { display: none; }
-
-  /* 真全屏（与手册弹窗同口径）：满屏再套圆角描边会显脏。
-     特异性要压过文末那条 `.modal.bz-chg-note` 的桌面尺寸（同权重时它靠后，
-     结果手机上拿到 1080×744 的居中卡，四周一圈留白、顶栏悬在半空）。 */
-  .modal.bz-overlay-popup.bz-chg-note {
-    top: 0;
-    left: 0;
-    transform: none;
-    /* 壳没走全局 border-box：不加这句，下面的 padding-top 会把总高顶出 44px，
-       浮动条被推出屏幕底边。 */
-    box-sizing: border-box;
-    width: 100vw;
-    max-width: 100vw;
-    height: var(--bz-vvh, 100dvh);
-    max-height: var(--bz-vvh, 100dvh);
-    border: 0;
-    border-radius: 0;
-    /* 顶部避让取 max(44px, 安全区)——与 core 的 .bz-panel-mtop、手册弹窗同口径。
-       只写 env() 等于没写：移动端 webview 里 safe-area-inset-top 恒为 0，
-       顶栏会贴到物理屏顶，关闭钮落进系统状态栏，手机上根本点不到（2026-11-02 真机）。
-       这里不挂 .bz-panel-mtop：那个类会把首个子元素的 padding-top 归零，
-       而首个子元素正是顶栏 mbar。 */
-    padding-top: max(44px, env(safe-area-inset-top, 0px));
-    animation: none;
-  }
-  .bz-chgn { display: none; }
-  .bz-chgn-m {
-    display: flex;
-    flex-direction: column;
-    position: relative;
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-    background: var(--background-primary, #ffffff);
-  }
-  .bz-chgn-mbar {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 47px;
-    padding: 0 10px 0 20px;
-    border-bottom: 1px solid var(--sp-line-soft);
-  }
-  .bz-chgn-mtitle {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--sp-ink);
-  }
-  .bz-chgn-mtitle svg { width: 17px; height: 17px; color: var(--sp-accent); }
-  .bz-chgn-mpage {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    /* 底距让给右下浮动条：条高 52 + 离地 36 = 88，再留一口气（原先 48 是按旧的小尺寸算的） */
-    padding: 18px 22px 96px;
-    scrollbar-width: none;
-  }
-  .bz-chgn-mpage::-webkit-scrollbar { display: none; }
-  /* 版本之间一条实线分隔，靠间距造节奏——不折叠、不做导航 */
-  .bz-chgn-mrel + .bz-chgn-mrel {
-    margin-top: 26px;
-    padding-top: 22px;
-    border-top: 1px solid var(--sp-line);
-  }
-  .bz-chgn-mrel-hd { display: flex; align-items: baseline; gap: 8px; }
-  .bz-chgn-mver {
-    font-family: var(--bz-font-mono);
-    font-size: 19px;
-    font-weight: 700;
-    line-height: 1.2;
-    letter-spacing: -.01em;
-    color: var(--sp-ink);
-  }
-  .bz-chgn-mcur {
-    padding: 3px 8px;
-    border-radius: 999px;
-    font-size: 11px;
-    line-height: 1;
-    color: var(--sp-accent);
-    background: var(--sp-accent-soft);
-  }
-  .bz-chgn-mdate {
-    margin-left: auto;
-    font-family: var(--bz-font-mono);
-    font-size: 12px;
-    color: var(--sp-ink-3);
-  }
-  .bz-chgn-mblk { margin-top: 16px; }
-  .bz-chgn-mblk-t {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--sp-line);
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: .04em;
-    color: var(--sp-ink-2);
-  }
-  .bz-chgn-mblk-t i { flex: none; width: 6px; height: 6px; border-radius: 2px; }
-  .bz-chgn-mcnt {
-    margin-left: auto;
-    font-family: var(--bz-font-mono);
-    font-size: 11px;
-    letter-spacing: .04em;
-    color: var(--sp-ink-3);
-  }
-  .bz-chgn-mit {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 12px 0;
-    border-bottom: 0;
-  }
-  .bz-chgn-mit:last-child { border-bottom: 0; }
-  /* 手机上域名不再占左侧一窄列，改为条目上方一行，正文用满整行 */
-  .bz-chgn-mdom {
-    flex: none;
-    width: auto;
-    padding-top: 0;
-    font-size: 13px;
-    line-height: 1.5;
-    color: var(--sp-ink-2);
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-  }
-  .bz-chgn-mtxt { flex: 1; min-width: 0; font-size: 14px; line-height: 1.65; color: var(--sp-ink); }
-  /* 英文域名一整词更长（Deduplication / Three-way review）：70px 窄列放不下。
-     英文改成域名一行、正文一行，中文保持原来的左右两列。 */
-  .bz-log-shell[data-locale="en"] .bz-chgn-mit { flex-direction: column; gap: 2px; }
-  .bz-log-shell[data-locale="en"] .bz-chgn-mdom {
-    width: auto;
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-  }
-  /* 入口图标：手机上一滚页脚就没了，沿用老日志页的右下浮动条。
-     底距必须抬出系统手势区——只算 14px 时整条压在 Android 手势导航 / iOS home indicator
-     上，触摸被系统先吃掉：四个按钮全哑，连本地打赏弹窗都不响应（2026-11-02 真机）。
-     max(16px, 安全区) 兼顾无安全区机型与刘海机。 */
-  .bz-chgn-mtools {
-    position: absolute;
-    right: 16px;
-    bottom: calc(20px + max(16px, env(safe-area-inset-bottom, 0px)));
-    z-index: 5;
-    display: flex;
-    gap: 8px;
-    padding: 6px;
-    border: 1px solid var(--sp-line);
-    border-radius: 13px;
-    background: var(--background-primary, #ffffff);
-    backdrop-filter: blur(9px);
-    box-shadow: 0 8px 22px -10px rgba(0, 0, 0, .5);
-    pointer-events: auto;
-  }
-  /* 40px 视觉 + ::after 外扩 2px 补到 44px 触控档（与 .bz-touch-target 同口径）。
-     桌面页脚那版是 30px —— 手机端反过来更小，正是「按不准」的一半原因。 */
-  .bz-chgn-mtools .bz-chg-link { position: relative; width: 40px; height: 40px; border-radius: 10px; }
-  .bz-chgn-mtools .bz-chg-link::after { content: ''; position: absolute; inset: -2px; }
-  .bz-chgn-mtools .bz-chg-link svg { width: 19px; height: 19px; }
-  /* 带文字的「支持作者」必须 width:auto —— 上面那条同为 (0,2,0)，会把它按 40px 卡死成竖排 */
-  .bz-chgn-mtools .bz-chg-link.donate { width: auto; height: 40px; gap: 7px; padding: 0 14px; font-size: 12.5px; }
-  /* 角标跟按钮一起放大一档：40px 按钮上挂 15px 的角标会显得缩水 */
-  .bz-chgn-mtools .bz-chg-link.donate .bz-chg-count {
-    top: -6px;
-    right: -7px;
-    min-width: 16px;
-    height: 16px;
-    font-size: 10px;
-  }
+/* ── 移动端：底部抽屉 + 整篇文档流（不设版本栏） ─────────────
+   判定只认 body.is-mobile（2026-12-31 与其余五插件统一）：手机上 body.is-mobile
+   稳定生效，宽度媒体查询在个别机型/系统缩放下不命中时会出现「移动 DOM + 桌面壳」
+   错配。桌面窄窗仍走上面的桌面版式。抽屉贴底、全屏宽、顶角圆角 16px、约九成屏高；
+   内部固定三段：顶栏 / 正文滚动 / 底部入口条占位（不再绝对定位压在正文上）。 */
+body.is-mobile .bz-chgn { display: none; }
+body.is-mobile .modal.bz-overlay-popup.bz-chg-note {
+  align-self: flex-end;
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  transform: none;
+  margin: 0;
+  box-sizing: border-box;
+  width: 100vw;
+  max-width: 100vw;
+  /* 约九成高：height:90% 相对 modal-container，不依赖 --bz-vvh / dvh 单一单位 */
+  height: 90%;
+  max-height: 90%;
+  padding: 0;
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  animation: none;
+  overflow: hidden;
+}
+body.is-mobile .bz-chgn { display: none; }
+body.is-mobile .bz-chgn-m {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--background-primary, #ffffff);
+}
+body.is-mobile .bz-chgn-mbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 47px;
+  padding: 0 10px 0 20px;
+  border-bottom: 1px solid var(--sp-line-soft);
+}
+body.is-mobile .bz-chgn-mtitle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sp-ink);
+}
+body.is-mobile .bz-chgn-mtitle svg { width: 17px; height: 17px; color: var(--sp-accent); }
+body.is-mobile .bz-chgn-mpage {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px 20px;
+  scrollbar-width: none;
+}
+body.is-mobile .bz-chgn-mpage::-webkit-scrollbar { display: none; }
+/* 版本之间一条实线分隔，靠间距造节奏——不折叠、不做导航 */
+body.is-mobile .bz-chgn-mrel + .bz-chgn-mrel {
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--sp-line);
+}
+body.is-mobile .bz-chgn-mrel-hd { display: flex; align-items: baseline; gap: 8px; }
+body.is-mobile .bz-chgn-mver {
+  font-family: var(--bz-font-mono);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -.01em;
+  color: var(--sp-ink);
+}
+body.is-mobile .bz-chgn-mcur {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--sp-accent);
+  background: var(--sp-accent-soft);
+}
+body.is-mobile .bz-chgn-mdate {
+  margin-left: auto;
+  font-family: var(--bz-font-mono);
+  font-size: 12px;
+  color: var(--sp-ink-3);
+}
+body.is-mobile .bz-chgn-mblk { margin-top: 16px; }
+body.is-mobile .bz-chgn-mblk-t {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--sp-line);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--sp-ink-2);
+}
+body.is-mobile .bz-chgn-mblk-t i { flex: none; width: 6px; height: 6px; border-radius: 2px; }
+body.is-mobile .bz-chgn-mcnt {
+  margin-left: auto;
+  font-family: var(--bz-font-mono);
+  font-size: 11px;
+  letter-spacing: .04em;
+  color: var(--sp-ink-3);
+}
+body.is-mobile .bz-chgn-mit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 0;
+  border-bottom: 0;
+}
+body.is-mobile .bz-chgn-mit:last-child { border-bottom: 0; }
+/* 手机上域名不再占左侧一窄列，改为条目上方一行，正文用满整行 */
+body.is-mobile .bz-chgn-mdom {
+  flex: none;
+  width: auto;
+  padding-top: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--sp-ink-2);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+body.is-mobile .bz-chgn-mtxt { flex: 1; min-width: 0; font-size: 14px; line-height: 1.65; color: var(--sp-ink); }
+/* 英文域名一整词更长（Deduplication / Three-way review）：70px 窄列放不下。
+   英文改成域名一行、正文一行，中文保持原来的左右两列。 */
+body.is-mobile .bz-log-shell[data-locale="en"] .bz-chgn-mit { flex-direction: column; gap: 2px; }
+body.is-mobile .bz-log-shell[data-locale="en"] .bz-chgn-mdom {
+  width: auto;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+/* 入口图标：改成抽屉最底部固定一行占位（flex 固定行），不再绝对定位压在正文上——
+   以前浮条盖住正文最后几行。底距只补系统手势安全区：只算 14px 时整条压在
+   Android 手势导航 / iOS home indicator 上会被系统先吃掉（2026-11-02 真机）。 */
+body.is-mobile .bz-chgn-mtools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px calc(10px + max(12px, env(safe-area-inset-bottom, 0px)));
+  border-top: 1px solid var(--sp-line-soft);
+  background: var(--background-primary, #ffffff);
+}
+/* 40px 视觉 + ::after 外扩 2px 补到 44px 触控档（与 .bz-touch-target 同口径）。
+   桌面页脚那版是 30px —— 手机端反过来更小，正是「按不准」的一半原因。 */
+body.is-mobile .bz-chgn-mtools .bz-chg-link { position: relative; width: 40px; height: 40px; border-radius: 10px; }
+body.is-mobile .bz-chgn-mtools .bz-chg-link::after { content: ''; position: absolute; inset: -2px; }
+body.is-mobile .bz-chgn-mtools .bz-chg-link svg { width: 19px; height: 19px; }
+/* 带文字的「支持作者」必须 width:auto —— 上面那条同为 (0,2,0)，会把它按 40px 卡死成竖排 */
+body.is-mobile .bz-chgn-mtools .bz-chg-link.donate { width: auto; height: 40px; gap: 7px; padding: 0 14px; font-size: 12.5px; }
+/* 角标跟按钮一起放大一档：40px 按钮上挂 15px 的角标会显得缩水 */
+body.is-mobile .bz-chgn-mtools .bz-chg-link.donate .bz-chg-count {
+  top: -6px;
+  right: -7px;
+  min-width: 16px;
+  height: 16px;
+  font-size: 10px;
 }
 
 
@@ -11840,8 +11830,10 @@ body.is-mobile .bz-announce-body {
   gap: 12px;
 }
 
+/* 底部抽屉的按钮行只补系统手势安全区（2026-12-31 与其余插件同口径：原来多算的
+   92px 是给已退役的底部浮条留位，手机上看就是按钮悬在一大块空白上面）。 */
 body.is-mobile .bz-announce-foot {
-  padding: 10px 20px calc(92px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px));
 }
 
 /* 长列表底部哨兵：滚到底自动追加下一批，不占视觉 */
