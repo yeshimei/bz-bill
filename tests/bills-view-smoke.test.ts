@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import './helpers/dom-setup';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', () => {
   class Modal {
@@ -130,8 +130,14 @@ function clickAll(root: HTMLElement, selector = 'button'): void {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-20T12:00:00+08:00'));
   document.body.innerHTML = '';
   localStorage.clear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('BillsPane 渲染冒烟', () => {

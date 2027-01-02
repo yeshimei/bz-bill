@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import './helpers/dom-setup';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', async () => await import('./helpers/obsidian-ui-mock'));
 
@@ -102,7 +102,13 @@ async function settle(): Promise<void> {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-20T12:00:00+08:00'));
   document.body.innerHTML = '';
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('分析页 · 视频对齐后的基础版', () => {

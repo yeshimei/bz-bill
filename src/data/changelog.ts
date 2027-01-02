@@ -376,7 +376,7 @@ function announcementBlock(raw: unknown): AnnouncementBlock | null {
   }
   if (o.type === 'action') {
     const action = typeof o.action === 'string' ? o.action : ''
-    if (!ANNOUNCE_ACTIONS.has(action as AnnouncementActionKind)) return null
+    if (!ANNOUNCE_ACTIONS.has(action)) return null
     const text = announceL10n(o.text, { requiredZh: true })
     return text ? { type: 'action', action: action as AnnouncementActionKind, text } : null
   }
