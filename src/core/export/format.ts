@@ -94,7 +94,7 @@ export function entryMonth(entry: Entry): string {
   if (match && match[1] !== undefined && match[2] !== undefined) {
     return `${match[1]}-${match[2]}`
   }
-  return '未知'
+  return t('exp.unknownMonth')
 }
 
 export function sourceLabel(source: SourceId): string {

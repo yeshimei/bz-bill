@@ -309,7 +309,7 @@ export function parseVisionResponse(
 
   const root = extractJson(content)
   if (root === null) {
-    return { drafts, warnings: ['模型返回的不是 JSON，无法识别'] }
+    return { drafts, warnings: [t('warn.vision.notJson')] }
   }
 
   const rows = rowsOf(root)

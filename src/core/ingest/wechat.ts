@@ -141,7 +141,7 @@ function extract(input: ParseInput): Extracted {
   try {
     files = unzipSync(input.bytes)
   } catch {
-    return { kind: 'csv', rows: [], warnings: ['zip 解压失败，文件可能已损坏'] }
+    return { kind: 'csv', rows: [], warnings: [t('warn.zip.broken')] }
   }
 
   // xlsx 也是 zip，靠 xl/workbook.xml 认
@@ -159,7 +159,7 @@ function extract(input: ParseInput): Extracted {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       // 保留 readXlsxSheets 已经收集到的 warning，再补一条结构性失败
-      return { kind: 'xlsx', rows: [], warnings: [...warnings, `xlsx 读取失败：${message}`] }
+      return { kind: 'xlsx', rows: [], warnings: [...warnings, t('warn.xlsx.readFailed', { reason: message })] }
     }
   }
 

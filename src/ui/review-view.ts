@@ -533,7 +533,7 @@ export class ReviewPane extends Pane {
     const counts = this.tabCounts()
     // 副标题要短：文件名太长会被截断，用户看到的是「微信支付账单流水文…」，
     // 真正有用的是「哪个月、多少笔」。
-    const monthOf = (date: string): string => `${Number(date.slice(5, 7))} 月`
+    const monthOf = (date: string): string => t('revi.rv.month', { month: Number(date.slice(5, 7)) })
     const from = result.batch.periodFrom
     const to = result.batch.periodTo
     const period =

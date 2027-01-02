@@ -8,6 +8,8 @@
  * 只用 adapter 的最小接口，方便用内存盘跑测试；不 import obsidian。
  */
 
+import { t } from '../i18n/strings'
+
 export interface VaultAdapterLike {
   exists(path: string): Promise<boolean>
   list(path: string): Promise<{ files: string[]; folders: string[] }>
@@ -48,11 +50,11 @@ export function planRootMove(paths: string[], fromRaw: string, toRaw: string): R
   const from = clean(fromRaw)
   const to = clean(toRaw)
   const fail = (reason: string): RootMovePlan => ({ ok: false, reason, moves: [] })
-  if (from === '' || from === '/') return fail('不能从库根目录迁移')
-  if (to === '' || to === '/') return fail('目标不能是库根目录')
-  if (from === to) return fail('新目录和当前目录相同')
+  if (from === '' || from === '/') return fail(t('settings.data.move.fromRoot'))
+  if (to === '' || to === '/') return fail(t('settings.data.move.toRoot'))
+  if (from === to) return fail(t('settings.data.move.same'))
   if (to.startsWith(`${from}/`) || from.startsWith(`${to}/`)) {
-    return fail('不能迁到当前目录的上级或下级文件夹')
+    return fail(t('settings.data.move.parentChild'))
   }
   const moves: MoveStep[] = []
   const seen = new Set<string>()
@@ -60,7 +62,7 @@ export function planRootMove(paths: string[], fromRaw: string, toRaw: string): R
     const path = clean(raw)
     if (!path.startsWith(`${from}/`)) continue
     const target = `${to}/${path.slice(from.length + 1)}`
-    if (seen.has(target)) return fail(`目标路径重复：${target}`)
+    if (seen.has(target)) return fail(t('settings.data.move.duplicate', { target }))
     seen.add(target)
     moves.push({ from: path, to: target })
   }
@@ -100,7 +102,7 @@ interface PreparedMove {
 }
 
 function reasonOf(error: unknown): string {
-  return (error as Error)?.message || '未知错误'
+  return (error as Error)?.message || t('settings.data.move.unknown')
 }
 
 function failed(message: string): RootMoveResult {
@@ -135,7 +137,7 @@ async function prepareMove(
   const to = clean(toRaw)
   try {
     const planned = planRootMove(await tree(adapter, from), from, to)
-    if (!planned.ok) return { failure: failed(planned.reason || '目录不合法') }
+    if (!planned.ok) return { failure: failed(planned.reason || t('settings.data.move.invalid')) }
 
     const existing = await tree(adapter, to)
     const kind = classifyResidual(
@@ -143,14 +145,14 @@ async function prepareMove(
       planned.moves.map((move) => move.to),
     )
     if (kind === 'foreign') {
-      return { failure: failed(`「${to}」里已有不属于本插件的文件，请换个空目录`) }
+      return { failure: failed(t('settings.data.move.foreign', { to })) }
     }
     // 上次中断留下的半份副本：清掉再重试，不能因为「目标非空」把唯一迁移路径堵死
     if (kind === 'residual') await removeTree(adapter, to)
 
     return { plan: { from, to, moves: planned.moves } }
   } catch (error) {
-    return { failure: failed(`读目录失败：${reasonOf(error)}`) }
+    return { failure: failed(t('settings.data.move.readDir', { reason: reasonOf(error) })) }
   }
 }
 
@@ -160,11 +162,11 @@ async function copyMove(
   plan: PreparedMove,
   progress: (text: string) => void,
 ): Promise<RootMoveResult> {
-  if (plan.moves.length === 0) return { ok: true, moved: 0, message: '旧目录是空的，已切换' }
+  if (plan.moves.length === 0) return { ok: true, moved: 0, message: t('settings.data.move.emptySwitched') }
 
   try {
     for (const [i, step] of plan.moves.entries()) {
-      progress(`正在搬 ${i + 1}/${plan.moves.length}`)
+      progress(t('settings.data.move.progress', { i: i + 1, n: plan.moves.length }))
       const parent = dirname(step.to)
       if (parent !== '' && !(await adapter.exists(parent))) await adapter.mkdir(parent)
       const source = await adapter.readBinary(step.from)
@@ -177,13 +179,13 @@ async function copyMove(
         copiedBytes.byteLength !== srcBytes.byteLength ||
         !srcBytes.every((byte, index) => byte === copiedBytes[index])
       ) {
-        throw new Error(`${step.from} 复制后内容不一致`)
+        throw new Error(t('settings.data.move.copyMismatch', { file: step.from }))
       }
     }
-    return { ok: true, moved: plan.moves.length, message: `已迁移 ${plan.moves.length} 个文件` }
+    return { ok: true, moved: plan.moves.length, message: t('settings.data.move.done', { n: plan.moves.length }) }
   } catch (error) {
     await removeTree(adapter, plan.to)
-    return failed(`迁移失败：${reasonOf(error)}，数据仍在原目录`)
+    return failed(t('settings.data.move.copyFail', { reason: reasonOf(error) }))
   }
 }
 
@@ -239,7 +241,7 @@ export async function relocateRoot(
     try {
       await hooks.backup()
     } catch (error) {
-      return failed(`迁移前备份失败：${reasonOf(error)}，数据仍在原目录`)
+      return failed(t('settings.data.move.backupFail', { reason: reasonOf(error) }))
     }
   }
 
@@ -250,14 +252,14 @@ export async function relocateRoot(
     await hooks.persist()
   } catch (error) {
     hooks.rollback?.()
-    return failed(`切换数据目录失败：${reasonOf(error)}；已回滚设置，新旧两份数据都保留`)
+    return failed(t('settings.data.move.persistFail', { reason: reasonOf(error) }))
   }
 
   let warning = ''
   try {
     await hooks.afterPersist?.()
   } catch (error) {
-    warning = `；但收尾失败：${reasonOf(error)}（旧目录已保留）`
+    warning = t('settings.data.move.afterPersistWarn', { reason: reasonOf(error) })
   }
 
   if (warning === '') await removeTree(adapter, plan.from)
@@ -265,6 +267,8 @@ export async function relocateRoot(
     ok: true,
     moved: copied.moved,
     message:
-      copied.moved === 0 ? '旧目录是空的，已切换' : `已迁移 ${copied.moved} 个文件${warning}`,
+      copied.moved === 0
+        ? t('settings.data.move.emptySwitched')
+        : t('settings.data.move.done', { n: copied.moved }) + warning,
   }
 }

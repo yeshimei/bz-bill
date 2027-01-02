@@ -7,6 +7,8 @@
  */
 import { FuzzySuggestModal, TFolder, type App } from 'obsidian'
 
+import { t } from '../i18n/strings'
+
 export class FolderPickModal extends FuzzySuggestModal<TFolder> {
   private resolve: (value: string | null) => void = () => undefined
   private settled = false
@@ -14,7 +16,7 @@ export class FolderPickModal extends FuzzySuggestModal<TFolder> {
 
   constructor(app: App, private readonly current: string) {
     super(app)
-    this.setPlaceholder('选择文件夹…（库根目录在最上面）')
+    this.setPlaceholder(t('folder.pick.placeholder'))
   }
 
   pick(): Promise<string | null> {
@@ -33,7 +35,7 @@ export class FolderPickModal extends FuzzySuggestModal<TFolder> {
 
   getItemText(folder: TFolder): string {
     const path = folder.path || '/'
-    return path === this.current ? `${path}（当前）` : path
+    return path === this.current ? t('folder.pick.current', { path }) : path
   }
 
   onChooseItem(folder: TFolder): void {
@@ -67,5 +69,5 @@ export function pickFolder(app: App, current: string): Promise<string | null> {
 }
 
 export function folderLabel(dir: string): string {
-  return dir === '' || dir === '/' ? '库根目录' : dir
+  return dir === '' || dir === '/' ? t('folder.root') : dir
 }

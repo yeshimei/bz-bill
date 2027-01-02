@@ -255,7 +255,7 @@ type WarnFn = (message: string) => void
  */
 function cellText(inner: string, attrs: XmlAttrs, sharedStrings: string[], warn: WarnFn): string {
   const type = attrs['t'] ?? 'n'
-  const ref = attrs['r'] ?? '(无引用)'
+  const ref = attrs['r'] ?? t('warn.xlsx.noRef')
 
   if (type === 'inlineStr') return collectText(inner)
 
@@ -266,13 +266,13 @@ function cellText(inner: string, attrs: XmlAttrs, sharedStrings: string[], warn:
     // 只接受纯十进制整数：`1.5` / 空串这种坏引用不能 parseInt 成 1 / 0 蒙混过去
     const index = /^\d+$/.test(trimmedRaw) ? Number(trimmedRaw) : Number.NaN
     if (!Number.isInteger(index)) {
-      warn(`单元格 ${ref} 的共享字符串索引无效「${raw}」，已按空字符串处理`)
+      warn(t('warn.xlsx.badSharedIndex', { ref, raw: trimmedRaw }))
       return ''
     }
     const value = sharedStrings[index]
     if (value === undefined) {
       warn(
-        `单元格 ${ref} 引用了不存在的共享字符串 ${index}（共 ${sharedStrings.length} 条），已按空字符串处理`,
+        t('warn.xlsx.missingShared', { ref, index, total: sharedStrings.length }),
       )
       return ''
     }
@@ -294,7 +294,7 @@ function parseSheet(sheetXml: string, sharedStrings: string[], warn: WarnFn): st
 
     // r 没有上限时，一个 r="50000000" 就能让下面补空行补到 OOM
     if (hasRowNumber && rowNumber > MAX_ROW_NUMBER) {
-      warn(`第 ${rowNumber} 行超过 Excel 行上限 ${MAX_ROW_NUMBER}，已忽略该行`)
+      warn(t('warn.xlsx.rowTooLarge', { row: rowNumber, max: MAX_ROW_NUMBER }))
       continue
     }
 
@@ -311,14 +311,17 @@ function parseSheet(sheetXml: string, sharedStrings: string[], warn: WarnFn): st
       // 列号同样有上限：XFE 已经是第 16385 列，补空列会白吃内存
       if (referenced !== null && referenced >= MAX_COLUMN_COUNT) {
         warn(
-          `单元格 ${cell.attrs['r'] ?? '(无引用)'} 超过 Excel 列上限 ${MAX_COLUMN_COUNT}（XFD），已忽略`,
+          t('warn.xlsx.cellColTooLarge', {
+            ref: cell.attrs['r'] ?? t('warn.xlsx.noRef'),
+            max: MAX_COLUMN_COUNT,
+          }),
         )
         continue
       }
 
       const columnIndex = referenced ?? nextColumnIndex
       if (columnIndex >= MAX_COLUMN_COUNT) {
-        warn(`第 ${rowIndex + 1} 行存在超过 Excel 列上限 ${MAX_COLUMN_COUNT} 的单元格，已忽略`)
+        warn(t('warn.xlsx.rowColTooLarge', { row: rowIndex + 1, max: MAX_COLUMN_COUNT }))
         continue
       }
       nextColumnIndex = columnIndex + 1
@@ -376,13 +379,13 @@ function readXlsxSheetList(
   for (const spec of specs.slice(0, limit)) {
     const sheetXml = readXml(files, spec.path)
     if (sheetXml === null) {
-      warn(`工作表「${spec.name}」在 ${spec.path} 读不出来，已跳过`)
+      warn(t('warn.xlsx.sheetUnreadableWarn', { name: spec.name, path: spec.path }))
       continue
     }
     sheets.push({ name: spec.name, rows: parseSheet(sheetXml, sharedStrings, warn) })
   }
 
-  if (suppressed > 0) sink.push(`xlsx 另有 ${suppressed} 处畸形单元格或行已忽略`)
+  if (suppressed > 0) sink.push(t('warn.xlsx.malformedSuppressed', { n: suppressed }))
   if (sheets.length === 0) {
     throw new Error(t('warn.xlsx.sheetUnreadable', { path: specs[0]?.path ?? WORKBOOK_PATH }))
   }

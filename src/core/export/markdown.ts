@@ -36,7 +36,6 @@ export interface MarkdownExportOptions {
 }
 
 const SUMMARY_PATH = '账单/总览.md'
-const UNKNOWN_MONTH = '未知'
 
 /** 单文件模式下的路径 */
 const SINGLE_PATH = '账单.md'
@@ -79,7 +78,7 @@ export function toMarkdown(entries: Entry[], opts: MarkdownExportOptions): Map<s
   if (monthFiles) {
     for (const [month, group] of groupedByMonth(sorted)) {
       const heading =
-        month === UNKNOWN_MONTH
+        month === t('exp.unknownMonth')
           ? `# ${t('exp.md.titleUnknown')}`
           : `# ${t('exp.md.titleMonth', { month })}`
       files.set(
